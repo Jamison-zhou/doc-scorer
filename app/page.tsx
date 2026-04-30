@@ -5,6 +5,7 @@ import Link from "next/link";
 import RunLogPanel from "@/components/RunLogPanel";
 import ReviewWorkbench from "@/components/ReviewWorkbench";
 import type { FullResult } from "@/lib/types";
+import { makeReviewsWriter } from "@/lib/sessionStore";
 
 /* ---------- Icons (Lucide style, single-stroke) ---------- */
 const Ico = {
@@ -59,6 +60,11 @@ export default function Home() {
   }, []);
 
   const onSubmit = async () => {
+    // 清旧 runId 的合议存档（避免污染新评分）
+    if (runId) {
+      const w = makeReviewsWriter(() => runId);
+      w.clear(runId);
+    }
     setLoading(true); setError(null); setResult(null); setRunId(null);
     try {
       const fd = new FormData();
@@ -75,7 +81,13 @@ export default function Home() {
     finally { setLoading(false); }
   };
 
-  const reset = () => { setResult(null); setRunId(null); setFile(null); setText(""); setError(null); };
+  const reset = () => {
+    if (runId) {
+      const w = makeReviewsWriter(() => runId);
+      w.clear(runId);
+    }
+    setResult(null); setRunId(null); setFile(null); setText(""); setError(null);
+  };
   const canSubmit = mode === "file" ? !!file : text.trim().length >= 50;
 
   return (

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FullResult, ProposalReview, Scoring } from "@/lib/types";
 import { resolveFinal } from "@/lib/resolveFinal";
+import { makeReviewsWriter } from "@/lib/sessionStore";
 import ProposalCard from "@/components/ProposalCard";
 import ReviewProgress from "@/components/ReviewProgress";
 
@@ -17,12 +18,30 @@ interface Props {
 export default function ReviewWorkbench({ result, runId, fileName, onReset, onShowLog }: Props) {
   const { extraction, scoring, proposals } = result;
 
-  // 初始化 reviews：每条 proposal 预填 pending（避免空 Map 解锁逻辑反向）
+  // 初始化 reviews：先尝试从 sessionStorage 恢复；否则每条 proposal 预填 pending
   const [reviews, setReviews] = useState<Map<number, ProposalReview>>(() => {
+    if (runId) {
+      const tempWriter = makeReviewsWriter(() => runId);
+      const saved = tempWriter.load(runId);
+      if (saved) return saved;
+    }
     const m = new Map<number, ProposalReview>();
     proposals.forEach((p) => m.set(p.seq, { seq: p.seq, status: "pending" }));
     return m;
   });
+
+  const writerRef = useRef(makeReviewsWriter(() => runId));
+
+  // 每次 reviews 变更后 debounce 写入 sessionStorage
+  useEffect(() => {
+    if (runId) writerRef.current.save(runId, reviews);
+  }, [reviews, runId]);
+
+  // 组件卸载时 cancel 在飞的 timer
+  useEffect(() => {
+    const writer = writerRef.current;
+    return () => writer.cancel();
+  }, []);
 
   const [newScoring, setNewScoring] = useState<Scoring | null>(null);
   const [rescoring, setRescoring] = useState(false);
