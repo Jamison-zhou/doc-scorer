@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import { extractText } from "@/lib/parseDoc";
 import { getSystemPrompt, buildUserMessage } from "@/lib/scorePrompt";
 import { makeRunId, hashPrompt, writeRunLog, type RunLog } from "@/lib/runLog";
+import { sanitizeProposals } from "@/lib/sanitize";
 
 const client = new OpenAI({
   apiKey: process.env.AI_API_KEY!,
@@ -198,6 +199,20 @@ export async function POST(req: NextRequest) {
 
     log.parseStrategy = parsed.strategy;
     const result = parsed.value;
+
+    // 契约校验：proposals[].seq 必须 ⊆ extraction.requirements[].seq
+    const ext = (result as { extraction?: { requirements?: { seq: number }[] } } | null)?.extraction;
+    if (ext?.requirements) {
+      const validSeqs = new Set<number>(ext.requirements.map((r) => r.seq));
+      const { clean, dropped } = sanitizeProposals(
+        (result as { proposals?: unknown }).proposals,
+        validSeqs,
+      );
+      (result as { proposals: unknown }).proposals = clean;
+      if (dropped.length > 0) {
+        console.warn(`[score] 剔除 ${dropped.length} 条非法 proposal:`, dropped);
+      }
+    }
 
     // 新 skill 在文档无效时返回 {error: CODE, message: "..."}，按用户错误处理
     if (
