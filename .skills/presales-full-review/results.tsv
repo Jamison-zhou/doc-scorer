@@ -1,0 +1,10 @@
+timestamp	commit	skill	old_score	new_score	status	dimension	note	eval_mode
+2026-04-30T15:07	backup	presales-full-review	-	57.7	baseline	-	初始评估；维度3(边界条件)和维度4(检查点)最弱	dry_run
+2026-04-30T15:10	round1	presales-full-review	57.7	68.2	keep	边界条件+输出约束	新增边界条件章节(4种场景)；将ALWAYS只输出JSON改为条件输出	dry_run
+2026-04-30T15:12	round2	presales-full-review	68.2	77.0	keep	工作流清晰度+检查点	阶段一改为具体执行动作；添加📋抽取摘要检查点模板	dry_run
+2026-04-30T15:14	round3	presales-full-review	77.0	82.7	keep	Frontmatter+资源整合+架构	补充触发词；明确issues/suggestions分工；移除悬空引用	dry_run
+2026-04-30T15:18	rewrite-api	presales-full-review	50.9	86.0	keep	ȫά����д	�������壺����API���ã��Ƴ����㣬�߽��Ϊerror JSON���ָ�ʼ�����JSONԼ��	dry_run
+2026-04-30T15:21	round4	presales-full-review	86.0	90.7	keep	ָ�������+����ܹ�	����۷־ۺϹ���grade/grade_label/summary�ֶι淶��suggestions.priority�жϱ�׼	dry_run
+2026-04-30T15:26	round5	presales-full-review	90.7	93.5	keep	ָ�������+����ܹ�	�޸�4��������ģ����Χx2��platforms�����顢errorö�ٷ��롢contact_info������	dry_run
+2026-04-30T16:46	rewrite-v2	presales-full-review	93.7	-	rewrite	全维度重构	全量重写：聚焦需求内容，移除基础信息维度，13项逐条清单+Step4跨文档扫描	dry_run
+2026-04-30T21:18	round6	presales-full-review	79.0	81.5	keep	指令一致性+边界条件	修正Step3正文"12项"→"13项"；Step5补充需求数=0边界；修正test-prompts Test2 expected	dry_run

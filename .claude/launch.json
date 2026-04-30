@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "doc-scorer-dev",
+      "runtimeExecutable": "C:\\Users\\17751\\AppData\\Local\\nvm\\v24.14.1\\node.exe",
+      "runtimeArgs": ["./node_modules/next/dist/bin/next", "dev", "-p", "3000"],
+      "port": 3000
+    }
+  ]
+}
