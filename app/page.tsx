@@ -5,7 +5,7 @@ import Link from "next/link";
 import ScoreCircle from "@/components/ScoreCircle";
 import Suggestion from "@/components/Suggestion";
 import RunLogPanel from "@/components/RunLogPanel";
-import OptimizePanel from "@/components/OptimizePanel";
+// import OptimizePanel from "@/components/OptimizePanel"; // A3 redesign: removed
 import type { FullResult, Issue, IssueType } from "@/lib/types";
 
 /* ---------- Icons (Lucide style, single-stroke) ---------- */
@@ -107,7 +107,7 @@ export default function Home() {
   const [result, setResult] = useState<FullResult | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
-  const [optimizeFocusSeq, setOptimizeFocusSeq] = useState<number | "all" | null>(null);
+  // const [optimizeFocusSeq, setOptimizeFocusSeq] = useState<number | "all" | null>(null); // A3 redesign: removed
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"suggestions" | "extraction">("suggestions");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -166,6 +166,7 @@ export default function Home() {
           <span className="text-xs text-ink-mute hidden sm:inline">售前文档评分 · 提交研发前的最后一道关</span>
         </div>
         <div className="flex items-center gap-5">
+          {/* A3 redesign: 一键优化 button removed
           {result && result.scoring.issues.length > 0 && (
             <button
               type="button"
@@ -178,6 +179,7 @@ export default function Home() {
               <span className="num text-surface/70">({result.scoring.issues.length})</span>
             </button>
           )}
+          */}
           {runId && (
             <button
               type="button"
@@ -211,6 +213,7 @@ export default function Home() {
         <RunLogPanel runId={runId} onClose={() => setShowLog(false)} />
       )}
 
+      {/* A3 redesign: OptimizePanel removed
       {optimizeFocusSeq !== null && result && (
         <OptimizePanel
           extraction={result.extraction}
@@ -222,6 +225,7 @@ export default function Home() {
           onClose={() => setOptimizeFocusSeq(null)}
         />
       )}
+      */}
 
       {/* MAIN — single column when no result, two columns when result */}
       <div className="flex-1 flex">
@@ -501,6 +505,7 @@ export default function Home() {
                                       {p}
                                     </span>
                                   ))}
+                                {/* A3 redesign: 优化此需求 button removed
                                 {reqIssues.length > 0 && (
                                   <button
                                     type="button"
@@ -512,6 +517,7 @@ export default function Home() {
                                     优化此需求
                                   </button>
                                 )}
+                                */}
                               </div>
                               {r.description && (
                                 <p className="text-sm text-ink-soft leading-relaxed">{r.description}</p>
