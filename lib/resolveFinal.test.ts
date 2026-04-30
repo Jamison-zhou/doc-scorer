@@ -1,11 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { resolveFinal } from "./resolveFinal";
-
-// 内联 type stub（Task 2 完成后改为从 ./types import）
-// TODO Task 2: 删除这些 stub，import 真类型
-type Requirement = { seq: number; name: string; platforms: string[]; description: string; reason?: string };
-type RequirementProposal = { seq: number; proposed: { name: string; description: string; reason: string }; related_issue_ids: number[]; notes: string };
-type ProposalReview = { seq: number; status: "pending" | "accepted" | "edited" | "rejected"; finalContent?: { name: string; description: string; reason: string } };
+import type { Requirement, RequirementProposal, ProposalReview } from "./types";
 
 const makeReq = (seq: number, suffix = ""): Requirement => ({
   seq,
