@@ -25,12 +25,12 @@ export interface Dimension {
 export type IssueType = "ambiguity" | "missing_rule" | "dev_question" | "global";
 
 export interface Issue {
-  seq: number; // 0 = 全局问题
+  seq: number;            // 0 = 全局问题
   type: IssueType;
   priority: "高" | "中" | "低";
   quote: string;
   problem: string;
-  rewrite: string;
+  rewrite: string;        // 保留：AI 思考链局部输出，前端 UI 不直接展示
 }
 
 export interface Scoring {
@@ -42,25 +42,36 @@ export interface Scoring {
   issues: Issue[];
 }
 
+/* ---------- 一键优化 / 合议相关 ---------- */
+
+export interface RequirementProposal {
+  seq: number;                       // 必须等于该 proposal 改写的原 requirement.seq
+  proposed: { name: string; description: string; reason: string };
+  related_issue_ids: number[];       // 应用了哪些 issues（数组下标）
+  notes: string;                     // dev_question 类必填假设说明；其他可填空字符串
+}
+
+export type ReviewStatus = "pending" | "accepted" | "edited" | "rejected";
+
+export interface ProposalReview {
+  seq: number;
+  status: ReviewStatus;
+  finalContent?: { name: string; description: string; reason: string };
+  preEditSnapshot?: {
+    status: ReviewStatus;
+    finalContent?: { name: string; description: string; reason: string };
+  };
+}
+
 export interface FullResult {
   extraction: Extraction;
   scoring: Scoring;
+  proposals: RequirementProposal[];
+  meta?: {
+    docLength?: number;
+    clipped?: boolean;
+    truncated?: boolean;
+    model?: string;
+    runId?: string;
+  };
 }
-
-/* ---------- 一键优化相关 ---------- */
-
-export interface RequirementRewrite {
-  seq: number;
-  name: string;
-  description: string;
-  reason: string;
-  applied_issue_ids?: number[]; // 该需求应用了哪些 issue（数组下标）
-  notes?: string; // AI 备注（如假设/未能改写的部分）
-}
-
-export interface OptimizeResult {
-  rewrites: RequirementRewrite[];
-  skipped_issue_ids?: number[]; // AI 跳过未应用的 issue（如 dev_question 信息不足）
-  global_recommendations?: string[]; // 不能 mapping 到具体需求的全局改进建议
-}
-
