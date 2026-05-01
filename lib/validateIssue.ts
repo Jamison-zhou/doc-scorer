@@ -146,39 +146,3 @@ export function validateIssues(
   return { kept, dropped };
 }
 
-/**
- * 按剔除的 issue 数量回补分数。简化策略：
- *   - 高优先级：+5 分
- *   - 中优先级：+3 分
- *   - 低优先级：+1 分
- *   - 总分上限 100
- *
- * 注：dimensions 内部分数无法机械重算（SKILL.md 扣分规则太复杂），
- * 因此仅调整 total_score。verdict 末尾追加校验摘要。
- */
-export function rescoreAfterValidation(
-  totalScore: number,
-  dropped: DroppedIssue[],
-): number {
-  if (dropped.length === 0) return totalScore;
-  const PRIORITY_BONUS: Record<string, number> = {
-    高: 5,
-    中: 3,
-    低: 1,
-  };
-  let bonus = 0;
-  for (const { issue } of dropped) {
-    bonus += PRIORITY_BONUS[issue.priority] ?? 2;
-  }
-  return Math.min(100, totalScore + bonus);
-}
-
-/**
- * 根据新 total_score 推导 grade。
- */
-export function gradeFromScore(score: number): { grade: string; grade_label: string } {
-  if (score >= 90) return { grade: "S", grade_label: "优秀" };
-  if (score >= 75) return { grade: "A", grade_label: "良好" };
-  if (score >= 60) return { grade: "B", grade_label: "及格" };
-  return { grade: "C", grade_label: "不合格" };
-}

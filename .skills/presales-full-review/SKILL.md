@@ -83,6 +83,18 @@ description: 售前需求确认单全面评审。核心目标：确保每条需�
 
 **评分严禁自由发挥**：每条 issue 必须**严格基于 13 项清单的某一项失败**。issue.problem 必须能映射到 #1-#13 中的具体某项。不属于 13 项清单的"主观感受"（如"描述太简单"、"不够清楚"等不能映射到具体清单项）严禁作为 issue 输出。
 
+**强制 audit_table 输出**：每条需求 × 13 项清单 + 5 项全局 = N×13+5 行 `audit_table`，每行格式：
+
+```json
+{ "seq": 1, "checklist": "#1", "verdict": "pass" | "fail" | "n-a", "evidence": "≤50 字理由" }
+```
+
+- 每条需求每项都必须给一个判定（pass / fail / n-a），**不允许跳行**
+- evidence 简短说明（pass 也要写"为什么 pass"，便于审计）
+- 全局 5 项（#G/#H/#I/#J/#K）以 `seq=0` 输出
+- AI 漏行会触发降级路径：缺失行被代码补成 fail 计入扣分
+- 所有 verdict==fail 的行**必须**在 issues 数组里有对应的 (seq, checklist_item) 条目（含 quote/problem/rewrite）
+
 **强制 checklist_item 字段**：每条 issue **必须**含 `checklist_item` 字段，明确引用所基于的清单编号——格式为 `"#1"` ~ `"#13"`（来自 Step 3 的 13 项），或 `"#G"` ~ `"#K"`（来自 Step 4 的 5 类跨需求扫描）。代码侧会按此字段做后置校验：
 - 如果 `checklist_item: "#5"` 但 `quote` 不在 24 词模糊词清单内 → **该 issue 会被代码自动剔除**
 - 如果 `checklist_item: "#7"`（数据空处理）但 description 已含"为空 / 不存在 / 缺失 / N/A / 未知"等关键词 → **会被剔除**
@@ -192,48 +204,16 @@ proposed.name 必须保留原 name 的核心标识（如 "刷脸取餐" / "出�
 
 ---
 
-### Step 5：质量评分
+### Step 5：评分由代码完成
 
-**评分原则**：基于 Step 3 + Step 4 的 issues 总数和严重度，总分 100 分。**所有维度扣分表共用表头格式**：列为 `检查项 | 满分 | 扣分规则`；每项总扣分不超过该项满分（扣至 0 分为止）。
+**AI 不输出**任何评分字段：`total_score` / `grade` / `grade_label` / `dimensions[].score` / `dimensions[].comment` / `verdict` 这些字段一律不允许 AI 填，由代码从 `audit_table` 计算后注入。
 
-**维度1：业务场景完整性（30 分）** —— 每条需求必须能回答：**谁** 在 **什么条件下** 做 **什么操作**，得到 **什么结果**。
+**AI 只输出** `verdict_qualitative` —— 一句 ≤ 80 字的定性总结，用于在最终 verdict 里点出"问题集中在哪"。要求：
+- 不含数字（如 "总分 X 分"）
+- 不含等级用词（"S/A/B/C 等级"、"优秀/良好/及格/不合格"）
+- 例：`"9 条需求多数缺操作主体与边界处理，#K 验收标准缺失"`
 
-| 检查项 | 满分 | 扣分规则 |
-|--------|------|---------|
-| 操作主体明确（清单 #1） | 8 | 每条主体不明扣 4 分 |
-| 触发条件/使用场景明确（清单 #2） | 10 | 无场景扣 5 分/需求 |
-| 预期结果明确（清单 #3） | 8 | 结果不明确扣 4 分/需求 |
-| 新增原因有实质业务背景（清单 #4） | 4 | 写"客户要求"/"领导要求"/空白扣 4 分/需求 |
-
-**维度2：规则完整性（35 分）**
-
-| 检查项 | 满分 | 扣分规则 |
-|--------|------|---------|
-| 所有分支/规则逐条列出（关联 #2/#3） | 15 | 每处"不同情况"未展开扣 3-5 分 |
-| 数值/时间/金额/数量精确（清单 #5/#6） | 10 | 每处模糊词或缺数字扣 2 分 |
-| 执行主体在每步明确（清单 #1） | 6 | 每处无主语动作扣 2 分 |
-| 同一概念全文统一用词（关联 #13 + Step 4-G） | 4 | 混用扣 2 分/对（含 name/description/reason 量纲不一致） |
-
-**维度3：操作步骤可执行性（20 分）**
-
-| 检查项 | 满分 | 扣分规则 |
-|--------|------|---------|
-| 步骤有序、每步可执行（关联 Step 4-J） | 8 | 顺序混乱或步骤太笼统扣 2-3 分 |
-| 触发方式说明（清单 #2） | 6 | 未说明扣 3 分/需求 |
-| 涉及报表时字段+样式说明（清单 #10） | 4 | 缺字段扣 2 分；缺样式扣 1 分 |
-| 涉及设备时型号+固件标注（清单 #11） | 2 | 每台缺固件扣 1 分 |
-
-**维度4：边界与异常处理（15 分）**
-
-| 检查项 | 满分 | 扣分规则 |
-|--------|------|---------|
-| 数据为空/不存在的处理（清单 #7） | 5 | 每条需求未提及扣 2 分 |
-| 操作失败/权限不足的处理（清单 #8） | 5 | 每条需求未提及扣 2 分 |
-| 并发/重复操作的处理（清单 #9） | 5 | 有并发风险的需求未提及扣 3 分 |
-
-**特殊边界**：文档未识别到任何需求（需求数=0）时，4 个维度均按 0 分处理，`verdict` 注明"未识别到有效需求，无法评审"。
-
-**评分等级**：90-100=S 优秀 / 75-89=A 良好 / 60-74=B 及格 / <60=C 不合格
+代码会合成最终 `verdict = "总分 X 分，{label}。" + verdict_qualitative`。
 
 ---
 
@@ -257,29 +237,22 @@ proposed.name 必须保留原 name 的核心标识（如 "刷脸取餐" / "出�
       }
     ]
   },
-  "scoring": {
-    "total_score": 0,
-    "grade": "",
-    "grade_label": "",
-    "dimensions": [
-      {"name": "业务场景完整性", "score": 0, "max": 30, "comment": ""},
-      {"name": "规则完整性", "score": 0, "max": 35, "comment": ""},
-      {"name": "操作步骤可执行性", "score": 0, "max": 20, "comment": ""},
-      {"name": "边界与异常处理", "score": 0, "max": 15, "comment": ""}
-    ],
-    "verdict": "",
-    "issues": [
-      {
-        "seq": 1,
-        "type": "ambiguity",
-        "priority": "高",
-        "quote": "",
-        "problem": "",
-        "rewrite": "",
-        "checklist_item": "#5"
-      }
-    ]
-  },
+  "audit_table": [
+    { "seq": 1, "checklist": "#1", "verdict": "fail", "evidence": "原文未指定操作主体" },
+    { "seq": 1, "checklist": "#2", "verdict": "pass", "evidence": "触发条件已明确" },
+    { "seq": 0, "checklist": "#K", "verdict": "fail", "evidence": "全文未给可量化验收标准" }
+  ],
+  "issues": [
+    {
+      "seq": 1,
+      "type": "missing_rule",
+      "priority": "高",
+      "quote": "",
+      "problem": "操作主体不明确",
+      "rewrite": "由「供应链管理员」执行...",
+      "checklist_item": "#1"
+    }
+  ],
   "proposals": [
     {
       "seq": 1,
@@ -288,12 +261,15 @@ proposed.name 必须保留原 name 的核心标识（如 "刷脸取餐" / "出�
         "description": "",
         "reason": ""
       },
-      "related_issue_ids": [0, 1],
+      "related_issue_ids": [0],
       "notes": ""
     }
-  ]
+  ],
+  "verdict_qualitative": "缺操作主体 + 跨需求术语不一"
 }
 ```
+
+**注意**：响应**不含** `scoring` 字段（含 total_score / grade / dimensions / verdict）。这些字段由代码合成。
 
 ---
 
@@ -302,12 +278,13 @@ proposed.name 必须保留原 name 的核心标识（如 "刷脸取餐" / "出�
 | 字段 | 上限 |
 |------|------|
 | `extraction.requirements[]` 每条 | 5 个字段，严禁多输出 |
-| **`issues[]` 总数** | **≤ 60 条**（正常文档 20-50 条，不合格文档 50-60。**不要因为数量多就归并**） |
+| **`audit_table[]` 总数** | **精确等于 N×13+5 行**（少一行触发降级） |
+| `audit.evidence` | ≤ 50 中文字符 |
+| **`issues[]` 总数** | **≤ 60 条**（必须与 audit_table 中 verdict==fail 的行一一对应） |
 | `issue.quote` | ≤ 60 中文字符 |
 | `issue.problem` | ≤ 50 中文字符 |
 | `issue.rewrite` | ≤ 200 中文字符 |
-| `dimension.comment` | ≤ 50 中文字符 |
-| `verdict` | ≤ 120 中文字符 |
+| `verdict_qualitative` | ≤ 80 中文字符（不含数字、不含等级词） |
 
 ---
 
@@ -317,14 +294,13 @@ proposed.name 必须保留原 name 的核心标识（如 "刷脸取餐" / "出�
 |------|------|
 | `client_contact.contact_info` | 联系方式；找不到填 `""` |
 | `requirements[].platforms` | 数组；找不到填 `[]` |
-| `grade` / `grade_label` | `S/A/B/C` / `优秀/良好/及格/不合格` |
-| `verdict` | 总分+等级+最严重维度+对研发可交付结论 |
 | `issues[].seq` | 关联的需求 seq；全局问题（type=`global`）填 `0` |
 | `issues[].type` | `ambiguity` / `missing_rule` / `dev_question` / `global` 之一 |
 | `issues[].priority` | `高`：阻塞开发；`中`：可推断但不完整；`低`：规范性 |
 | `issues[].quote` | 引用原文片段。`type=dev_question` 或 `global` 时可空 |
 | `issues[].problem` | 一句话指明问题（要说**哪里**不清楚） |
 | `issues[].rewrite` | 改写示例。`type=dev_question` 时**留空**；`priority=高` 的 `ambiguity` / `missing_rule` **必须给出可直接套用的改写**；`priority=中/低` 时可以留空 |
+| `verdict_qualitative` | 一句定性总结；不含数字与等级词；可空字符串 |
 
 ---
 
@@ -341,12 +317,12 @@ proposed.name 必须保留原 name 的核心标识（如 "刷脸取餐" / "出�
 1. 我有没有对**每条需求**都走过 13 项清单（A 完整性 4 + B 精确性 2 + C 完备性 3 + D 可执行性 2 + E 涉及端 1 + F 内部一致性 1）？
 2. **F 类（内部一致性）我有没有逐条核对 name/description/reason 三者的术语、单位、量纲、数值？**例如标题"200 个人"和描述"200 条"必须报。
 3. 我有没有做 Step 4 的 5 大类（**G 跨术语 / H 依赖冲突 / I 数值矛盾 / J 流程合理性 / K 验收标准**）交叉扫描？
-4. 我是不是因为"问题太多了"私自合并或省略了某些 issue？如果是，**全部展开**重新输出。
-5. 模糊词清单（24 个词）里的词，每命中一处我都报了吗？
-6. 验收标准（K 类）那一条 global issue 我加了吗（除非文档明确给出可量化验收标准）？
-7. **数量校准**：如果总 issues 数 < 需求数 × 2，几乎可以肯定我漏报了。重新对每条需求逐项检查。
-8. **Proposals 检查**：每条至少有一个 issue 的 requirement，是否都在 proposals 中给出了完整改写？改写文本是否含模糊词或敷衍措辞？dev_question 类 issue 的假设是否写进了 notes？
-9. **改写铁律 1 检查**：每条 proposal 的 proposed.description 字符数是不是 ≥ 原 description？如果少了，回去补具体内容。
-10. **改写铁律 2 检查**：每条 proposal 走一遍 13 项清单，所有相关项 pass 吗？特别是 #7 #8 #9（边界异常）和 #1 #2 #3（场景完整）。如有失败，回去补全。
+4. **audit_table 行数 = 需求数 × 13 + 5？少一行回去补**——这是最关键的硬约束。
+5. **audit_table 中 verdict==fail 行数 == issues 数？**不等就回去对账（每条 fail 必须有对应 issue）。
+6. **我有没有不小心填了 total_score / grade / dimensions / verdict 任何评分字段？**这些字段属于代码，**不允许 AI 输出**。
+7. **verdict_qualitative 是不是 ≤ 80 字、不含数字、不含等级词（S/A/B/C / 优秀 / 良好 / 及格 / 不合格）？**违反会被代码丢弃，仅保留数字部分。
+8. **Proposals 检查**：每条至少有一个 issue 的 requirement，是否都在 proposals 中给出了完整改写？改写文本是否含模糊词或敷衍措辞？
+9. **改写铁律 1 检查**：每条 proposal 的 proposed.description 字符数是不是 ≥ 原 description？
+10. **改写铁律 2 检查**：每条 proposal 走一遍 13 项清单，所有相关项 pass 吗？
 
 只有以上 10 项都"是"，才能输出最终 JSON。
