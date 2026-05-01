@@ -177,3 +177,56 @@ describe("scoreFromAudit", () => {
     expect(r.dimensions[1].comment).toBe("11 项 9 pass / 2 fail / 0 n-a");
   });
 });
+
+import { synthesizeVerdict } from "./auditTable";
+
+const dummyScoring = (total: number) => ({
+  total_score: total,
+  grade: total >= 60 ? "B" as const : "C" as const,
+  grade_label: total >= 60 ? "及格" as const : "不合格" as const,
+  dimensions: [],
+});
+
+describe("synthesizeVerdict", () => {
+  it("正常分数 + 非空 qualitative", () => {
+    expect(synthesizeVerdict(dummyScoring(39), "缺操作主体")).toBe(
+      "总分 39 分，不合格。缺操作主体"
+    );
+  });
+
+  it("满分 + 空 qualitative → 仅数字部分", () => {
+    expect(synthesizeVerdict({ ...dummyScoring(100), grade: "S", grade_label: "优秀" }, "")).toBe(
+      "总分 100 分，优秀。"
+    );
+  });
+
+  it("0 分 + 非空 qualitative", () => {
+    expect(synthesizeVerdict(dummyScoring(0), "全部 fail")).toBe(
+      "总分 0 分，不合格。全部 fail"
+    );
+  });
+
+  it("qualitative 全空白 → 等同空字符串", () => {
+    expect(synthesizeVerdict(dummyScoring(70), "   \t\n  ")).toBe(
+      "总分 70 分，及格。"
+    );
+  });
+
+  it("qualitative 含 '总分 XX 分' → 软校验丢弃 qualitative", () => {
+    expect(synthesizeVerdict(dummyScoring(50), "总分 80 分，A 等级")).toBe(
+      "总分 50 分，不合格。"
+    );
+  });
+
+  it("qualitative 含 'S/A/B/C 等级'关键词 → 软校验丢弃", () => {
+    expect(synthesizeVerdict(dummyScoring(50), "评级 A 良好")).toBe(
+      "总分 50 分，不合格。"
+    );
+  });
+
+  it("qualitative 含 '不合格' 等级用词 → 软校验丢弃", () => {
+    expect(synthesizeVerdict(dummyScoring(50), "整体不合格，建议返工")).toBe(
+      "总分 50 分，不合格。"
+    );
+  });
+});

@@ -16,6 +16,7 @@ import type { AuditEntry, AuditVerdict, Issue } from "./types";
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type _Issue = Issue;
 
+
 /** 维度归属：每项清单只属于一个维度（spec §3.3） */
 export const CHECKLIST_DIMENSION_MAP: Record<string, 1 | 2 | 3 | 4> = {
   // 维度 1：业务场景完整性
@@ -180,4 +181,22 @@ export function scoreFromAudit(
   else { grade = "C"; grade_label = "不合格"; }
 
   return { total_score: total, grade, grade_label, dimensions };
+}
+
+/** 软校验：qualitative 中含数字+"分" 或评级关键词时，认定为违规，仅返回数字部分 */
+const QUALITATIVE_BANNED_RE = /(总分\s*\d+\s*分|[SABC]\s*等级|评级\s*[SABC]|优秀|良好|及格|不合格)/;
+
+/**
+ * 合成最终 verdict（spec §3.5 / D16）。
+ * 数字部分由代码生成，定性部分允许 AI flair（但不能含数字 / 等级，含则丢弃）。
+ */
+export function synthesizeVerdict(
+  scoring: Pick<ScoringResult, "total_score" | "grade_label">,
+  verdictQualitative: string,
+): string {
+  const numericPart = `总分 ${scoring.total_score} 分，${scoring.grade_label}。`;
+  const trimmed = (verdictQualitative ?? "").trim();
+  if (!trimmed) return numericPart;
+  if (QUALITATIVE_BANNED_RE.test(trimmed)) return numericPart;
+  return numericPart + trimmed;
 }
