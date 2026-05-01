@@ -60,6 +60,10 @@ export interface RunLogSummary {
   grade?: string;
   parseStrategy: RunLog["parseStrategy"];
   error?: string;
+  /* ---- audit_table 监控字段（spec §9.3）---- */
+  audit_row_count?: number;      // 实际 audit_table 行数
+  audit_fail_count?: number;     // verdict==fail 行数
+  audit_incomplete?: boolean;    // 是否走了降级路径
 }
 
 export function makeRunId(): string {
@@ -100,7 +104,14 @@ export function listRunLogs(): RunLogSummary[] {
     try {
       const raw = readFileSync(join(LOG_DIR, f), "utf-8");
       const log = JSON.parse(raw) as RunLog;
-      const r = log.result as { scoring?: { total_score?: number; grade?: string } } | null;
+      const r = log.result as {
+        scoring?: { total_score?: number; grade?: string };
+        audit_table?: Array<{ verdict?: string }>;
+        meta?: { audit_incomplete?: boolean };
+      } | null;
+      const audit = Array.isArray(r?.audit_table) ? r.audit_table : undefined;
+      const auditRowCount = audit?.length;
+      const auditFailCount = audit?.filter(e => e.verdict === "fail").length;
       out.push({
         id: log.id,
         timestamp: log.timestamp,
@@ -113,6 +124,9 @@ export function listRunLogs(): RunLogSummary[] {
         grade: r?.scoring?.grade,
         parseStrategy: log.parseStrategy,
         error: log.error ?? undefined,
+        audit_row_count: auditRowCount,
+        audit_fail_count: auditFailCount,
+        audit_incomplete: r?.meta?.audit_incomplete,
       });
     } catch {
       // 跳过损坏文件
