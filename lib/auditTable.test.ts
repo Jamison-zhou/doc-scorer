@@ -348,3 +348,57 @@ describe("reconcileAuditAndIssues", () => {
     expect(r.orphanIssues).toHaveLength(1);
   });
 });
+
+import { syncAuditAfterIssueDrop } from "./auditTable";
+
+describe("syncAuditAfterIssueDrop", () => {
+  it("剔除 1 issue（含 checklist_item）→ 精确匹配，对应 audit 行 fail → pass", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "x" },
+      { seq: 1, checklist: "#2", verdict: "fail", evidence: "y" },
+    ];
+    const dropped = [mkIssue({ seq: 1, checklist_item: "#1" })];
+    const out = syncAuditAfterIssueDrop(a, dropped);
+    expect(out.find(r => r.seq === 1 && r.checklist === "#1")?.verdict).toBe("pass");
+    expect(out.find(r => r.seq === 1 && r.checklist === "#2")?.verdict).toBe("fail");
+  });
+
+  it("剔除 issue 没 checklist_item 但 problem 文本能反查 → 模糊匹配翻 pass", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "操作主体不明" },
+    ];
+    const dropped = [mkIssue({ seq: 1, problem: "操作主体不明", checklist_item: undefined })];
+    const out = syncAuditAfterIssueDrop(a, dropped);
+    expect(out[0].verdict).toBe("pass");
+  });
+
+  it("剔除 issue 无法匹配 → 原样返回（不翻 pass）", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "X" },
+    ];
+    const dropped = [mkIssue({ seq: 999, checklist_item: "#1" })];
+    const out = syncAuditAfterIssueDrop(a, dropped);
+    expect(out[0].verdict).toBe("fail");
+  });
+
+  it("剔除 1 issue 但 audit 已经是 pass（防御性）→ 原样返回不重复改", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "pass", evidence: "" },
+    ];
+    const dropped = [mkIssue({ seq: 1, checklist_item: "#1" })];
+    const out = syncAuditAfterIssueDrop(a, dropped);
+    expect(out[0].verdict).toBe("pass");
+  });
+
+  it("syncAfterDrop 之后立刻 reconcile → ok", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "" },
+      { seq: 1, checklist: "#2", verdict: "fail", evidence: "" },
+    ];
+    const dropped = [mkIssue({ seq: 1, checklist_item: "#1" })];
+    const synced = syncAuditAfterIssueDrop(a, dropped);
+    const remaining = [mkIssue({ seq: 1, checklist_item: "#2" })];
+    const r = reconcileAuditAndIssues(synced, remaining);
+    expect(r.ok).toBe(true);
+  });
+});

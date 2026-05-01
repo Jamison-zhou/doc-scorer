@@ -268,3 +268,40 @@ export function reconcileAuditAndIssues(
     orphanIssues,
   };
 }
+
+/**
+ * validateIssue 剔除某条 issue（认定 AI 误报扣分）后，把对应 audit 行翻回 pass。
+ * - 优先 (seq, checklist_item) 精确匹配
+ * - 缺 checklist_item 时按 (seq, problem ⊇ evidence) 模糊匹配
+ * - 都失败：保留原 fail，写 console.warn
+ * 返回新数组（immutable）。
+ */
+export function syncAuditAfterIssueDrop(
+  audit: AuditEntry[],
+  droppedIssues: Issue[],
+): AuditEntry[] {
+  const toFlip = new Set<number>();
+  for (const issue of droppedIssues) {
+    let idx = -1;
+    if (issue.checklist_item) {
+      idx = audit.findIndex(
+        r => r.seq === issue.seq && r.checklist === issue.checklist_item && r.verdict === "fail"
+      );
+    }
+    if (idx < 0) {
+      idx = audit.findIndex(
+        r => r.seq === issue.seq &&
+             r.verdict === "fail" &&
+             r.evidence.length > 0 &&
+             issue.problem.includes(r.evidence)
+      );
+    }
+    if (idx >= 0) toFlip.add(idx);
+    else {
+      console.warn(
+        `[syncAuditAfterIssueDrop] 无法匹配 dropped issue (seq=${issue.seq}, item=${issue.checklist_item ?? "?"})`
+      );
+    }
+  }
+  return audit.map((r, i) => toFlip.has(i) ? { ...r, verdict: "pass" as const } : r);
+}
