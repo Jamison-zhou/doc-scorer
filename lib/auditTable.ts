@@ -11,8 +11,10 @@
  * - padMissingAuditRowsAsFail：降级路径，把 AI 漏填行补 fail
  */
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { AuditEntry, AuditVerdict, Issue } from "./types";
+// Issue is imported for future functions (scoreFromAudit, etc.); suppress unused warning until then
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+type _Issue = Issue;
 
 /** 维度归属：每项清单只属于一个维度（spec §3.3） */
 export const CHECKLIST_DIMENSION_MAP: Record<string, 1 | 2 | 3 | 4> = {
@@ -45,3 +47,61 @@ export const GLOBAL_CHECKLIST: readonly string[] = ["#G", "#H", "#I", "#J", "#K"
 
 /** 合法 verdict 枚举 */
 export const VERDICT_VALUES: readonly AuditVerdict[] = ["pass", "fail", "n-a"];
+
+export interface AuditCompleteness {
+  ok: boolean;
+  missing: string[];   // 缺失的 (seq, checklist) 组合，格式 "(seq=N,#X)"
+  extra: string[];     // 多余/越界的行
+  invalid: string[];   // 字段非法（verdict 非枚举值等）
+}
+
+/**
+ * 校验 audit_table 是否覆盖 N×13+5 行——完整性是 schema 硬约束。
+ *
+ * 检查项：
+ * 1. 行数等于 N×13+5（隐含在 missing/extra 计算中）
+ * 2. 每个 seq ∈ [1..N]，13 项 #1-#13 各出现 1 次
+ * 3. 全局 5 项 #G-#K 各以 seq=0 出现 1 次
+ * 4. checklist 是合法枚举（#1-#13 / #G-#K）
+ * 5. verdict 是合法枚举（pass / fail / n-a）
+ */
+export function validateAuditCompleteness(
+  audit: AuditEntry[],
+  requirementCount: number,
+): AuditCompleteness {
+  const missing: string[] = [];
+  const extra: string[] = [];
+  const invalid: string[] = [];
+
+  // 期望集合
+  const expected = new Set<string>();
+  for (let seq = 1; seq <= requirementCount; seq++) {
+    for (const c of REQ_CHECKLIST) expected.add(`(seq=${seq},${c})`);
+  }
+  for (const c of GLOBAL_CHECKLIST) expected.add(`(seq=0,${c})`);
+
+  // 实际见到的 (seq, checklist) 集合（同时检测重复）
+  const seen = new Map<string, number>();
+  for (const row of audit) {
+    const key = `(seq=${row.seq},${row.checklist})`;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+
+    // 检查 verdict 合法性
+    if (!VERDICT_VALUES.includes(row.verdict as AuditVerdict)) {
+      invalid.push(`${key} verdict=${JSON.stringify(row.verdict)}`);
+    }
+  }
+
+  // 算 missing：expected - seen
+  for (const k of expected) {
+    if (!seen.has(k)) missing.push(k);
+  }
+  // 算 extra：seen - expected（含越界 seq、越界 checklist、重复行）
+  for (const [k, count] of seen.entries()) {
+    if (!expected.has(k)) extra.push(k);
+    else if (count > 1) extra.push(`${k} (重复 ${count} 次)`);
+  }
+
+  const ok = missing.length === 0 && extra.length === 0 && invalid.length === 0;
+  return { ok, missing, extra, invalid };
+}
