@@ -3,8 +3,16 @@ import OpenAI from "openai";
 import { getSystemPrompt, buildUserMessage } from "@/lib/scorePrompt";
 import { synthesizeDocText } from "@/lib/synthesizeDoc";
 import { makeRunId, hashPrompt, writeRunLog, type RunLog } from "@/lib/runLog";
-import { validateIssues, rescoreAfterValidation, gradeFromScore } from "@/lib/validateIssue";
-import type { Extraction, Issue, Requirement } from "@/lib/types";
+import { validateIssues } from "@/lib/validateIssue";
+import {
+  validateAuditCompleteness,
+  scoreFromAudit,
+  synthesizeVerdict,
+  syncAuditAfterIssueDrop,
+  reconcileAuditAndIssues,
+  padMissingAuditRowsAsFail,
+} from "@/lib/auditTable";
+import type { AuditEntry, Extraction, Issue, Requirement, Scoring } from "@/lib/types";
 
 const client = new OpenAI({
   apiKey: process.env.AI_API_KEY!,
@@ -169,25 +177,68 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 后置校验：剔除违规 issue + 回补分数
-    // 注意：rescore 的 ext.requirements 是 AI 重新抽取的（基于 synthesizeDoc 合成文本），
-    // 但用户传入的 requirements 才是"权威原文"，按它做关键词匹配更准确
-    const scoring = (result as { scoring?: { issues?: Issue[]; total_score?: number; verdict?: string; grade?: string; grade_label?: string } } | null)?.scoring;
-    if (scoring?.issues) {
-      const { kept, dropped } = validateIssues(scoring.issues, requirements);
-      scoring.issues = kept;
-      if (dropped.length > 0) {
-        console.warn(`[rescore] 后置校验剔除 ${dropped.length} 条违规 issue:`,
-          dropped.map((d) => `[${d.issue.checklist_item}] ${d.reason}`));
-        const oldScore = scoring.total_score ?? 0;
-        const newScore = rescoreAfterValidation(oldScore, dropped);
-        scoring.total_score = newScore;
-        const { grade, grade_label } = gradeFromScore(newScore);
-        scoring.grade = grade;
-        scoring.grade_label = grade_label;
-        scoring.verdict = (scoring.verdict ?? "") + ` [代码校验：剔除 ${dropped.length} 条违规扣分，分数 ${oldScore} → ${newScore}]`;
+    // audit-driven scoring（spec §7.1 + §7.2 rescore 特殊处理）
+    // AI 输出现在不含 scoring；issues / audit_table / verdict_qualitative 在顶层
+    const aiIssues = (result as { issues?: Issue[] } | null)?.issues ?? [];
+    const aiAudit = ((result as { audit_table?: AuditEntry[] } | null)?.audit_table) ?? [];
+    const aiVerdictQualitative = (result as { verdict_qualitative?: string } | null)?.verdict_qualitative ?? "";
+
+    // rescore: reqCount 用用户传入的 requirements（权威 N），不是 AI 重抽的（spec §7.2）
+    const reqCount = requirements.length;
+    const completeness = validateAuditCompleteness(aiAudit, reqCount);
+    const auditIncomplete = !completeness.ok;
+
+    if (auditIncomplete) {
+      console.warn(
+        `[rescore] audit_table 不完整 (missing=${completeness.missing.length}, extra=${completeness.extra.length}, invalid=${completeness.invalid.length})，走降级路径`
+      );
+    }
+
+    const { kept: keptIssues, dropped: droppedIssues } = validateIssues(aiIssues, requirements);
+    let workingAudit = aiAudit;
+    if (droppedIssues.length > 0 && !auditIncomplete) {
+      workingAudit = syncAuditAfterIssueDrop(workingAudit, droppedIssues.map(d => d.issue));
+    }
+
+    let scoringAudit = workingAudit;
+    if (auditIncomplete) {
+      scoringAudit = padMissingAuditRowsAsFail(workingAudit, reqCount, completeness.missing);
+    }
+    const computed = scoreFromAudit(scoringAudit, reqCount);
+
+    if (!auditIncomplete) {
+      const reconcile = reconcileAuditAndIssues(workingAudit, keptIssues);
+      if (!reconcile.ok) {
+        console.warn(`[rescore] audit/issues 对账警告:`, reconcile.warnings);
       }
     }
+
+    let finalVerdict = synthesizeVerdict(computed, aiVerdictQualitative);
+    if (auditIncomplete) {
+      finalVerdict += ` [⚠ AI 输出 audit 不完整：${completeness.missing.length} 项按 fail 计入]`;
+    }
+    if (droppedIssues.length > 0) {
+      console.warn(
+        `[rescore] 后置校验剔除 ${droppedIssues.length} 条违规 issue:`,
+        droppedIssues.map((d) => `[${d.issue.checklist_item}] ${d.reason}`)
+      );
+      finalVerdict += ` [代码校验：剔除 ${droppedIssues.length} 条违规 issue]`;
+    }
+
+    const finalScoring: Scoring = {
+      total_score: computed.total_score,
+      grade: computed.grade,
+      grade_label: computed.grade_label,
+      dimensions: computed.dimensions.map(d => ({
+        name: d.name, score: d.score, max: d.max, comment: d.comment,
+      })),
+      verdict: finalVerdict,
+      issues: keptIssues,
+    };
+
+    (result as { scoring: Scoring }).scoring = finalScoring;
+    (result as { audit_table: AuditEntry[] }).audit_table = workingAudit;
+    (result as { meta?: { audit_incomplete?: boolean } }).meta = { audit_incomplete: auditIncomplete };
 
     return finalize(
       NextResponse.json({
@@ -201,6 +252,9 @@ export async function POST(req: NextRequest) {
           runId,
           isRescore: true,
           originRunId: origin_run_id ?? null,
+          audit_incomplete: auditIncomplete,
+          audit_row_count: workingAudit.length,
+          audit_fail_count: workingAudit.filter(r => r.verdict === "fail").length,
         },
       }),
       { result }
