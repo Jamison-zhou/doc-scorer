@@ -96,6 +96,7 @@ export default function ReviewWorkbench({ result, runId, fileName, onReset, onSh
         body: JSON.stringify({
           extraction,
           requirements: effectiveRequirements,
+          originalRequirements: extraction.requirements,
           origin_run_id: runId,
         }),
       });
