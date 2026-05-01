@@ -265,3 +265,86 @@ describe("deriveIssuesFromAudit", () => {
     expect(deriveIssuesFromAudit(a)).toEqual([]);
   });
 });
+
+import { reconcileAuditAndIssues } from "./auditTable";
+import type { Issue } from "./types";
+
+const mkIssue = (overrides: Partial<Issue> = {}): Issue => ({
+  seq: 1, type: "ambiguity", priority: "高",
+  quote: "", problem: "", rewrite: "",
+  ...overrides,
+});
+
+describe("reconcileAuditAndIssues", () => {
+  it("audit 3 fail, issues 3 条对应 → ok", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "" },
+      { seq: 1, checklist: "#2", verdict: "fail", evidence: "" },
+      { seq: 2, checklist: "#1", verdict: "fail", evidence: "" },
+    ];
+    const issues = [
+      mkIssue({ seq: 1, checklist_item: "#1" }),
+      mkIssue({ seq: 1, checklist_item: "#2" }),
+      mkIssue({ seq: 2, checklist_item: "#1" }),
+    ];
+    const r = reconcileAuditAndIssues(a, issues);
+    expect(r.ok).toBe(true);
+    expect(r.missingIssues).toHaveLength(0);
+    expect(r.orphanIssues).toHaveLength(0);
+  });
+
+  it("audit 3 fail, issues 2 条 → missingIssues=1", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "f1" },
+      { seq: 1, checklist: "#2", verdict: "fail", evidence: "f2" },
+      { seq: 2, checklist: "#1", verdict: "fail", evidence: "f3" },
+    ];
+    const issues = [
+      mkIssue({ seq: 1, checklist_item: "#1" }),
+      mkIssue({ seq: 1, checklist_item: "#2" }),
+    ];
+    const r = reconcileAuditAndIssues(a, issues);
+    expect(r.ok).toBe(false);
+    expect(r.missingIssues).toHaveLength(1);
+    expect(r.missingIssues[0].seq).toBe(2);
+  });
+
+  it("audit 3 fail, issues 4 条 → orphanIssues=1", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "" },
+      { seq: 1, checklist: "#2", verdict: "fail", evidence: "" },
+      { seq: 2, checklist: "#1", verdict: "fail", evidence: "" },
+    ];
+    const issues = [
+      mkIssue({ seq: 1, checklist_item: "#1" }),
+      mkIssue({ seq: 1, checklist_item: "#2" }),
+      mkIssue({ seq: 2, checklist_item: "#1" }),
+      mkIssue({ seq: 999, checklist_item: "#1" }),
+    ];
+    const r = reconcileAuditAndIssues(a, issues);
+    expect(r.orphanIssues).toHaveLength(1);
+    expect(r.orphanIssues[0].seq).toBe(999);
+  });
+
+  it("issue.checklist_item 缺失但 problem 文本能反查 audit.evidence → ok", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "操作主体不明" },
+    ];
+    const issues = [
+      mkIssue({ seq: 1, problem: "操作主体不明", checklist_item: undefined }),
+    ];
+    const r = reconcileAuditAndIssues(a, issues);
+    expect(r.ok).toBe(true);
+  });
+
+  it("issue.checklist_item 缺失且无法匹配 → orphanIssues=1", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "X" },
+    ];
+    const issues = [
+      mkIssue({ seq: 1, problem: "完全无关的 problem 文本", checklist_item: undefined }),
+    ];
+    const r = reconcileAuditAndIssues(a, issues);
+    expect(r.orphanIssues).toHaveLength(1);
+  });
+});

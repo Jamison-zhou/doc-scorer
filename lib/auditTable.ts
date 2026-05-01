@@ -209,3 +209,62 @@ export function deriveIssuesFromAudit(
     .filter(r => r.verdict === "fail")
     .map(r => ({ seq: r.seq, checklist_item: r.checklist, problem: r.evidence }));
 }
+
+export interface ReconcileResult {
+  ok: boolean;
+  warnings: string[];
+  missingIssues: AuditEntry[];   // audit.fail 没对应 issue
+  orphanIssues: Issue[];          // issues 没对应 audit.fail
+}
+
+/**
+ * 双向 diff audit ↔ issues。
+ * 匹配规则：
+ *   - 优先 (seq, checklist_item) 精确匹配
+ *   - issue.checklist_item 缺失时，按 (seq, problem 文本是否包含 audit.evidence) 模糊匹配
+ */
+export function reconcileAuditAndIssues(
+  audit: AuditEntry[],
+  issues: Issue[],
+): ReconcileResult {
+  const failRows = audit.filter(r => r.verdict === "fail");
+  const matchedAuditKeys = new Set<string>();
+  const orphanIssues: Issue[] = [];
+
+  for (const issue of issues) {
+    let matchedKey: string | null = null;
+    if (issue.checklist_item) {
+      const key = `(seq=${issue.seq},${issue.checklist_item})`;
+      const found = failRows.find(r => `(seq=${r.seq},${r.checklist})` === key);
+      if (found) matchedKey = key;
+    } else {
+      const found = failRows.find(
+        r => r.seq === issue.seq &&
+             r.evidence.length > 0 &&
+             issue.problem.includes(r.evidence)
+      );
+      if (found) matchedKey = `(seq=${found.seq},${found.checklist})`;
+    }
+    if (matchedKey) matchedAuditKeys.add(matchedKey);
+    else orphanIssues.push(issue);
+  }
+
+  const missingIssues: AuditEntry[] = failRows.filter(
+    r => !matchedAuditKeys.has(`(seq=${r.seq},${r.checklist})`)
+  );
+
+  const warnings: string[] = [];
+  if (missingIssues.length > 0) {
+    warnings.push(`audit 有 ${missingIssues.length} 条 fail 但 issues 没对应`);
+  }
+  if (orphanIssues.length > 0) {
+    warnings.push(`issues 有 ${orphanIssues.length} 条没对应 audit.fail（孤儿）`);
+  }
+
+  return {
+    ok: missingIssues.length === 0 && orphanIssues.length === 0,
+    warnings,
+    missingIssues,
+    orphanIssues,
+  };
+}
