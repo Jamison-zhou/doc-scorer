@@ -12,9 +12,6 @@
  */
 
 import type { AuditEntry, AuditVerdict, Issue } from "./types";
-// Issue is imported for future functions (scoreFromAudit, etc.); suppress unused warning until then
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-type _Issue = Issue;
 
 
 /** 维度归属：每项清单只属于一个维度（spec §3.3） */
@@ -199,4 +196,16 @@ export function synthesizeVerdict(
   if (!trimmed) return numericPart;
   if (QUALITATIVE_BANNED_RE.test(trimmed)) return numericPart;
   return numericPart + trimmed;
+}
+
+/**
+ * 从 audit.fail 行派生最小 issue（兜底用，预期不走到）。
+ * 仅返回 seq / checklist_item / problem=evidence；quote / rewrite 留空，由前端识别为"无引用"。
+ */
+export function deriveIssuesFromAudit(
+  audit: AuditEntry[],
+): Pick<Issue, "seq" | "checklist_item" | "problem">[] {
+  return audit
+    .filter(r => r.verdict === "fail")
+    .map(r => ({ seq: r.seq, checklist_item: r.checklist, problem: r.evidence }));
 }

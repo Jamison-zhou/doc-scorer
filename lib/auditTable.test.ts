@@ -230,3 +230,38 @@ describe("synthesizeVerdict", () => {
     );
   });
 });
+
+import { deriveIssuesFromAudit } from "./auditTable";
+
+describe("deriveIssuesFromAudit", () => {
+  it("1 fail → 1 issue（含 seq / checklist_item / problem=evidence）", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "fail", evidence: "原文未指定主体" },
+    ];
+    const out = deriveIssuesFromAudit(a);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toEqual({ seq: 1, checklist_item: "#1", problem: "原文未指定主体" });
+  });
+
+  it("5 pass + 3 fail → 3 issues", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "pass", evidence: "" },
+      { seq: 1, checklist: "#2", verdict: "fail", evidence: "f2" },
+      { seq: 1, checklist: "#3", verdict: "pass", evidence: "" },
+      { seq: 1, checklist: "#4", verdict: "fail", evidence: "f4" },
+      { seq: 1, checklist: "#5", verdict: "pass", evidence: "" },
+      { seq: 2, checklist: "#1", verdict: "pass", evidence: "" },
+      { seq: 2, checklist: "#2", verdict: "fail", evidence: "f2b" },
+      { seq: 2, checklist: "#3", verdict: "pass", evidence: "" },
+    ];
+    expect(deriveIssuesFromAudit(a)).toHaveLength(3);
+  });
+
+  it("全 pass → 空数组", () => {
+    const a: AuditEntry[] = [
+      { seq: 1, checklist: "#1", verdict: "pass", evidence: "" },
+      { seq: 1, checklist: "#2", verdict: "n-a", evidence: "" },
+    ];
+    expect(deriveIssuesFromAudit(a)).toEqual([]);
+  });
+});
