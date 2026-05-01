@@ -3,7 +3,8 @@ import OpenAI from "openai";
 import { getSystemPrompt, buildUserMessage } from "@/lib/scorePrompt";
 import { synthesizeDocText } from "@/lib/synthesizeDoc";
 import { makeRunId, hashPrompt, writeRunLog, type RunLog } from "@/lib/runLog";
-import type { Extraction, Requirement } from "@/lib/types";
+import { validateIssues, rescoreAfterValidation, gradeFromScore } from "@/lib/validateIssue";
+import type { Extraction, Issue, Requirement } from "@/lib/types";
 
 const client = new OpenAI({
   apiKey: process.env.AI_API_KEY!,
@@ -166,6 +167,26 @@ export async function POST(req: NextRequest) {
         NextResponse.json({ error: r.message ?? `AI 返回错误：${r.error}`, runId }, { status: 400 }),
         { result, error: `skill error code: ${r.error}` }
       );
+    }
+
+    // 后置校验：剔除违规 issue + 回补分数
+    // 注意：rescore 的 ext.requirements 是 AI 重新抽取的（基于 synthesizeDoc 合成文本），
+    // 但用户传入的 requirements 才是"权威原文"，按它做关键词匹配更准确
+    const scoring = (result as { scoring?: { issues?: Issue[]; total_score?: number; verdict?: string; grade?: string; grade_label?: string } } | null)?.scoring;
+    if (scoring?.issues) {
+      const { kept, dropped } = validateIssues(scoring.issues, requirements);
+      scoring.issues = kept;
+      if (dropped.length > 0) {
+        console.warn(`[rescore] 后置校验剔除 ${dropped.length} 条违规 issue:`,
+          dropped.map((d) => `[${d.issue.checklist_item}] ${d.reason}`));
+        const oldScore = scoring.total_score ?? 0;
+        const newScore = rescoreAfterValidation(oldScore, dropped);
+        scoring.total_score = newScore;
+        const { grade, grade_label } = gradeFromScore(newScore);
+        scoring.grade = grade;
+        scoring.grade_label = grade_label;
+        scoring.verdict = (scoring.verdict ?? "") + ` [代码校验：剔除 ${dropped.length} 条违规扣分，分数 ${oldScore} → ${newScore}]`;
+      }
     }
 
     return finalize(

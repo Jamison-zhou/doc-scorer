@@ -4,6 +4,8 @@ import { extractText } from "@/lib/parseDoc";
 import { getSystemPrompt, buildUserMessage } from "@/lib/scorePrompt";
 import { makeRunId, hashPrompt, writeRunLog, type RunLog } from "@/lib/runLog";
 import { sanitizeProposals } from "@/lib/sanitize";
+import { validateIssues, rescoreAfterValidation, gradeFromScore } from "@/lib/validateIssue";
+import type { Issue, Requirement } from "@/lib/types";
 
 const client = new OpenAI({
   apiKey: process.env.AI_API_KEY!,
@@ -200,8 +202,8 @@ export async function POST(req: NextRequest) {
     log.parseStrategy = parsed.strategy;
     const result = parsed.value;
 
-    // 契约校验：proposals[].seq 必须 ⊆ extraction.requirements[].seq
-    const ext = (result as { extraction?: { requirements?: { seq: number }[] } } | null)?.extraction;
+    // 契约校验 1：proposals[].seq 必须 ⊆ extraction.requirements[].seq
+    const ext = (result as { extraction?: { requirements?: Requirement[] } } | null)?.extraction;
     if (ext?.requirements) {
       const validSeqs = new Set<number>(ext.requirements.map((r) => r.seq));
       const { clean, dropped } = sanitizeProposals(
@@ -211,6 +213,26 @@ export async function POST(req: NextRequest) {
       (result as { proposals: unknown }).proposals = clean;
       if (dropped.length > 0) {
         console.warn(`[score] 剔除 ${dropped.length} 条非法 proposal:`, dropped);
+      }
+    }
+
+    // 契约校验 2：issues 后置校验——剔除违反闭集模糊词 / 漏看原文已写边界 等违规 issue
+    const scoring = (result as { scoring?: { issues?: Issue[]; total_score?: number; dimensions?: { comment: string }[]; verdict?: string; grade?: string; grade_label?: string } } | null)?.scoring;
+    if (ext?.requirements && scoring?.issues) {
+      const { kept, dropped } = validateIssues(scoring.issues, ext.requirements);
+      scoring.issues = kept;
+      if (dropped.length > 0) {
+        console.warn(`[score] 后置校验剔除 ${dropped.length} 条违规 issue:`,
+          dropped.map((d) => `[${d.issue.checklist_item}] ${d.reason}`));
+        // 回补分数 + 重算 grade
+        const oldScore = scoring.total_score ?? 0;
+        const newScore = rescoreAfterValidation(oldScore, dropped);
+        scoring.total_score = newScore;
+        const { grade, grade_label } = gradeFromScore(newScore);
+        scoring.grade = grade;
+        scoring.grade_label = grade_label;
+        // verdict 末尾追加校验摘要
+        scoring.verdict = (scoring.verdict ?? "") + ` [代码校验：剔除 ${dropped.length} 条违规扣分，分数 ${oldScore} → ${newScore}]`;
       }
     }
 

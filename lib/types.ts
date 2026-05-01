@@ -31,6 +31,7 @@ export interface Issue {
   quote: string;
   problem: string;
   rewrite: string;        // 保留：AI 思考链局部输出，前端 UI 不直接展示
+  checklist_item?: string; // 引用的清单编号（"#1" - "#13" / "#G" - "#K"）；用于代码侧后置校验
 }
 
 export interface Scoring {
