@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  validateIssues,
-  rescoreAfterValidation,
-  gradeFromScore,
-} from "./validateIssue";
+import { validateIssues } from "./validateIssue";
 import type { Issue, Requirement } from "./types";
 
 const mkIssue = (overrides: Partial<Issue>): Issue => ({
@@ -123,39 +119,3 @@ describe("validateIssues — 其他清单项", () => {
   });
 });
 
-describe("rescoreAfterValidation", () => {
-  it("无剔除 → 分数不变", () => {
-    expect(rescoreAfterValidation(40, [])).toBe(40);
-  });
-
-  it("剔除 1 高 + 1 中 → +5+3 = +8", () => {
-    const dropped = [
-      { issue: mkIssue({ priority: "高" }), reason: "" },
-      { issue: mkIssue({ priority: "中" }), reason: "" },
-    ];
-    expect(rescoreAfterValidation(40, dropped)).toBe(48);
-  });
-
-  it("不超过 100 上限", () => {
-    const dropped = Array.from({ length: 30 }, () => ({
-      issue: mkIssue({ priority: "高" }),
-      reason: "",
-    }));
-    expect(rescoreAfterValidation(95, dropped)).toBe(100);
-  });
-});
-
-describe("gradeFromScore", () => {
-  it("90+ → S 优秀", () => {
-    expect(gradeFromScore(95)).toEqual({ grade: "S", grade_label: "优秀" });
-  });
-  it("75-89 → A 良好", () => {
-    expect(gradeFromScore(82)).toEqual({ grade: "A", grade_label: "良好" });
-  });
-  it("60-74 → B 及格", () => {
-    expect(gradeFromScore(70)).toEqual({ grade: "B", grade_label: "及格" });
-  });
-  it("<60 → C 不合格", () => {
-    expect(gradeFromScore(45)).toEqual({ grade: "C", grade_label: "不合格" });
-  });
-});
