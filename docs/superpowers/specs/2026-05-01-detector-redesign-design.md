@@ -473,10 +473,12 @@ export type DetectorId =
 
 export type IssueScope = "single" | "cross";
 
+export type Platform = "web" | "mobile" | "admin-app" | "device" | "web-ordering";
+
 export interface Requirement {
   seq: number;
   name: string;
-  platforms: Array<"web" | "mobile" | "admin-app" | "device" | "web-ordering">;
+  platforms: Platform[];
   description: string;
   reason: string;
 }
