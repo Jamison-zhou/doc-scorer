@@ -34,6 +34,23 @@ export interface Issue {
   checklist_item?: string; // 引用的清单编号（"#1" - "#13" / "#G" - "#K"）；用于代码侧后置校验
 }
 
+/* ---------- audit_table（13 项强制审查） ---------- */
+
+export type AuditVerdict = "pass" | "fail" | "n-a";
+
+/**
+ * 一条审查行：(seq, checklist) 唯一定位一项审查结果。
+ * - 每条需求产出 13 行（#1-#13）
+ * - 全局产出 5 行（#G/#H/#I/#J/#K，seq=0）
+ * 共 N×13+5 行，详见 spec §3.2。
+ */
+export interface AuditEntry {
+  seq: number;          // 0 = 全局；正整数 = 对应需求 seq
+  checklist: string;    // "#1"-"#13" / "#G"-"#K"
+  verdict: AuditVerdict;
+  evidence: string;     // ≤ 50 字符
+}
+
 export interface Scoring {
   total_score: number;
   grade: string;
@@ -66,6 +83,7 @@ export interface ProposalReview {
 
 export interface FullResult {
   extraction: Extraction;
+  audit_table?: AuditEntry[];         // ← NEW: 旧 runlog 不带，可选
   scoring: Scoring;
   proposals: RequirementProposal[];
   meta?: {
