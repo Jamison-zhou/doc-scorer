@@ -657,13 +657,13 @@ Expected: 创建 `prisma/migrations/{timestamp}_init/migration.sql`，并应用�
 ```bash
 npx prisma studio
 ```
-打开 http://localhost:5555，看到所有表（User、Session、Dictionary 等共 12 张）。验证完关闭。
+打开 http://localhost:5555，看到所有 11 张表（User / Session / UploadedFile / DetectionRun / LLMCallTrace / Dictionary / DictionaryHistory / LLMConfig / Snapshot / Sample / IssueFeedback）。验证完关闭。
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add prisma/schema.prisma prisma/migrations/
-git commit -m "feat(p1-task6): Prisma schema 与首次 migration（12 张表 / 2 enums）"
+git commit -m "feat(p1-task6): Prisma schema 与首次 migration（11 张表 / 2 enums）"
 ```
 
 ---
@@ -1109,52 +1109,56 @@ describe("platform/docParser", () => {
 });
 ```
 
-- [ ] **Step 2: 检查现有 docParser.ts 是否导出 parseDocument 接口**
+- [ ] **Step 2: 检查现有 docParser.ts 当前的导出**
 
 ```bash
 grep -n "^export" lib/platform/docParser.ts
 ```
-如果导出的是其他名字（如 `parseDoc`），调整测试文件中的 import；或在 docParser.ts 顶部追加：
+
+现有文件（迁移前是 `lib/parseDoc.ts`）只导出一个 `extractText(buf: Buffer, filename: string): Promise<string>` 函数——所有 docx/pdf/doc/txt 解析逻辑都内联在 `extractText` 里。**不要尝试拆分内部逻辑**，直接在文件末尾追加一个薄 wrapper：
 
 ```typescript
-export { parseDoc as parseDocument } from "./docParser";  // 临时别名
-```
-（如不存在 parseDocument，新增一个适配 wrapper：根据扩展名分派到 docx/pdf/txt 子函数。**只有现有文件没提供这个接口时**才需要这一步。）
+// === P1 task 11 新增：统一入口 + 格式标记 ===
 
-- [ ] **Step 3: 运行测试**
-
-```bash
-npm test -- lib/platform/docParser.test.ts
-```
-Expected: 4 个测试全 PASS。
-
-如有失败，在 docParser.ts 中补一个统一入口：
-```typescript
 export interface ParsedDocument {
   text: string;
-  format: "docx" | "pdf" | "txt" | "doc";
+  format: "docx" | "doc" | "pdf" | "txt" | "md";
 }
+
+const SUPPORTED_FORMATS: ReadonlyArray<ParsedDocument["format"]> = ["docx", "doc", "pdf", "txt", "md"];
 
 export async function parseDocument(buf: Buffer, filename: string): Promise<ParsedDocument> {
-  if (buf.length === 0) throw new Error("Empty buffer");
-  const ext = filename.toLowerCase().split(".").pop();
-  switch (ext) {
-    case "docx": return { text: await parseDocx(buf), format: "docx" };
-    case "doc":  return { text: await parseDoc(buf),  format: "doc"  };  // 现有 Word COM 走这里
-    case "pdf":  return { text: await parsePdf(buf),  format: "pdf"  };
-    case "txt":  return { text: buf.toString("utf-8"), format: "txt" };
-    default: throw new Error(`Unsupported format: ${ext}`);
+  if (buf.length === 0) {
+    throw new Error("Empty buffer");
   }
+  const ext = (filename.toLowerCase().split(".").pop() ?? "") as ParsedDocument["format"];
+  if (!SUPPORTED_FORMATS.includes(ext)) {
+    throw new Error(`Unsupported format: ${ext}`);
+  }
+  // 复用现有 extractText（内部已按扩展名分派 docx/pdf/doc/txt）
+  const text = await extractText(buf, filename);
+  return { text, format: ext };
 }
 ```
-（如现有文件已有内部 parseDocx/parseDoc/parsePdf 函数，取其名；否则适配现有代码结构。）
 
-- [ ] **Step 4: 再跑测试，确认全过**
+> **设计说明**：reviewer 反馈现有 `extractText` 内部并没有拆分成 `parseDocx`/`parsePdf` 等子函数，所以**不要假装它们存在**。`parseDocument` 只是把 `extractText` 包一层加上 `format` 字段。
+
+- [ ] **Step 3: 运行测试，确认全过**
 
 ```bash
 npm test -- lib/platform/docParser.test.ts
 ```
 Expected: 4/4 PASS。
+
+如失败：检查现有 `extractText` 函数签名是否真的是 `(buf: Buffer, filename: string) => Promise<string>`，必要时调整 wrapper 调用。
+
+- [ ] **Step 4: 验证未破坏既有引用**
+
+```bash
+npx tsc --noEmit
+npm test
+```
+Expected: tsc 仅 baseline error；既有测试仍全部通过（特别是 score/rescore 路由仍能编译）。
 
 - [ ] **Step 5: Commit**
 
@@ -1475,6 +1479,18 @@ export interface MoonshotConfig {
 
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 
+/**
+ * 不可重试错误的标识 class。
+ * 4xx (除 408/429) 一定是请求本身有问题，重试无意义；catch 时识别后直接 re-throw。
+ * 这个 class 是为了区分"我们自己 throw 的 HTTP 状态错误"与"fetch 网络层错误"。
+ */
+class NonRetryableHTTPError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NonRetryableHTTPError";
+  }
+}
+
 export class MoonshotLLMClient implements LLMClient {
   constructor(private cfg: MoonshotConfig) {}
 
@@ -1510,13 +1526,18 @@ export class MoonshotLLMClient implements LLMClient {
 
         if (!res.ok) {
           const body = await res.text();
-          if (RETRYABLE_STATUS.has(res.status) && attempt < retries) {
-            // 退避重试：100ms / 400ms / 1.6s ...
-            await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
+          if (RETRYABLE_STATUS.has(res.status)) {
+            // 可重试：记录 lastErr，让外层 for-loop 决定是否继续
             lastErr = new Error(`Moonshot ${res.status}: ${body}`);
-            continue;
+            if (attempt < retries) {
+              await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
+              continue;
+            }
+            // 已达到 retries 上限，跳出循环 throw lastErr
+            break;
           }
-          throw new Error(`Moonshot ${res.status}: ${body}`);
+          // 不可重试（400/401/403 等）：抛 NonRetryableHTTPError 让 catch 识别后 re-throw
+          throw new NonRetryableHTTPError(`Moonshot ${res.status}: ${body}`);
         }
 
         const data = (await res.json()) as {
@@ -1529,7 +1550,10 @@ export class MoonshotLLMClient implements LLMClient {
           try {
             json = JSON.parse(text) as T;
           } catch (e) {
-            throw new Error(`LLM returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`);
+            // JSON 解析失败 → non-retryable（重试也是同样输出）
+            throw new NonRetryableHTTPError(
+              `LLM returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`
+            );
           }
         }
         return {
@@ -1542,24 +1566,31 @@ export class MoonshotLLMClient implements LLMClient {
         };
       } catch (e) {
         clearTimeout(timer);
+        // 不可重试错误：直接 re-throw 终止循环
+        if (e instanceof NonRetryableHTTPError) {
+          throw e;
+        }
         const err = e as Error;
         if (err.name === "AbortError") {
           lastErr = new Error(`Moonshot timeout after ${timeoutMs}ms`);
         } else {
           lastErr = err;
         }
-        // 网络错误也重试
-        if (attempt < retries && err.name !== "Error") {
+        // 网络错误（fetch 抛错 / abort）：重试
+        if (attempt < retries) {
           await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
           continue;
         }
-        if (attempt >= retries) throw lastErr;
+        // 已达上限，跳出循环
+        break;
       }
     }
     throw lastErr ?? new Error("Moonshot: unknown failure");
   }
 }
 ```
+
+> **关键设计**：用 `NonRetryableHTTPError` class 显式区分"我们自己 throw 的 HTTP 错误"与"fetch 抛的网络错误"。catch 块通过 `instanceof` 识别前者并立即 re-throw，避免误重试。可重试分支用 `break` 跳出循环统一在末尾 throw `lastErr`，避免 catch 块逻辑分散。
 
 - [ ] **Step 4: 运行所有 LLM 测试**
 
@@ -3809,7 +3840,7 @@ const FIXTURE_REQS: Requirement[] = [
     name: "视频监控",
     platforms: ["device"],         // D6 触发
     description: "通过摄像头实现监控",
-    reason: "提升食堂安全",
+    reason: "为满足食堂出入口的安防与人员流动管控需求", // ≥ 8 字，避免误触 D10
   },
   {
     seq: 4,
