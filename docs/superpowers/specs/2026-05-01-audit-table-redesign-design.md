@@ -287,7 +287,7 @@ total_score = score(1) + score(2) + score(3) + score(4)   // 0-100
 
 → §10.4 G3 验收标准修正：**Run 1 新公式分数应明显低于（≤）旧 Run 1 分数**（揭示漏报），关键 KPI 是 **Run 2（全采纳）≥ 90**。
 
-### 4.4 边界 case
+### 4.5 边界 case
 
 - **N=0**（识别不到任何需求）：audit_table 只有全局 5 行，按公式正常算。但 SKILL.md 里"N=0 时所有维度 0 分"的特殊规则保留 → 即使全局 5 行 pass，也给 0。
 - **维度内全 n-a**：满分（D2）。
@@ -692,7 +692,7 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 - 取整：35 × 8/11 = 25.45 → 25
 - 取整：35 × 7/11 = 22.27 → 22
 - 维度内 pass + fail + n-a 混合（如 D4 的 4 pass / 1 fail / 2 n-a → 15 × 4/5 = 12）
-- N=0 特殊处理 → total_score = 0（按 §4.4 边界规则）
+- N=0 特殊处理 → total_score = 0（按 §4.5 边界规则）
 - dimensions[].comment 模板格式："X 项 Y pass / Z fail / W n-a"
 
 **deriveIssuesFromAudit**:
@@ -766,9 +766,9 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 | # | 任务 | 输出 | 依赖 |
 |---|---|---|---|
 | 1 | `lib/types.ts` 加 `AuditEntry` / `AuditVerdict`；在 `FullResult` 类型加 `audit_table?: AuditEntry[]`（注意是 `FullResult` 不是 `Result`） | types.ts | - |
-| 2 | `lib/auditTable.ts` 新建，含 §3.3 常量 + §6.1 五个函数 | auditTable.ts | 1 |
+| 2 | `lib/auditTable.ts` 新建，含 §3.3 常量 + §6.1 七个函数（validateAuditCompleteness / scoreFromAudit / synthesizeVerdict / deriveIssuesFromAudit / reconcileAuditAndIssues / syncAuditAfterIssueDrop / padMissingAuditRowsAsFail） | auditTable.ts | 1 |
 | 3 | `lib/auditTable.test.ts` 新建，30+ 单测覆盖 §10.1 全部场景 | auditTable.test.ts | 2 |
-| 4a | `SKILL.md` 起草：Step 3 改写 + Step 5 整章删除（改成"评分由代码完成"一段话） + 输出 schema 替换为纯内容版（删 scoring 数字字段，加 verdict_qualitative） + 自检加 4 项（含"不允许填评分字段"） | SKILL.md draft | - |
+| 4a | `SKILL.md` 起草：Step 3 改写 + Step 5 整章替换为单段说明（"评分由代码完成"） + 输出 schema 替换为纯内容版（删 scoring 数字字段，加 verdict_qualitative） + 自检加 4 项（含"不允许填评分字段"） | SKILL.md draft | - |
 | 4b | `SKILL.md` 字数核对：用 `wc -c` 实测最终 ≤ 12500 字节（净增量 ~+340 字符，<3%）；和现有 5 铁律 / 闭集模糊词 / 禁敷衍措辞章节不冲突 | - | 4a |
 | 5 | `app/api/score/route.ts` 集成 §7.1 步骤 A-E（代码合成 scoring，含 graceful degradation 路径） | score/route.ts | 2, 4b |
 | 6 | `app/api/rescore/route.ts` 同 5，注意 `reqCount` 用 `body.requirements.length`（§7.2） | rescore/route.ts | 2, 4b |
@@ -781,7 +781,7 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 
 ### 11.1 实施注意事项
 
-- 步骤 7 的 dead-code 清理：新架构下 `rescoreAfterValidation` 和 `gradeFromScore` 完全无用——降级路径用 sentinel 值（`total_score=-1`）而非 AI 自算分数（AI 已经不输出分数）。**直接删除函数 + 单测**。
+- 步骤 7 的 dead-code 清理：新架构下 `rescoreAfterValidation` 和 `gradeFromScore` 完全无用——降级路径用 `padMissingAuditRowsAsFail` + `scoreFromAudit` 算出真实 [0, 100] 分数（AI 已经不输出分数，旧的 fallback-to-AI-score 路径无对象）。**直接删除函数 + 单测**。
 - 步骤 4b 的核对：用 `wc -c .skills/presales-full-review/SKILL.md` 实测大小。
 - 步骤 11 的"手动跑真实复测"使用项目根目录的 `test-doc.txt`，结果对比写到本 spec 的"附录 14: 实际复测数据"（实施完成后回填）。
 - **国电南瑞事故复测**：步骤 11 还需要复跑一次 `国电南瑞集团---项目定制需求确认单2026-4-28.docx`（路径见用户上传记录）。验证 9 需求 / 13K 字符大型 doc 不再返回 `total_score=0` 这种空指针类问题——audit_table 应该完整或正确触发降级。
