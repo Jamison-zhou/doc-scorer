@@ -105,3 +105,79 @@ export function validateAuditCompleteness(
   const ok = missing.length === 0 && extra.length === 0 && invalid.length === 0;
   return { ok, missing, extra, invalid };
 }
+
+export interface DimensionScore {
+  name: string;
+  score: number;
+  max: number;
+  pass: number;
+  fail: number;
+  na: number;
+  comment: string;
+}
+
+export interface ScoringResult {
+  total_score: number;
+  grade: "S" | "A" | "B" | "C";
+  grade_label: "优秀" | "良好" | "及格" | "不合格";
+  dimensions: DimensionScore[];
+}
+
+/**
+ * 从 audit_table 算分（spec §4.1）。
+ * 公式：score(d) = round(max(d) × pass / (pass + fail))，n-a 排除分母；全 n-a → max。
+ * N=0 特殊规则：所有维度强制 0 分（spec §4.5）。
+ */
+export function scoreFromAudit(
+  audit: AuditEntry[],
+  requirementCount: number,
+): ScoringResult {
+  // 按维度分桶
+  const buckets = new Map<1 | 2 | 3 | 4, { pass: number; fail: number; na: number }>();
+  for (const d of [1, 2, 3, 4] as const) {
+    buckets.set(d, { pass: 0, fail: 0, na: 0 });
+  }
+  for (const row of audit) {
+    const dim = CHECKLIST_DIMENSION_MAP[row.checklist];
+    if (!dim) continue;
+    const b = buckets.get(dim)!;
+    if (row.verdict === "pass") b.pass++;
+    else if (row.verdict === "fail") b.fail++;
+    else if (row.verdict === "n-a") b.na++;
+  }
+
+  const dimensions: DimensionScore[] = [];
+  let total = 0;
+  for (const d of [1, 2, 3, 4] as const) {
+    const b = buckets.get(d)!;
+    const max = DIMENSION_MAX[d];
+    const applicable = b.pass + b.fail;
+    let score: number;
+    if (requirementCount === 0) {
+      score = 0;  // spec §4.5：N=0 时所有维度 0 分
+    } else if (applicable === 0) {
+      score = max;  // 全 n-a → 满分
+    } else {
+      score = Math.round((max * b.pass) / applicable);
+    }
+    total += score;
+    dimensions.push({
+      name: DIMENSION_NAME[d],
+      score,
+      max,
+      pass: b.pass,
+      fail: b.fail,
+      na: b.na,
+      comment: `${b.pass + b.fail + b.na} 项 ${b.pass} pass / ${b.fail} fail / ${b.na} n-a`,
+    });
+  }
+
+  let grade: "S" | "A" | "B" | "C";
+  let grade_label: "优秀" | "良好" | "及格" | "不合格";
+  if (total >= 90) { grade = "S"; grade_label = "优秀"; }
+  else if (total >= 75) { grade = "A"; grade_label = "良好"; }
+  else if (total >= 60) { grade = "B"; grade_label = "及格"; }
+  else { grade = "C"; grade_label = "不合格"; }
+
+  return { total_score: total, grade, grade_label, dimensions };
+}

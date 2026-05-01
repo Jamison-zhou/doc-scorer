@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateAuditCompleteness } from "./auditTable";
+import { validateAuditCompleteness, scoreFromAudit, REQ_CHECKLIST, GLOBAL_CHECKLIST } from "./auditTable";
 import type { AuditEntry } from "./types";
 
 const buildCompleteAudit = (n: number): AuditEntry[] => {
@@ -92,5 +92,88 @@ describe("validateAuditCompleteness", () => {
     const r = validateAuditCompleteness([], 2);
     expect(r.ok).toBe(false);
     expect(r.missing.length).toBe(2 * 13 + 5);
+  });
+});
+
+const allPass = (n: number): AuditEntry[] => {
+  const out: AuditEntry[] = [];
+  for (let seq = 1; seq <= n; seq++) {
+    for (const c of REQ_CHECKLIST) out.push({ seq, checklist: c, verdict: "pass", evidence: "" });
+  }
+  for (const c of GLOBAL_CHECKLIST) out.push({ seq: 0, checklist: c, verdict: "pass", evidence: "" });
+  return out;
+};
+const allFail = (n: number): AuditEntry[] => allPass(n).map(e => ({ ...e, verdict: "fail" as const }));
+const allNa   = (n: number): AuditEntry[] => allPass(n).map(e => ({ ...e, verdict: "n-a" as const }));
+
+describe("scoreFromAudit", () => {
+  it("全 pass → 100 分 S/优秀", () => {
+    const r = scoreFromAudit(allPass(2), 2);
+    expect(r.total_score).toBe(100);
+    expect(r.grade).toBe("S");
+    expect(r.grade_label).toBe("优秀");
+  });
+
+  it("全 fail → 0 分 C/不合格", () => {
+    const r = scoreFromAudit(allFail(2), 2);
+    expect(r.total_score).toBe(0);
+    expect(r.grade).toBe("C");
+    expect(r.grade_label).toBe("不合格");
+  });
+
+  it("全 n-a → 100 分（每维度 max）", () => {
+    const r = scoreFromAudit(allNa(2), 2);
+    expect(r.total_score).toBe(100);
+    expect(r.dimensions[0].score).toBe(30);
+    expect(r.dimensions[1].score).toBe(35);
+    expect(r.dimensions[2].score).toBe(20);
+    expect(r.dimensions[3].score).toBe(15);
+  });
+
+  it("维度 1 全 fail，其他全 pass → 70 分", () => {
+    const a = allPass(2);
+    a.forEach(e => {
+      if (["#1","#2","#3","#4"].includes(e.checklist)) e.verdict = "fail";
+    });
+    expect(scoreFromAudit(a, 2).total_score).toBe(70);
+  });
+
+  it("取整：35 × 9/11 = 28.6 → 29（spec §4.3 Run 1 D2）", () => {
+    const a = allPass(2);
+    a.forEach(e => {
+      if (e.seq > 0 && e.checklist === "#6") e.verdict = "fail";
+    });
+    expect(scoreFromAudit(a, 2).dimensions[1].score).toBe(29);
+  });
+
+  it("取整：35 × 8/11 = 25.45 → 25", () => {
+    const a = allPass(2);
+    a.forEach(e => {
+      if (e.seq > 0 && (e.checklist === "#6" || (e.seq === 1 && e.checklist === "#5"))) e.verdict = "fail";
+    });
+    expect(scoreFromAudit(a, 2).dimensions[1].score).toBe(25);
+  });
+
+  it("混合 pass/fail/n-a：D4 4 pass / 1 fail / 2 n-a → 15×4/5=12", () => {
+    const a = allPass(2);
+    a.forEach(e => {
+      if (e.seq === 1 && e.checklist === "#7") e.verdict = "fail";
+      if (e.checklist === "#9") e.verdict = "n-a";
+    });
+    expect(scoreFromAudit(a, 2).dimensions[3].score).toBe(12);
+  });
+
+  it("N=0 特殊处理 → total_score = 0（spec §4.5）", () => {
+    const a: AuditEntry[] = GLOBAL_CHECKLIST.map(c => ({
+      seq: 0, checklist: c, verdict: "pass", evidence: ""
+    }));
+    expect(scoreFromAudit(a, 0).total_score).toBe(0);
+  });
+
+  it("dimensions[].comment 模板：'X 项 Y pass / Z fail / W n-a'", () => {
+    const a = allPass(2);
+    a.forEach(e => { if (e.seq > 0 && e.checklist === "#6") e.verdict = "fail"; });
+    const r = scoreFromAudit(a, 2);
+    expect(r.dimensions[1].comment).toBe("11 项 9 pass / 2 fail / 0 n-a");
   });
 });
