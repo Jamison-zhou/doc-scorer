@@ -6,6 +6,7 @@
 | **状态** | 待 spec review + 用户终审 |
 | **作者** | brainstorming session |
 | **范围** | SKILL.md prompt + lib/auditTable.ts (新) + lib/types.ts + score / rescore route + 单测；前端 UI 不变 |
+| **架构原则** | AI 只产出**内容**（extraction / audit_table / issues / proposals / verdict_qualitative）；代码独占**评分**（total_score / grade / dimensions / verdict 数字部分）。AI 不再输出任何评分字段 |
 | **后续依赖** | 该 spec 完成 → writing-plans 出实施计划 → 实施 → 真实复测验证 |
 
 ---
@@ -46,6 +47,22 @@ Run 1 的 7 条 issue 只覆盖 13 项清单中的 4 项（#1/#2/#3/#K）；#4/#
 - **SKILL.md 自检规则强化**（已落地）：「issues < 需求数 × 2 必漏报」这种软约束 AI 仍然能绕过——Run 1 报了 7 条 > 4 条下限，看起来"过关"，实际 #4/#7/#8/#10 全没覆盖。
 
 软约束失效。**必须改成 schema 硬约束。**
+
+### 1.4 真实事故印证（2026-05-01）
+
+国电南瑞集团 docx（9 需求 / 13K 字符）一次失败上传印证了"AI 评分能力不可信"：
+
+| 字段 | AI 实际输出 |
+|---|---|
+| `extraction.requirements` | 9 条（正确） |
+| `scoring.total_score` | **0** |
+| `scoring.grade` / `grade_label` / `verdict` | 全部空字符串 |
+| `scoring.dimensions[i].score` | 4 个全 0 |
+| `scoring.dimensions[i].comment` | 全部空字符串 |
+| `scoring.issues` | 仅 2 条（应有 18+） |
+| `proposals` | 仅 1 条（仅 seq=4） |
+
+`finishReason=stop`（未截断），`completion_tokens=2911`（远小于 8000 预算）——AI 主动选择不填评分字段。这种事故在当前 schema 下结构上无法防止。**evidence supporting D7+：评分字段必须从 AI 输出 schema 中删除**（见 §4.2 D7）。
 
 ---
 
@@ -148,6 +165,24 @@ export const DIMENSION_NAME = {
 - 每个 fail 行 → 一条 issue（一对一，含 quote / rewrite）
 - AI 仍然在响应里输出 issues 数组（前端直接消费），但代码侧会做对账（§5.3）
 
+### 3.5 字段所有权（AI vs 代码）
+
+| 字段 | 来源 | 备注 |
+|---|---|---|
+| `extraction` | **AI** | 抽取需求、项目元信息 |
+| `audit_table` | **AI** | 每条需求 × 13 项 + 5 全局的 verdict + evidence（核心审查） |
+| `issues[]` | **AI**（代码对账） | 每条 audit.fail 配 quote/problem/rewrite；代码校验数量与 audit 对齐 |
+| `proposals[]` | **AI** | 改写建议 |
+| `verdict_qualitative` | **AI**（新字段） | ≤ 80 字定性总结，**不含数字、不含等级**；如 "缺操作主体 + 跨需求术语不一" |
+| `scoring.total_score` | **代码** | 由 `scoreFromAudit(audit_table)` 计算 |
+| `scoring.grade` / `grade_label` | **代码** | 由 total_score 推导 |
+| `scoring.dimensions[].score` | **代码** | 由 audit_table 维度内 pass 比例计算 |
+| `scoring.dimensions[].comment` | **代码** | 模板生成（如 "10 项中 9 pass / 1 fail"） |
+| `scoring.verdict` | **代码合成** | `"总分 X 分，等级 Y。"` + AI 的 `verdict_qualitative` |
+| `scoring.issues` | **AI**（透传） | 等于 AI 输出的 `issues[]` |
+
+→ **AI 输出 schema 不再包含 `total_score` / `grade` / `grade_label` / `dimensions` / `verdict`**。AI 只输出 `verdict_qualitative` 作为定性内容。前端看到的 `result.scoring` 形状不变，但所有数字字段由代码合成后注入。
+
 ---
 
 ## 4. 评分公式
@@ -186,7 +221,18 @@ total_score = score(1) + score(2) + score(3) + score(4)   // 0-100
 
 **D6. AI 输出错位时 graceful degradation**：见 §7.1.1。代码侧检测 audit 不完整时，**保留 AI 已经生成的 extraction / issues / proposals 返回给用户**（用户付费的 token 不浪费），但 `total_score` 退回 AI 自己算的旧值（不用 audit 重算），并在 meta 里设置 `audit_incomplete: true` 让前端可见。**不静默补 fail/pass**——代码兜底等于纵容 AI 漏报，回到老问题。
 
-**D7. AI 算的 total_score / dimensions[].score / dimensions[].comment 全部被代码覆盖**：AI 在响应里仍然填这些字段（保持 schema 兼容），但代码侧 `scoreFromAudit` 重新计算后覆盖 AI 的值，包括 comment（避免 AI 写「全部通过」但实际审查显示 8/10 的不一致）。AI 在 SKILL.md 中被告知：dimensions[].comment 可填空字符串，代码会生成。AI 算错也不影响最终分数。
+**D7. 评分字段从 AI 输出 schema 中完全删除，由代码合成**（v3 升级版）：原方案是"AI 填了代码覆盖"，但 2026-05-01 国电南瑞事故印证了 AI 在大型 doc 下会主动填 0/空——既然代码必然覆盖，干脆从 schema 里删掉，结构上让 AI 不可能填。
+
+具体地：
+- AI 输出 schema 删除 `scoring.total_score` / `grade` / `grade_label` / `dimensions[].score` / `dimensions[].comment` / `verdict`
+- AI 输出新增 `verdict_qualitative`（一句定性总结，≤ 80 字，不含数字与等级）
+- 代码侧 `scoreFromAudit` 计算所有数字 + grade，模板生成 dimensions[].comment，合成 `verdict = "总分 X 分，等级 Y。" + ai.verdict_qualitative`
+- 前端看到的 `result.scoring` 形状完全不变（向后兼容），只是来源换了
+
+收益：
+- 节省 AI 输出 ~200-400 token（不再让 AI 填 4 个 dimensions + total_score + grade 这堆数字字段）
+- 「AI 填全 0」类事故结构性消除（schema 里没这字段）
+- 架构干净：AI 是"严师"做内容审查，代码是"会计"做加减乘除
 
 ### 4.3 Run 1 / Run 2 验算
 
@@ -251,7 +297,9 @@ total_score = score(1) + score(2) + score(3) + score(4)   // 0-100
 
 ## 5. AI 输出 schema 改动
 
-### 5.1 完整输出 schema
+### 5.1 输出 schema
+
+#### 5.1.1 AI 输出（新版，纯内容）
 
 ```json
 {
@@ -262,60 +310,101 @@ total_score = score(1) + score(2) + score(3) + score(4)   // 0-100
     ...
     { "seq": 0, "checklist": "#K", "verdict": "fail", "evidence": "全文未给可量化验收标准" }
   ],
-  "scoring": {
-    "total_score": 39,
-    "grade": "C",
-    "grade_label": "不合格",
-    "dimensions": [
-      { "name": "业务场景完整性", "score": 0, "max": 30, "comment": "8/8 项 fail" },
-      { "name": "规则完整性", "score": 32, "max": 35, "comment": "10 项中 9 pass" },
-      ...
-    ],
-    "verdict": "...",
-    "issues": [
-      { "seq": 1, "checklist_item": "#1", "type": "missing_rule", "priority": "高",
-        "quote": "原料基础信息增加文本字段「过敏源」", "problem": "操作主体不明确", "rewrite": "由..." }
-      // 必须和 audit_table 的所有 verdict==fail 行一一对应
-    ]
-  },
-  "proposals": [...]
+  "issues": [
+    { "seq": 1, "checklist_item": "#1", "type": "missing_rule", "priority": "高",
+      "quote": "原料基础信息增加文本字段「过敏源」", "problem": "操作主体不明确", "rewrite": "由..." }
+    // 必须和 audit_table 的所有 verdict==fail 行一一对应（数量相等，(seq,checklist_item) 一一映射）
+  ],
+  "proposals": [...],
+  "verdict_qualitative": "9 条需求多数缺操作主体与边界处理，#K 验收标准缺失"
 }
 ```
 
+**注意**：AI 输出**不含** `scoring.total_score` / `grade` / `grade_label` / `dimensions` / `verdict` 任何评分字段。AI 只输出 `verdict_qualitative` 这个纯定性的一句话总结。
+
+#### 5.1.2 最终 API 响应（代码合成后）
+
+```json
+{
+  "result": {
+    "extraction": <AI 透传>,
+    "audit_table": <AI 透传，可能经过 syncAuditAfterIssueDrop 同步>,
+    "scoring": {
+      "total_score": 39,                 // 代码计算
+      "grade": "C",                       // 代码推导
+      "grade_label": "不合格",            // 代码推导
+      "dimensions": [
+        { "name": "业务场景完整性", "score": 0, "max": 30, "comment": "8 项 0 pass / 8 fail / 0 n-a" },
+        { "name": "规则完整性", "score": 29, "max": 35, "comment": "11 项 9 pass / 2 fail / 0 n-a" },
+        { "name": "操作步骤可执行性", "score": 0, "max": 20, "comment": "5 项 0 pass / 2 fail / 3 n-a" },
+        { "name": "边界与异常处理", "score": 0, "max": 15, "comment": "7 项 0 pass / 5 fail / 2 n-a" }
+      ],
+      "verdict": "总分 29 分，不合格。9 条需求多数缺操作主体与边界处理，#K 验收标准缺失",
+      "issues": <AI 透传>
+    },
+    "proposals": <AI 透传>
+  },
+  "runId": "...",
+  "meta": {
+    "audit_incomplete": false,
+    "audit_row_count": 31,
+    "audit_fail_count": 15,
+    ...
+  }
+}
+```
+
+前端看到的 `result.scoring` 形状与改版前完全一致——前端零改动。
+
 ### 5.2 SKILL.md 主要改写点
 
-**Step 3 改写**：从「逐项检查 → 失败的项报 issue」改成「逐项检查 → 输出 audit_table 一行 → 如果 fail 再追加一条 issue」。明确告知"AI 必须输出 N×13+5 行 audit_table，少一行即 reject"。
+**Step 3 改写**：从「逐项检查 → 失败的项报 issue」改成「逐项检查 → 输出 audit_table 一行 → 如果 fail 再追加一条 issue」。明确告知"AI 必须输出 N×13+5 行 audit_table，少一行即降级"（参见 §7.1.1）。
 
-**Step 5 评分改写**：删掉旧扣分表（4 个维度的扣分细则），换成得分公式说明（§4.1）。明确告知"代码侧会重新计算 total_score / dimensions[].score 覆盖 AI 的输出"，AI 仍然填这些字段保持 schema 一致性，但 AI 自己算错也不影响。
+**Step 5 评分章节整体删除**：当前 SKILL.md 的"§Step 5 质量评分"小节（4 个维度扣分细则 + grade 阈值）**整体删掉**。AI 不再负责评分，无需在 prompt 里讲扣分规则。在该位置改写为：
 
-**自检清单更新**：在最后的 10 条自检里加：
+> Step 5：评分由代码完成。AI 不输出 total_score、grade、grade_label、dimensions[].score、dimensions[].comment、verdict 任何评分字段。AI 只输出 verdict_qualitative —— 一句 ≤ 80 字的定性总结，不含数字、不含等级（"S/A/B/C"）、不含 "不合格" 等评级用词。
+
+**输出 schema 章节**：替换为 §5.1.1 的纯内容 schema。
+
+**自检清单更新**：删除原"自检 #5/#6"中关于 issues 数量校准的部分（这部分规则现在由 audit_table 完整性保证），加：
 - "audit_table 行数 = 需求数 × 13 + 5？少一行回去补"
 - "audit_table 中 verdict==fail 行数 == issues 数？不等就回去对账"
+- "我有没有不小心填了 total_score、grade、dimensions、verdict 任何评分字段？这些字段属于代码，**不允许 AI 输出**"
+- "verdict_qualitative 是不是 ≤ 80 字、不含数字、不含等级词？"
 
 **输出量约束更新**：
-- 加 `audit_table[]` 总上限 = N×13+5 行（精确）
+- 加 `audit_table[]` 总数 = N×13+5 行（精确）
 - 加 `audit.evidence` ≤ 50 字符
+- 加 `verdict_qualitative` ≤ 80 字符
 - issues 上限保持 ≤ 60 条
+- 删除原 `dimension.comment ≤ 50` / `verdict ≤ 120` 等约束（这些字段不再由 AI 输出）
 
 ### 5.3 token 预算
 
-**输出端 audit_table 增量**：
-- 每行 ~80 字符（JSON 含字段名 + 值 + 引号 + 标点）
-- N=2: 31 行 × 80 = 2480 字符 ≈ 1240 token
-- N=10: 135 行 × 80 = 10800 字符 ≈ 5400 token
+**输出端净变化**：
 
-加上 issues、proposals、extraction，N=2 总输出 ~4000 token，仍在 8000 max_tokens 内。N=10 极端 case 可能溢出，需要监控；当前真实文档 N 多为 2-5，安全。
+| 输出字段 | 改版前 token | 改版后 token | Δ |
+|---|---|---|---|
+| audit_table（新增） | 0 | 1240（N=2） / 5400（N=10） | +1240 ~ +5400 |
+| total_score / grade / grade_label / verdict（删除） | ~80 | 0 | -80 |
+| dimensions × 4（含 comment）（删除） | ~250 | 0 | -250 |
+| verdict_qualitative（新增） | 0 | ~50 | +50 |
+| issues / proposals / extraction（不变） | - | - | 0 |
+| **小计净增量** | | | **~+1000（N=2） / +5100（N=10）** |
+
+加上原有 issues / proposals / extraction（N=2 时合计 ~2500 token），N=2 总输出 ~3500-4000 token，仍在 8000 max_tokens 内。N=10 极端 case 仍需监控（接近 ~7500），当前真实文档 N 多为 2-5，安全。
 
 **输入端 SKILL.md 增量**：
-当前 SKILL.md 约 21KB / 353 行（实测）。本次 audit_table 改写预计增量 +3 至 +5KB：
+当前 SKILL.md 约 21KB / 353 行（实测）。本次 audit_table 改写预计净增量 +1 至 +3KB：
 - Step 3 改写："每查一项 → 输出 audit_table 一行 + fail 时追加 issue" 增 ~600 字符
-- Step 5 全重写：删旧 4 维度扣分细则表（~1500 字符），加得分公式 + 维度归属说明（~1000 字符），净 -500 字符
+- **Step 5 整章删除**：旧 4 维度扣分细则表（~1500 字符）整段删，仅保留一段说明"评分由代码完成"（~150 字符）→ 净 -1350 字符
 - 输出 schema 加 audit_table 示例：增 ~800 字符
-- 自检清单加 2 项：增 ~200 字符
-- "AI 算的 score / comment 会被代码覆盖" 说明：增 ~150 字符
+- 输出 schema 删除 scoring 数字字段、verdict、dimensions（~400 字符）→ -400 字符
+- 自检清单加 4 项（含"不允许填评分字段"）：增 ~400 字符
+- 输出量约束删 `dimension.comment` / `verdict` 约束，加 `verdict_qualitative` 约束 → 净 0
 - 现有 5 铁律 + 闭集模糊词 + 禁敷衍措辞章节保留不动
 
-预计改完后 SKILL.md ≤ 26KB。系统 prompt token 增量约 +500-800 token，对 128k context window 占比 < 1%，可接受。
+预计改完后 SKILL.md ≤ 24KB。系统 prompt token 增量约 +200-500 token，对 128k context window 占比 < 0.5%，可接受。
 
 ---
 
@@ -351,7 +440,7 @@ export interface DimensionScore {
   pass: number;
   fail: number;
   na: number;
-  comment: string;  // 自动生成（如 "10 项中 9 pass / 1 fail"）
+  comment: string;  // 模板生成（如 "11 项 9 pass / 2 fail / 0 n-a"）
 }
 export interface ScoringResult {
   total_score: number;
@@ -363,6 +452,14 @@ export function scoreFromAudit(
   audit: AuditEntry[],
   requirementCount: number,
 ): ScoringResult;
+
+// 2b. 合成最终 verdict（数字部分 + AI 的定性总结）
+//   verdict = `总分 ${total_score} 分，${grade_label}。${verdictQualitative}`
+//   如果 verdictQualitative 为空字符串，则只返回数字部分。
+export function synthesizeVerdict(
+  scoring: ScoringResult,
+  verdictQualitative: string,
+): string;
 
 // 3. 派生 issues（兜底用：如果 AI 没给 issues 或 issues 与 audit 对账失败）
 export function deriveIssuesFromAudit(audit: AuditEntry[]): Pick<Issue, "seq" | "checklist_item" | "problem">[];
@@ -420,30 +517,41 @@ if (auditIncomplete) {
 }
 
 // 步骤 B：现有 validateIssue 校验（保留，加 audit 同步）
-const { kept, dropped } = validateIssues(scoring.issues, requirements);
-scoring.issues = kept;
+const aiIssues = (result as any).issues as Issue[] | undefined;  // AI 输出 issues 现在在顶层
+const { kept, dropped } = validateIssues(aiIssues ?? [], requirements);
+const finalIssues = kept;
 if (dropped.length > 0 && !auditIncomplete) {
   workingAudit = syncAuditAfterIssueDrop(workingAudit, dropped.map(d => d.issue));
 }
 
-// 步骤 C：用 audit 重新算分（仅当 audit 完整时）
+// 步骤 C：用 audit 合成评分（不再"覆盖"，因为 AI 没填）
+let scoring: Scoring;
 if (!auditIncomplete) {
   const computed = scoreFromAudit(workingAudit, reqCount);
-  scoring.total_score = computed.total_score;
-  scoring.grade = computed.grade;
-  scoring.grade_label = computed.grade_label;
-  scoring.dimensions = computed.dimensions;  // 注意：comment 也被覆盖（§4.2 D7）
+  const verdictQualitative = (result as any).verdict_qualitative ?? "";
+  scoring = {
+    total_score: computed.total_score,
+    grade: computed.grade,
+    grade_label: computed.grade_label,
+    dimensions: computed.dimensions,
+    verdict: synthesizeVerdict(computed, verdictQualitative),
+    issues: finalIssues,
+  };
 } else {
-  // 退回 AI 自算分数（保持现状，不动 scoring.total_score 等字段）
-  // 旧的 rescoreAfterValidation 兜底逻辑此时仍然有用——保留它处理 dropped issue 的回补
-  if (dropped.length > 0) {
-    const oldScore = scoring.total_score ?? 0;
-    const newScore = rescoreAfterValidation(oldScore, dropped);
-    scoring.total_score = newScore;
-    const { grade, grade_label } = gradeFromScore(newScore);
-    scoring.grade = grade;
-    scoring.grade_label = grade_label;
-  }
+  // 降级路径：audit 不完整时无法计算分数 — sentinel 值 + 标志位
+  scoring = {
+    total_score: -1,                    // sentinel：前端识别为"无法评分"
+    grade: "?",
+    grade_label: "无法评分",
+    dimensions: [
+      { name: "业务场景完整性", score: -1, max: 30, comment: "audit 不完整，无法计算" },
+      { name: "规则完整性", score: -1, max: 35, comment: "audit 不完整，无法计算" },
+      { name: "操作步骤可执行性", score: -1, max: 20, comment: "audit 不完整，无法计算" },
+      { name: "边界与异常处理", score: -1, max: 15, comment: "audit 不完整，无法计算" },
+    ],
+    verdict: "AI 输出 audit_table 不完整，无法计算评分。已保留 issues / proposals 供参考，请刷新或重传。",
+    issues: finalIssues,
+  };
 }
 
 // 步骤 D：audit ↔ issues 对账（仅当 audit 完整时；仅警告不阻断）
@@ -454,29 +562,31 @@ if (!auditIncomplete) {
   }
 }
 
-// 步骤 E：写回 result + meta 标志
-(result as any).audit_table = workingAudit;
+// 步骤 E：组装最终响应 result + meta 标志
+const finalResult = {
+  extraction: (result as any).extraction,
+  audit_table: workingAudit,
+  scoring,                              // 代码合成
+  proposals: (result as any).proposals,
+};
 const meta = {
   ...,  // 现有字段
-  audit_incomplete: auditIncomplete,  // 新增
-  audit_row_count: workingAudit.length,  // 新增
+  audit_incomplete: auditIncomplete,    // 新增
+  audit_row_count: workingAudit.length, // 新增
   audit_fail_count: workingAudit.filter(r => r.verdict === "fail").length,  // 新增
 };
 
-if (dropped.length > 0) {
-  scoring.verdict += ` [代码校验：剔除 ${dropped.length} 条违规扣分，分数已重算]`;
-}
-if (auditIncomplete) {
-  scoring.verdict += ` [⚠ AI 输出 audit 不完整，分数退回 AI 自算]`;
+if (dropped.length > 0 && !auditIncomplete) {
+  scoring.verdict += ` [代码校验：剔除 ${dropped.length} 条违规扣分]`;
 }
 ```
 
 ### 7.1.1 Graceful degradation 设计要点
 
-- **保留用户已支付的 AI 输出**：extraction / issues / proposals 仍然返回，用户能继续使用（虽然分数可信度降级）。
-- **明示降级**：`meta.audit_incomplete: true` 让前端可感知（可选展示警告横幅，本期不做）；verdict 末尾追加标注。
-- **保留旧兜底**：`rescoreAfterValidation` 函数在 audit 完整时是 dead code，但在降级路径仍然有用——**不删除**，但在 §11 标注其语义变为"降级路径专用"。
-- **监控 reject 率**：通过 `RunLogSummary.auditRejected` 字段（§9.4）便于后续分析。
+- **保留用户已支付的 AI 输出**：extraction / issues / proposals 仍然返回，用户能继续看到问题清单和改写建议。
+- **评分字段用 sentinel**：因为 AI 不再输出任何评分字段（D7），降级时无 fallback 来源——`total_score = -1` / `grade = "?"` / `grade_label = "无法评分"` / `dimensions[i].score = -1`。前端识别 `audit_incomplete=true`（或 `total_score < 0`）时显示「无法评分，请刷新或重传」横幅（前端逻辑本期可选）。
+- **`rescoreAfterValidation` 函数完全废弃**：原方案在降级路径还要用它兜底"扣分回补"，但新方案降级时根本没"分数"可回补——这函数现在是真正的 dead code。**§11 步骤 7 改为：删除 `rescoreAfterValidation` 和 `gradeFromScore` 函数及其单测**（原本它俩都仅服务"AI 自算分数"的路径，新架构不需要）。
+- **监控 reject 率**：通过 `RunLogSummary.audit_incomplete` 字段（§9.3）便于后续分析。
 
 ### 7.2 rescore 特殊处理
 
@@ -575,6 +685,13 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 - 取整：35 × 7/11 = 22.27 → 22
 - 维度内 pass + fail + n-a 混合（如 D4 的 4 pass / 1 fail / 2 n-a → 15 × 4/5 = 12）
 - N=0 特殊处理 → total_score = 0（按 §4.4 边界规则）
+- dimensions[].comment 模板格式："X 项 Y pass / Z fail / W n-a"
+
+**synthesizeVerdict**（新）:
+- 正常分数 + 非空 qualitative → "总分 39 分，不合格。{qualitative}"
+- 满分 + 空 qualitative → "总分 100 分，优秀。"
+- 0 分 + 非空 qualitative → "总分 0 分，不合格。{qualitative}"
+- 非常空（qualitative 全是空白字符）→ 等同空字符串处理，仅返回数字部分
 
 **deriveIssuesFromAudit**:
 - 1 fail → 1 issue（含 seq / checklist_item / problem=evidence；quote/rewrite 留空）
@@ -599,14 +716,17 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 ### 10.2 集成测试
 
 新增 `app/api/score/route.test.ts`（如已有则扩展）：
-- AI mock 返回完整 audit_table → 走步骤 A-E 所有路径，total_score 来自 audit
-- AI mock 返回缺失 audit_table 字段 → 走 graceful degradation（§7.1.1），total_score 来自 AI 自算
+- AI mock 返回完整 audit_table + verdict_qualitative → 走步骤 A-E 所有路径，total_score 来自 audit；最终 verdict 是合成的"总分 X 分，{label}。{qualitative}"
+- AI mock 返回完整 audit_table + 空 verdict_qualitative → verdict 仅数字部分
+- AI mock 返回缺失 audit_table 字段 → 走 graceful degradation（§7.1.1），total_score = -1 / grade = "?" / verdict 是 sentinel 文案
 - AI mock 返回 audit 但行数不对 → 同上降级
 - AI mock 返回 audit 完整 + dropped issues → sync + reconcile + 重算分数
+- AI mock 不小心填了 total_score / dimensions（违规字段）→ 代码忽略 AI 填的值，仅用 audit 计算
 
-### 10.3 现有单测保留
+### 10.3 现有单测处理
 
-`lib/validateIssue.test.ts`、`lib/sanitize.test.ts`、`lib/synthesizeDoc.test.ts` 全部保留并通过。注意 `validateIssue.ts` 中的 `rescoreAfterValidation` / `gradeFromScore` 函数虽然在主路径变成 dead code，但降级路径仍然使用——保留并保留单测。
+- `lib/sanitize.test.ts`、`lib/synthesizeDoc.test.ts`：保留并通过。
+- `lib/validateIssue.test.ts`：删除针对 `rescoreAfterValidation` / `gradeFromScore` 的测试用例（这两个函数在新架构下被删除）；保留 `validateIssues` 自身的单测（约 18 个 case，覆盖 #5/#7/#8/#11 等校验规则）。
 
 ### 10.4 集成验证（手动跑真实 doc）
 
@@ -631,11 +751,11 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 | 1 | `lib/types.ts` 加 `AuditEntry` / `AuditVerdict`；在 `FullResult` 类型加 `audit_table?: AuditEntry[]`（注意是 `FullResult` 不是 `Result`） | types.ts | - |
 | 2 | `lib/auditTable.ts` 新建，含 §3.3 常量 + §6.1 五个函数 | auditTable.ts | 1 |
 | 3 | `lib/auditTable.test.ts` 新建，30+ 单测覆盖 §10.1 全部场景 | auditTable.test.ts | 2 |
-| 4a | `SKILL.md` 起草：Step 3 改写 + Step 5 全重写 + 输出 schema 加 audit_table + 自检加 2 项 + "AI 算的 score/comment 会被代码覆盖" 说明 | SKILL.md draft | - |
-| 4b | `SKILL.md` 字数核对：增量 ≤ 5KB，最终 ≤ 26KB；和现有 5 铁律 / 闭集模糊词 / 禁敷衍措辞章节不冲突 | - | 4a |
-| 5 | `app/api/score/route.ts` 集成 §7.1 步骤 A-E，含 graceful degradation 路径 | score/route.ts | 2, 4b |
+| 4a | `SKILL.md` 起草：Step 3 改写 + Step 5 整章删除（改成"评分由代码完成"一段话） + 输出 schema 替换为纯内容版（删 scoring 数字字段，加 verdict_qualitative） + 自检加 4 项（含"不允许填评分字段"） | SKILL.md draft | - |
+| 4b | `SKILL.md` 字数核对：净增量 ≤ 3KB，最终 ≤ 24KB；和现有 5 铁律 / 闭集模糊词 / 禁敷衍措辞章节不冲突 | - | 4a |
+| 5 | `app/api/score/route.ts` 集成 §7.1 步骤 A-E（代码合成 scoring，含 graceful degradation 路径） | score/route.ts | 2, 4b |
 | 6 | `app/api/rescore/route.ts` 同 5，注意 `reqCount` 用 `body.requirements.length`（§7.2） | rescore/route.ts | 2, 4b |
-| 7 | `validateIssue` 联动：在 5/6 中调用 `syncAuditAfterIssueDrop`；保留 `rescoreAfterValidation` / `gradeFromScore` 作为降级路径专用（不删除，加注释说明） | 5/6 内含 | 2, 5, 6 |
+| 7 | 清理 `lib/validateIssue.ts`：**删除** `rescoreAfterValidation` 和 `gradeFromScore` 函数（新架构不再需要），同步删除其单测；**保留** `validateIssues` 用于 5/6 的 issue 误报剔除 | validateIssue.ts 简化 | 2, 5, 6 |
 | 8 | `lib/runLog.ts` 给 `RunLogSummary` 加 `audit_row_count` / `audit_fail_count` / `audit_incomplete` 三个可选字段，`writeRunLog` 写入 | runLog.ts | 1 |
 | 9 | `npm test` + `npx tsc --noEmit` 全绿 | - | 1-8 |
 | 10 | 集成测试 §10.2：mock 完整 audit / mock 不完整 audit 两条路径都跑通 | - | 9 |
@@ -644,9 +764,10 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 
 ### 11.1 实施注意事项
 
-- 步骤 7 的 dead-code 处理：`rescoreAfterValidation` 在主路径变成 dead code（被 `scoreFromAudit` 替代），但**不要删除**——降级路径（§7.1.1）还要用。在函数顶部加注释 `/* @audit-fallback: 仅在 audit 不完整退到 AI 自算分数时使用 */`。
+- 步骤 7 的 dead-code 清理：新架构下 `rescoreAfterValidation` 和 `gradeFromScore` 完全无用——降级路径用 sentinel 值（`total_score=-1`）而非 AI 自算分数（AI 已经不输出分数）。**直接删除函数 + 单测**。
 - 步骤 4b 的核对：用 `wc -c .skills/presales-full-review/SKILL.md` 实测大小。
 - 步骤 11 的"手动跑真实复测"使用项目根目录的 `test-doc.txt`，结果对比写到本 spec 的"附录 14: 实际复测数据"（实施完成后回填）。
+- **国电南瑞事故复测**：步骤 11 还需要复跑一次 `国电南瑞集团---项目定制需求确认单2026-4-28.docx`（路径见用户上传记录）。验证 9 需求 / 13K 字符大型 doc 不再返回 `total_score=0` 这种空指针类问题——audit_table 应该完整或正确触发降级。
 
 ---
 
@@ -660,7 +781,8 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 | 维度归属表拍错 | 中 | 某项归错维度，分数偏移 | 单测覆盖 §10.1 + 真实复测时人工抽查；常量改起来便宜 |
 | token 溢出（N 很大的极端 doc） | 低 | 输出截断 | 监控 finishReason；如果出现，临时降级到 2-call 拆分 |
 | validateIssue 剔除 issue 后 audit 没同步 | 中 | 评分内部不一致 | `syncAuditAfterIssueDrop` + reconcile 单测 + 集成测试 §10.2 |
-| AI 输出的 dimensions[].comment 与计算分数矛盾 | 低 | UI 显示自相矛盾文案 | D7 明确：代码全部覆盖 dimensions 字段（含 comment），AI 可填空字符串 |
+| AI 不小心仍然填了 scoring 字段（违反 D7） | 中 | 浪费 token，但代码会忽略 | SKILL.md 自检明确禁止；代码侧 schema 不消费 AI 填的 scoring 字段 |
+| AI 的 verdict_qualitative 含数字或等级（违反约束） | 中 | verdict 显得重复"总分 39 分。总分 50 分..." | SKILL.md 明示禁规；代码做软校验（含 "总分" "S/A/B/C" 等关键词时截断或丢弃 qualitative，仅用数字部分） |
 | rescore 时 AI 重抽 N' ≠ 用户 N | 中 | audit 行数与用户预期不符 | §7.2 用 `body.requirements.length` 作真理之源 |
 | 现有 issue.checklist_item 字段 AI 不填 → sync 失效 | 低 | 部分 dropped issue 不能同步回 audit | sync 实现含模糊匹配兜底；reconcile 警告 |
 | SKILL.md 改写后破坏现有 5 铁律 / 闭集模糊词章节 | 中 | 改写质量倒退 | 步骤 4b 字数+冲突核对；保留旧章节不动 |
@@ -669,11 +791,11 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 
 如果上线后发现评分体系崩坏（比如 G1 ≥ 90 阈值无法稳定达成）：
 
-**Tier 1（轻量回退，~10 行代码）**：把 §7.1 步骤 C 的"用 audit 重算分"在所有路径都跳过——退化成"audit_table 仅作为审计字段，不影响最终分数"。等同于 graceful degradation 永久开启。`rescoreAfterValidation` 兜底逻辑接管。
+**Tier 1（轻量回退，~30 行代码）**：把 §7.1 步骤 C 的"代码合成 scoring"在所有路径都跳过 + 让 SKILL.md 临时再让 AI 填 scoring 字段（git checkout 一份 SKILL.md.legacy）。等同于回到 D7 的 (b) 方案"AI 填代码覆盖"或 (a) 方案"AI 填代码不动"。
 
-**Tier 2（彻底回退，~50 行代码）**：删除 `lib/auditTable.ts` 引用 + SKILL.md 回退到当前版本 + types.ts 删 audit_table 字段。回到本 spec 实施前的状态。
+**Tier 2（彻底回退，~50 行代码）**：git revert 本期所有 commit。回到本 spec 实施前的状态。
 
-回退成本：Tier 1 ≤ 1 小时，Tier 2 ≤ 半天（含测试）。
+回退成本：Tier 1 ≤ 半天，Tier 2 ≤ 1 小时（git revert）。
 
 ### 12.2 SKILL.md 重写质量保险
 
@@ -697,10 +819,13 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 | D4 | 取整 | (a) 维度各 round / (b) sum 后 round | (a) | 误差小，可读性好 |
 | D5 | grade 阈值 | (a) 不变 / (b) 重新校准 | (a) | 不动 UI，复评对比仍有意义 |
 | D6 | AI 输出错位 | (a) 直接 reject / (b) 代码补 fail/pass / (c) graceful degradation | (c) | 保留用户已付的 token 工作；明示降级；spec review 后修订 |
-| D7 | total_score 来源 | (a) 用 AI 的 / (b) 代码覆盖 score / (c) 代码覆盖 score+comment | (c) | 避免 AI comment 与计算分数矛盾 |
+| D7 | 评分字段所有权 | (a) AI 填代码不动 / (b) AI 填代码覆盖 / (c) AI 不输出代码合成 | (c) | 国电南瑞事故印证 AI 评分能力不可信；schema 删除评分字段，结构上让 AI 不可能填 0 |
 | D8 | 前端是否加热力图 | (a) 加 / (b) 不加 | (b) | YAGNI，本期只做后端 |
 | D9 | 单步 vs 多步 AI 调用 | (a) 单步带 audit / (b) 拆 2 步 | (a) | 不增加 token / 延迟 |
 | D10 | 维度归属（#G #H #I #J #K） | 见 §3.3 表格 | 见表 | 语义最贴近 |
 | D11 | rescore 时 reqCount 来源 | (a) AI 重抽的 / (b) body.requirements.length | (b) | 用户视角真理之源；§7.2 |
 | D12 | issue.checklist_item 缺失时 sync 行为 | (a) 不动 + warn / (b) 模糊匹配 problem 文本 | (a) + (b) 兜底 | sync 优先精确匹配，缺失时模糊匹配 |
 | D13 | RunLogSummary 监控字段 | (a) 加 audit_*  字段 / (b) 不加 | (a) | 满足 G2 监控可观测性 |
+| D14 | 降级路径分数来源 | (a) AI 自算（旧方案） / (b) 上次 runlog / (c) sentinel 值 | (c) | AI 不再输出分数，无 fallback；用 -1 让前端识别"无法评分" |
+| D15 | rescoreAfterValidation / gradeFromScore | (a) 保留作降级专用 / (b) 删除 | (b) | 新架构降级用 sentinel，这俩函数无用武之地 |
+| D16 | verdict 是否拆 qualitative + numeric | (a) 全 AI / (b) 全代码 / (c) AI 出定性，代码加数字 | (c) | 数字必须确定，定性允许 AI flair |
