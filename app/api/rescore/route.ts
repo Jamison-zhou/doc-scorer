@@ -43,6 +43,7 @@ interface RescoreBody {
   extraction: Pick<Extraction, "project_name" | "delivery_date" | "client_contact">;
   requirements: Requirement[];
   origin_run_id?: string; // 关联到首次评分的日志，便于审计
+  originalRequirements?: Requirement[]; // 首次评分时的原始 requirements，复评时带上让 AI 看到改写前后差异
 }
 
 export async function POST(req: NextRequest) {
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as RescoreBody;
-    const { extraction, requirements, origin_run_id } = body;
+    const { extraction, requirements, origin_run_id, originalRequirements } = body;
 
     if (!extraction || !Array.isArray(requirements)) {
       return finalize(
@@ -84,7 +85,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const docText = synthesizeDocText(extraction, requirements);
+    const docText = synthesizeDocText(
+      extraction,
+      requirements,
+      Array.isArray(originalRequirements) ? originalRequirements : undefined
+    );
     const fileName = `[rescore${origin_run_id ? `-from-${origin_run_id}` : ""}].synthetic.md`;
     log.file = { name: fileName, size: Buffer.byteLength(docText, "utf-8"), mime: "text/markdown" };
     log.doc = { length: docText.length, clipped: false, clippedLength: docText.length };
