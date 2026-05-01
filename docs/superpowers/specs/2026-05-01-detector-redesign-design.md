@@ -233,7 +233,7 @@ docx/pdf/txt 上传
 
 ### 2.5 设计原则
 
-1. **每个 detector 是纯函数**：`(req: Requirement, ctx?: AllRequirements) => Issue[]`，独立可单测，零副作用
+1. **每个 detector 是纯函数**：签名 `(req: Requirement, dict: <DetectorXDict>, ctx?: AllRequirements) => Issue[]`（具体 dict 类型见 §4.1.1），独立可单测，零副作用。**例外**：D1 不接受 dict 参数（其字典是算法内在结构，单源代码常量，详见 §4.2.1 例外条款）。
 2. **detector 顺序无关**：聚合阶段才合并
 3. **LLM 三次调用都是窄任务**：抽取 / D3（单需求 yes/no）/ 改写（单 issue 填空）
 4. **代码与 LLM 边界清晰**：所有"机械可检测"问题归代码，所有"语义题"归 LLM
@@ -521,6 +521,56 @@ export interface DetectionReport {
 }
 ```
 
+### 4.1.1 各 detector 的字典类型（运行时注入）
+
+```typescript
+// lib/domain/detectors/types.ts
+
+// D2 术语漂移：同义词对字典
+export interface D2TermDriftDict {
+  synonym_pairs: Array<{ a: string; b: string; mode: "equivalent" | "ignore_drift" }>;
+  noise_blacklist: string[];     // 不参与聚类的常用词（动词、介词等）
+}
+
+// D3 LLM detector 不接受 dict 参数（prompt 硬编码，详见 §4.2.1 例外条款）
+
+// D4 模糊词：闭集字典
+export interface D4VagueWordDict {
+  words: string[];               // 25 词闭集
+}
+
+// D5 边界处理：3 套关键词字典
+export interface D5BoundaryDict {
+  empty_data_keywords: string[];
+  failure_keywords: string[];
+  concurrency_keywords: string[];
+  read_verbs: string[];          // 触发"需要 empty_data"的动词
+  write_verbs: string[];         // 触发"需要 failure"的动词
+  multiuser_indicators: string[];// 触发"需要 concurrency"的指示词
+}
+
+// D6 设备型号：正则与设备词字典
+export interface D6DeviceDict {
+  device_keywords: string[];     // 摄像头/打印机/秤等
+  model_patterns: string[];      // 正则字符串数组
+}
+
+// D7 端一致性：端关键词映射
+export interface D7PlatformDict {
+  keyword_to_platform: Array<{ keyword: string; expected_platform: Platform }>;
+}
+
+// D10 业务背景空话：黑名单短语
+export interface D10EmptyReasonDict {
+  blacklist_phrases: string[];
+  min_reason_length: number;     // 默认 8
+  min_residual_length: number;   // 去掉黑名单短语后剩余阈值，默认 5
+}
+
+// D1 不在此列：D1 字典是算法内在结构（单位别名、量纲分组），单源代码常量，
+// 不通过 configStore 注入，不在 M2 暴露。详见 §4.2.1 例外条款。
+```
+
 ### 4.2 数据库 schema（Prisma）
 
 ```prisma
@@ -710,20 +760,31 @@ model IssueFeedback {
 
 ### 4.2.1 字典加载与缓存策略
 
+**通用规则**（适用于 D2 / D4 / D5 / D6 / D7 / D10 共 6 个 detector）：
+
 代码内字典常量（如 `EMPTY_DATA_KEYWORDS` 等）与 DB `Dictionary` 表的关系：
 
 | 阶段 | 行为 |
 |---|---|
 | **首次部署** | `prisma/seed.ts` 把每个 detector 文件中的默认字典常量写入 DB `Dictionary` 表（每个 detector 一条或多条记录，按字典种类区分），版本号从 v1 起 |
-| **detector 运行时** | detector 函数签名加 `dict: Dictionary` 参数；每个 detector **不再直接 import 字典常量**，由编排层 `lib/domain/detectors/index.ts` 在每次检测开始时从 `platform/configStore` 加载到内存，再注入各 detector |
-| **缓存策略** | `configStore` 使用进程内内存缓存（Map），TTL = 60 秒；M2 字典更新时通过 `configStore.invalidate(detectorId)` 主动失效，再 lazy 重新加载 |
-| **代码内常量的角色** | 仅作为 seed 默认值与代码兜底（DB 不可达时）；**不参与运行时检测逻辑**，避免"代码字典 vs DB 字典"双源不一致 |
+| **detector 运行时** | detector 函数签名加 `dict: <DetectorXDict>` 参数（具体类型见 §4.1.1）；每个 detector **不再直接 import 字典常量**，由编排层 `lib/domain/detectors/index.ts` 在每次检测开始时从 `platform/configStore` 加载到内存，再注入各 detector |
+| **缓存策略** | `configStore` 使用进程内内存缓存（Map）；M2 字典更新时**同步**调用 `configStore.invalidate(detectorId)` 主动失效，下次检测立即生效（无延迟）；TTL 60s 仅作为"非 M2 路径"（如直接 SQL 改 DB、外部 admin tool）的兜底，最大延迟 60s |
+| **代码内常量的角色** | 仅作为 seed 默认值与代码兜底（DB 不可达时启动会失败而非用代码常量；运行中 DB 短暂不可用时回退至最近一次内存缓存）；**不参与运行时检测逻辑**，避免"代码字典 vs DB 字典"双源不一致 |
 | **回滚** | M6 快照回滚时直接覆盖 `Dictionary` 表所有记录并 `configStore.invalidate(*)`，下次检测自动用新字典 |
 
-**约束**：
-- detector 函数签名形如 `(req: Requirement, dict: D5BoundaryDict, ctx?: AllRequirements) => Issue[]`，字典作为参数传入而非全局 import
+**例外条款**（重要）：
+
+| Detector | 字典处理方式 | 原因 |
+|---|---|---|
+| **D1 数值/量纲一致性** | 字典（单位别名表、量纲分组表）作为**代码内常量**单源真实数据，**不进入** Dictionary 表，**不在 M2 暴露** | 这些是 detector 算法的内在结构（如"个/位/名/员"归量纲组"量"），admin 误改会破坏量纲比对逻辑导致整个 detector 失效。修改需走开发者 git PR 流程 |
+| **D3 逻辑不闭环（LLM）** | LLM prompt 模板作为**代码内常量**，**不进入** Dictionary 表，**不在 M2 暴露** | §1 已决策"M4 不做 prompt 在线编辑"。prompt 误改会让 D3 检测失效或大量误报，必须经 git PR 与样本回归验证后方可改动 |
+
+**通用约束**：
+- detector 签名（D1/D3 除外）形如 `(req: Requirement, dict: <DetectorXDict>, ctx?: AllRequirements) => Issue[]`
 - 单测时直接传 fixture 字典，无需 mock DB
-- LLMConfig 同样走 configStore 加载（启动时一次性 + 60s TTL）
+- D1 detector 单测：直接调函数，无 dict 参数
+- D3 detector 单测：mock LLMClient 接口
+- LLMConfig 同样走 configStore 加载（启动时一次性 + M3 保存触发 invalidate + 60s TTL 兜底）
 
 ### 4.3 平台层 LLM 接口
 
@@ -900,7 +961,8 @@ middleware 检查 `session.user.role === "admin"`，否则 403。
 
 ### 5.10 M2 字典维护 `/admin/dictionaries`
 
-8 个字典 tab：
+**8 个字典 tab**（详见 §4.2.1 字典加载策略；D1 与 D3 不在 M2 暴露，详见 §4.2.1 例外条款）：
+
 | Tab | 来源 | 操作 |
 |---|---|---|
 | 模糊词（D4） | `d4_vagueWord.ts` 默认值 | 增/删/改条目 |
@@ -913,9 +975,9 @@ middleware 检查 `session.user.role === "admin"`，否则 403。
 | 同义词对（D2） | `d2_termDrift.ts` | 二级表：A 词 ↔ B 词，标"等价"或"忽略漂移" |
 
 **通用操作**：
-- 「重置为代码默认值」（恢复 detector 文件初始字典）
-- 每次保存写入 `Dictionary` + `DictionaryHistory`
-- 字典变更**不需要重启服务**（detector 每次执行都从 DB 读最新）
+- 「重置为代码默认值」（恢复 detector 文件初始字典 seed 值）
+- 每次保存写入 `Dictionary` + `DictionaryHistory`，并同步触发 `configStore.invalidate(detectorId)`
+- 字典变更**不需要重启服务**且**无延迟生效**：M2 保存动作内嵌 invalidate，下次检测立即使用新字典
 
 ### 5.11 M3 LLM 配置 `/admin/llm`
 
