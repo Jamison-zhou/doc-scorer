@@ -305,3 +305,30 @@ export function syncAuditAfterIssueDrop(
   }
   return audit.map((r, i) => toFlip.has(i) ? { ...r, verdict: "pass" as const } : r);
 }
+
+/**
+ * 降级路径：把 AI 漏填的 audit 行补成 verdict=fail 占位。
+ * spec D14：让 scoreFromAudit 算出真实 [0, 100] 分数（虽然偏低），前端零改动。
+ *
+ * @param missing - validateAuditCompleteness 返回的 missing 列表，格式 ["(seq=N,#X)", ...]
+ */
+export function padMissingAuditRowsAsFail(
+  audit: AuditEntry[],
+  _requirementCount: number,
+  missing: string[],
+): AuditEntry[] {
+  if (missing.length === 0) return audit;
+  const additions: AuditEntry[] = missing.map(key => {
+    const m = key.match(/\(seq=(\d+),(.+)\)$/);
+    if (!m) {
+      return { seq: 0, checklist: key, verdict: "fail" as const, evidence: "AI 未输出该项，按 fail 计入" };
+    }
+    return {
+      seq: Number(m[1]),
+      checklist: m[2],
+      verdict: "fail" as const,
+      evidence: "AI 未输出该项，按 fail 计入",
+    };
+  });
+  return [...audit, ...additions];
+}

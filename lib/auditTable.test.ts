@@ -402,3 +402,41 @@ describe("syncAuditAfterIssueDrop", () => {
     expect(r.ok).toBe(true);
   });
 });
+
+import { padMissingAuditRowsAsFail } from "./auditTable";
+
+describe("padMissingAuditRowsAsFail", () => {
+  it("N=2 但 AI 只输出 25 行 → padded 后 31 行；缺的 6 行 verdict=fail", () => {
+    const a = buildCompleteAudit(2).slice(0, 25);
+    const r = validateAuditCompleteness(a, 2);
+    const padded = padMissingAuditRowsAsFail(a, 2, r.missing);
+    expect(padded).toHaveLength(31);
+    const newRows = padded.slice(25);
+    expect(newRows.every(row => row.verdict === "fail")).toBe(true);
+    expect(newRows.every(row => row.evidence.includes("AI 未输出"))).toBe(true);
+  });
+
+  it("audit 完全为空 → padded 31 行全 fail", () => {
+    const r = validateAuditCompleteness([], 2);
+    const padded = padMissingAuditRowsAsFail([], 2, r.missing);
+    expect(padded).toHaveLength(31);
+    expect(padded.every(row => row.verdict === "fail")).toBe(true);
+    expect(scoreFromAudit(padded, 2).total_score).toBe(0);
+  });
+
+  it("已有 31 行（complete）→ 原样返回", () => {
+    const a = buildCompleteAudit(2);
+    const padded = padMissingAuditRowsAsFail(a, 2, []);
+    expect(padded).toEqual(a);
+  });
+
+  it("重复调用 idempotent（pad 后再 pad 不会再补）", () => {
+    const a = buildCompleteAudit(2).slice(0, 25);
+    const r1 = validateAuditCompleteness(a, 2);
+    const padded1 = padMissingAuditRowsAsFail(a, 2, r1.missing);
+    const r2 = validateAuditCompleteness(padded1, 2);
+    expect(r2.ok).toBe(true);
+    const padded2 = padMissingAuditRowsAsFail(padded1, 2, r2.missing);
+    expect(padded2).toHaveLength(31);
+  });
+});
