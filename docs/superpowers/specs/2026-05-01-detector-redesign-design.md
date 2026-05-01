@@ -145,7 +145,9 @@ docx/pdf/txt 上传
           → DetectionReport
    ↓
 [Stage 5] domain/rewriter (LLM 调用 ③)
-          → 按 issue 批量打包，1-3 次 LLM 调用填 suggestion
+          → 按 issue 批量打包，1-3 次 LLM 调用产出 Map<issue.id, suggestion>
+          → in-place 写入 aggregator 已构建的 DetectionReport 中
+            每个 Issue.suggestion 字段（不重建 report 结构）
    ↓
 [Stage 6] platform/db 持久化 DetectionReport 至 detection_runs 表
    ↓
@@ -253,6 +255,8 @@ docx/pdf/txt 上传
 | D6 | 设备型号缺失 | 代码 | 中 | 单需求 | 高 | 低 |
 | D7 | 端一致性 | 代码 | 中 | 单需求 | 中 | 中 |
 | D10 | 业务背景空话 | 代码 | 低 | 单需求 | 中 | 中 |
+
+> **关于 D8/D9 的说明**：编号 D8（报表字段清单完备性）和 D9（主体/触发/结果三件套）在 brainstorming 阶段评估后被砍：D8 "什么算涉及报表"难定义、误伤风险高；D9 与 D3 闭环检测大幅重叠，纯语义检测假阳性高，能力被 D3 吸收。编号空缺保留以避免后续误读为遗漏，新增 detector 时使用 D11、D12 ... 顺延。
 
 ### 3.1 D1 数值/量纲一致性
 
@@ -658,7 +662,10 @@ model LLMConfig {
   temperature       Float    @default(0)
   timeout_ms        Int      @default(30000)
   retries           Int      @default(2)
-  is_active         Boolean  @default(false)  // 仅一个 active
+  is_active         Boolean  @default(false)
+  // is_active 唯一性约束：应用层（M3 路由）保证全表至多一行 is_active=true
+  // 切换 active 时使用事务：将旧 active 改 false 与新行改 true 在同一 transaction
+  // 不使用 partial unique index 避免 Prisma 跨 DB 兼容性问题
   updated_by        String
   updated_at        DateTime @updatedAt
 }
@@ -700,6 +707,23 @@ model IssueFeedback {
   @@unique([run_id, issue_id, user_id])  // 同一用户对同一 issue 只标一次
 }
 ```
+
+### 4.2.1 字典加载与缓存策略
+
+代码内字典常量（如 `EMPTY_DATA_KEYWORDS` 等）与 DB `Dictionary` 表的关系：
+
+| 阶段 | 行为 |
+|---|---|
+| **首次部署** | `prisma/seed.ts` 把每个 detector 文件中的默认字典常量写入 DB `Dictionary` 表（每个 detector 一条或多条记录，按字典种类区分），版本号从 v1 起 |
+| **detector 运行时** | detector 函数签名加 `dict: Dictionary` 参数；每个 detector **不再直接 import 字典常量**，由编排层 `lib/domain/detectors/index.ts` 在每次检测开始时从 `platform/configStore` 加载到内存，再注入各 detector |
+| **缓存策略** | `configStore` 使用进程内内存缓存（Map），TTL = 60 秒；M2 字典更新时通过 `configStore.invalidate(detectorId)` 主动失效，再 lazy 重新加载 |
+| **代码内常量的角色** | 仅作为 seed 默认值与代码兜底（DB 不可达时）；**不参与运行时检测逻辑**，避免"代码字典 vs DB 字典"双源不一致 |
+| **回滚** | M6 快照回滚时直接覆盖 `Dictionary` 表所有记录并 `configStore.invalidate(*)`，下次检测自动用新字典 |
+
+**约束**：
+- detector 函数签名形如 `(req: Requirement, dict: D5BoundaryDict, ctx?: AllRequirements) => Issue[]`，字典作为参数传入而非全局 import
+- 单测时直接传 fixture 字典，无需 mock DB
+- LLMConfig 同样走 configStore 加载（启动时一次性 + 60s TTL）
 
 ### 4.3 平台层 LLM 接口
 
@@ -920,9 +944,10 @@ middleware 检查 `session.user.role === "admin"`，否则 403。
 
 ### 5.13 M5 健康度看板 `/admin/detectors`
 
-- 8 个 detector 表格：
+- 8 个 detector 表格，每行字段：
   - 累计跑过次数 / 累计产出 issues 总数 / 平均每次 issues 数
-  - 最近 30 天命中率（命中样本数 / 总样本数）
+  - **真实文档命中率（产能指标）** = 该 detector 报出 ≥ 1 个 issue 的检测次数 / 全部用户上传的检测次数（最近 30 天）。反映该 detector 在真实业务流量中的"活跃程度"。
+  - **回归样本命中率（质量指标）** = 该 detector 在 L3 回归集（`samples/expected/`）上 must_hit 命中数 / must_hit 总数。反映该 detector 的实际检测准确性。
   - **用户标记的"误报"次数**（来自 IssueFeedback）
   - 当前依赖的字典版本号
 - 单 detector 点进去：历史命中分布 / 哪些样本经常命中 / 哪些 issue 反复被标误报
@@ -976,6 +1001,8 @@ middleware 检查 `session.user.role === "admin"`，否则 403。
 | 根目录 `error.log` / `run1.json` / `run1-audit.json` / `run2.json` / `run2-audit.json` / `rescore-body.json` / `rescore-body-audit.json` | 临时调试产物 |
 
 **安全策略**：旧文件先标 `@deprecated` 不删，等新代码跑通国电南瑞样本通过 `samples/expected/` 比对后，再统一删除。删除单独成 1-2 个 commit 便于回滚。
+
+**删除前置依赖确认**（截至 2026-05-01）：`validateIssue.ts` 和 `auditTable.ts` 的所有 import 调用点仅限 `app/api/score/route.ts` 与 `app/api/rescore/route.ts`。前者将被重写为 `app/api/detect/route.ts`（§6.2），后者整体砍掉。删除时不会留下孤儿 import；ESLint 规则在删除 commit 同时启用，CI 可立即验证。
 
 ### 6.2 重写（路径不变或重命名，内部完全重写）
 
