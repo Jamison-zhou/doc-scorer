@@ -195,7 +195,7 @@ describe("synthesizeVerdict", () => {
   });
 
   it("满分 + 空 qualitative → 仅数字部分", () => {
-    expect(synthesizeVerdict({ ...dummyScoring(100), grade: "S", grade_label: "优秀" }, "")).toBe(
+    expect(synthesizeVerdict({ total_score: 100, grade_label: "优秀" }, "")).toBe(
       "总分 100 分，优秀。"
     );
   });
