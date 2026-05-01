@@ -610,12 +610,6 @@ audit_incomplete?: boolean;    // 是否走了降级路径
 
 ### 10.4 集成验证（手动跑真实 doc）
 
-### 10.2 现有单测保留
-
-`lib/validateIssue.test.ts`、`lib/sanitize.test.ts`、`lib/synthesizeDoc.test.ts` 全部保留并通过。
-
-### 10.4 集成验证（手动跑真实 doc）
-
 跑 test-doc.txt 走完整 score → rescore 流程：
 - **Run 1**: 验证 audit_table 行数 == 31，total_score 应**明显低于**当前旧公式的 50（揭示之前漏报，预期 ~25-35 分）
 - **Run 2（全采纳）**: 验证 audit_table 多数项 pass，total_score ≥ 90
