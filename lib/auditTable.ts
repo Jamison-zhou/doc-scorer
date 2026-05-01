@@ -93,14 +93,14 @@ export function validateAuditCompleteness(
   }
 
   // 算 missing：expected - seen
-  for (const k of expected) {
+  expected.forEach((k) => {
     if (!seen.has(k)) missing.push(k);
-  }
+  });
   // 算 extra：seen - expected（含越界 seq、越界 checklist、重复行）
-  for (const [k, count] of seen.entries()) {
+  seen.forEach((count, k) => {
     if (!expected.has(k)) extra.push(k);
     else if (count > 1) extra.push(`${k} (重复 ${count} 次)`);
-  }
+  });
 
   const ok = missing.length === 0 && extra.length === 0 && invalid.length === 0;
   return { ok, missing, extra, invalid };
