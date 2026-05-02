@@ -1,0 +1,51 @@
+{
+  "sample": "manufacturing-CLIENT_D-2025-09.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "manufacturing",
+  "metadata": {
+    "original_word_count": 777,
+    "requirement_count": 1,
+    "anonymized_fields": [
+      "client_name",
+      "contact",
+      "phone",
+      "amount",
+      "partner"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D1_numeric_consistency",
+      "affected_seq": 1,
+      "evidence_substring": "80",
+      "rationale": "正文写识别分有时达不到80分，与语音成功判定口径需与配置阈值一致性校验"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "missing_aspect": "failure",
+      "rationale": "设备侧识别失败仅有语音提示，未写与后台对账失败或账务回滚"
+    },
+    {
+      "detector": "D3_closed_loop",
+      "affected_seq": 1,
+      "evidence_substring": "开关项",
+      "rationale": "开关项缺省值与谁可修改、变更后生效范围未完整闭环"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D6_device_spec",
+      "affected_seq": 1,
+      "rationale": "已写明设备型号 LN-6609C-A 与固件 5.32.5.2"
+    }
+  ],
+  "tolerable_total_range": [
+    15,
+    28
+  ],
+  "notes": "大华匿名为[PARTNER_A]。"
+}

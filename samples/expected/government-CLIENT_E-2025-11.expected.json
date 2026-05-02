@@ -1,0 +1,50 @@
+{
+  "sample": "government-CLIENT_E-2025-11.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "government",
+  "metadata": {
+    "original_word_count": 675,
+    "requirement_count": 1,
+    "anonymized_fields": [
+      "client_name",
+      "contact",
+      "email",
+      "portal_name"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D7_platform_consistency",
+      "affected_seq": 1,
+      "evidence_substring": "App端",
+      "rationale": "描述写 App 端打开 H5，若结构化抽取 platforms 未含 mobile 则不一致"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "missing_aspect": "failure",
+      "rationale": "oauth/Token 过期跳转提到但未写失败错误码、重试与回退展示"
+    },
+    {
+      "detector": "D3_closed_loop",
+      "affected_seq": 1,
+      "evidence_substring": "loginId",
+      "rationale": "登录映射后缺少异常账号无映射时的处理主体与时间要求"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D4_vague_word",
+      "affected_seq": 1,
+      "rationale": "步骤型描述较具体，无闭集模糊词+后5字无数字模式"
+    }
+  ],
+  "tolerable_total_range": [
+    12,
+    24
+  ],
+  "notes": "[SYSTEM_PORTAL] 代智慧政务网。"
+}

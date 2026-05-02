@@ -1,0 +1,54 @@
+{
+  "sample": "finance-CLIENT_A-2026-04.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "finance",
+  "metadata": {
+    "original_word_count": 3319,
+    "requirement_count": 2,
+    "anonymized_fields": [
+      "client_name",
+      "contact",
+      "system_name",
+      "link",
+      "vendor_staff"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D6_device_spec",
+      "affected_seq": 2,
+      "evidence_substring": "出入库称",
+      "rationale": "涉及出入库称设备但硬件表中未填写型号，description 亦无型号模式"
+    },
+    {
+      "detector": "D2_term_drift",
+      "affected_seqs": [
+        1,
+        2
+      ],
+      "evidence_substring": "标签",
+      "rationale": "req1 侧写“打印不干胶标签纸”，别处强调“小票单/汇总”，易与标签口径混用（跨需求术语漂移）"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "missing_aspect": "failure",
+      "rationale": "第三方字段同步与接口拉取未说明失败/超时/重试策略"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D4_vague_word",
+      "affected_seq": 1,
+      "rationale": "过敏源字段需求表述为硬性要求，无闭集模糊词触发条件"
+    }
+  ],
+  "tolerable_total_range": [
+    12,
+    26
+  ],
+  "notes": "金蝶已匿名为[SYSTEM_ERP]。"
+}

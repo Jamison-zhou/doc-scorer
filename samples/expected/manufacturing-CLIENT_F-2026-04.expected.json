@@ -1,0 +1,54 @@
+{
+  "sample": "manufacturing-CLIENT_F-2026-04.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "manufacturing",
+  "metadata": {
+    "original_word_count": 844,
+    "requirement_count": 2,
+    "anonymized_fields": [
+      "client_name",
+      "contact",
+      "phone",
+      "amount",
+      "vendor_staff"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D2_term_drift",
+      "affected_seqs": [
+        1,
+        1
+      ],
+      "evidence_substring": "类型",
+      "rationale": "补贴场景同段交替使用‘用户类型’与‘人员类型’"
+    },
+    {
+      "detector": "D6_device_spec",
+      "affected_seq": 2,
+      "evidence_substring": "电子菜牌",
+      "rationale": "硬件表列了电子菜牌但未填型号，正文亦无型号模式"
+    },
+    {
+      "detector": "D3_closed_loop",
+      "affected_seq": 1,
+      "evidence_substring": "补贴",
+      "rationale": "就餐补贴与扣费规则缺标准 name/description/reason 拆分，触发条件与责任主体不全"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D4_vague_word",
+      "affected_seq": 2,
+      "rationale": "大屏同步写清15-30秒与库存扣减链路，非模糊词闭集触发"
+    }
+  ],
+  "tolerable_total_range": [
+    14,
+    26
+  ],
+  "notes": "源自苏州久保田档案泛化。"
+}

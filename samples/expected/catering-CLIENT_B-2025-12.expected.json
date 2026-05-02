@@ -1,0 +1,50 @@
+{
+  "sample": "catering-CLIENT_B-2025-12.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "catering",
+  "metadata": {
+    "original_word_count": 3260,
+    "requirement_count": 4,
+    "anonymized_fields": [
+      "client_name",
+      "contact",
+      "phone",
+      "amount"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D1_numeric_consistency",
+      "affected_seq": 4,
+      "evidence_substring": "五",
+      "rationale": "name/系统功能写‘四个字段’，description 写展示 5 个字段"
+    },
+    {
+      "detector": "D7_platform_consistency",
+      "affected_seq": 2,
+      "evidence_substring": "微信小程序",
+      "rationale": "修改项仅勾 web，但描述要求审批在小程序完成"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 4,
+      "missing_aspect": "empty_data",
+      "rationale": "餐券明细列表查询未描述无数据/空列表占位与提示"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D10_empty_reason",
+      "affected_seq": 2,
+      "rationale": "审批链路 reason 说明了多级领导通过场景，非空话"
+    }
+  ],
+  "tolerable_total_range": [
+    18,
+    32
+  ],
+  "notes": "机关项目已去标识。"
+}

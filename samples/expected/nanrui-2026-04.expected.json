@@ -1,0 +1,72 @@
+{
+  "sample": "nanrui-2026-04.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "other",
+  "metadata": {
+    "original_word_count": 17150,
+    "requirement_count": 12,
+    "anonymized_fields": [
+      "client_name",
+      "contact",
+      "phone",
+      "proj",
+      "system"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D1_numeric_consistency",
+      "affected_seq": 4,
+      "evidence_substring": "200",
+      "rationale": "需求 #4 name 写人、description 写条，200 量纲不一致"
+    },
+    {
+      "detector": "D2_term_drift",
+      "affected_seqs": [
+        3,
+        7
+      ],
+      "evidence_substring": "类别",
+      "rationale": "用户类别 vs 人员类别 近义混用"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 8,
+      "missing_aspect": "empty_data",
+      "rationale": "库存列表查询未写空数据展示"
+    },
+    {
+      "detector": "D6_device_spec",
+      "affected_seq": 11,
+      "evidence_substring": "摄像",
+      "rationale": "视频监控未给出设备型号模式"
+    },
+    {
+      "detector": "D7_platform_consistency",
+      "affected_seq": 2,
+      "evidence_substring": "App",
+      "rationale": "描述含 App 若 platforms 解析漏 mobile 则命中"
+    },
+    {
+      "detector": "D10_empty_reason",
+      "affected_seq": 11,
+      "evidence_substring": "客户要求",
+      "rationale": "reason 为套话"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D4_vague_word",
+      "affected_seq": 9,
+      "rationale": "含税6%与公式明确，不应按模糊词误报"
+    }
+  ],
+  "tolerable_total_range": [
+    22,
+    40
+  ],
+  "notes": "合成长文+填充段；附录无三字段结构。"
+}

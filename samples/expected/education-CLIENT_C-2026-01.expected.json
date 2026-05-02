@@ -1,0 +1,50 @@
+{
+  "sample": "education-CLIENT_C-2026-01.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-flawed",
+  "industry": "education",
+  "metadata": {
+    "original_word_count": 2960,
+    "requirement_count": 1,
+    "anonymized_fields": [
+      "client_name",
+      "school_peer",
+      "contact",
+      "link_work"
+    ]
+  },
+  "min_issues_must_hit": [
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "missing_aspect": "empty_data",
+      "rationale": "正文写明列表查询订单状态但不写空数据占位/提示文案"
+    },
+    {
+      "detector": "D1_numeric_consistency",
+      "affected_seq": 1,
+      "evidence_substring": "秒",
+      "rationale": "同一需求中混用汉字‘五秒’与阿拉伯数字‘5秒’描述同一倒计时"
+    },
+    {
+      "detector": "D3_closed_loop",
+      "affected_seq": 1,
+      "evidence_substring": "弹窗",
+      "rationale": "未明确谁配置设备端倒计时权限与异常断网时的降级策略，闭环要素不全"
+    }
+  ],
+  "must_not_hit": [
+    {
+      "detector": "D6_device_spec",
+      "affected_seq": 1,
+      "rationale": "508消费机已给型号 LN-508CA"
+    }
+  ],
+  "tolerable_total_range": [
+    14,
+    28
+  ],
+  "notes": "去除银行/地名工程标识。"
+}

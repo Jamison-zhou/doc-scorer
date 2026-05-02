@@ -1,0 +1,34 @@
+{
+  "sample": "ideal-template-2026.docx",
+  "version": "v1.0",
+  "established_at": "2026-05-01",
+  "established_by": "doc-scorer-samples@local",
+  "category": "presales-good",
+  "industry": "catering",
+  "metadata": {
+    "original_word_count": 394,
+    "requirement_count": 1,
+    "anonymized_fields": [
+      "client_name",
+      "contact"
+    ]
+  },
+  "min_issues_must_hit": [],
+  "must_not_hit": [
+    {
+      "detector": "D1_numeric_consistency",
+      "affected_seq": 1,
+      "rationale": "税率6%、重试3次、15秒、30秒与口径一致"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "rationale": "已写空数据占位与失败重试"
+    }
+  ],
+  "tolerable_total_range": [
+    0,
+    8
+  ],
+  "notes": "良好范本。"
+}
