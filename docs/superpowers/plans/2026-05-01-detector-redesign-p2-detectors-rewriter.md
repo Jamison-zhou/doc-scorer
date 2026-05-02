@@ -55,7 +55,7 @@ prisma/seed.ts                             # 已含全部字典,本 plan 仅校�
 .skills/presales-full-review/SKILL.md      # 瘦身 ≤ 5KB（spec §6.2）
 ```
 
-### 删除(spec §6.1,前置条件:Task 30 nanrui must_hit ≥ 90% 通过后才删)
+### 删除(spec §6.1,前置条件:Task 20 nanrui must_hit ≥ 90% 通过后才删)
 
 ```
 lib/auditTable.ts
@@ -781,10 +781,15 @@ const req = (seq: number, text: string): Requirement => ({
 });
 
 describe("D2 候选抽取", () => {
-  it("提取 2-6 字中文连续片段,排除数字英文", () => {
-    const cands = extractCandidateNouns(["用户登录 abc123 系统功能"], dict);
+  it("提取 2-6 字中文连续片段,排除数字英文（注意 ≥2 次出现要求）", () => {
+    // 用两段文本让"用户登录"出现两次（满足 freq ≥ 2），同时验证数字与英文片段不被采纳
+    const cands = extractCandidateNouns(
+      ["用户登录页面 abc123", "用户登录功能 def456"],
+      dict
+    );
     expect(cands.has("用户登录")).toBe(true);
-    expect(cands.has("登录")).toBe(false); // 不在黑名单但 < 2 次出现也排除
+    expect(cands.has("abc123")).toBe(false); // 英数不抽
+    expect(cands.has("登录")).toBe(false);    // 短词被长候选吸收
   });
 
   it("黑名单词被过滤掉", () => {
@@ -1772,7 +1777,11 @@ describe("P2 8 detector 端到端(mock LLM)", () => {
     expect(detectors.has("D7_platform_consistency")).toBe(true);  // "后台" 但 platforms=[]
     expect(detectors.has("D10_empty_reason")).toBe(true);         // "客户要求"
 
-    const report = aggregateReport({ project_name: "test", requirements: reqs }, allIssues);
+    const report = aggregateReport(
+      { project_name: "test", requirements: reqs },
+      allIssues,
+      { llm_calls: 0, elapsed_ms: 0 } // Task 11 集成测试不在乎 meta 数值，仅验证结构
+    );
     expect(report.global_warnings.length).toBeGreaterThanOrEqual(1); // D2 cross
     expect(report.requirement_groups.length).toBe(3);
   });
@@ -2106,9 +2115,11 @@ export async function applyRewrites(
   if (allIssues.length === 0) return;
 
   const merged = new Map<string, string>();
+  let succeededBatches = 0;
   for (let i = 0; i < allIssues.length; i += BATCH_SIZE) {
     const batch = allIssues.slice(i, i + BATCH_SIZE);
     const m = await callRewriteBatch(batch, llm);
+    if (m.size > 0) succeededBatches += 1; // 仅成功批次计入 llm_calls，避免降级时虚高
     for (const [id, sug] of m) merged.set(id, sug);
   }
 
@@ -2124,7 +2135,7 @@ export async function applyRewrites(
     }
   }
 
-  report.meta.llm_calls += Math.ceil(allIssues.length / BATCH_SIZE);
+  report.meta.llm_calls += succeededBatches;
 }
 ```
 
@@ -2188,7 +2199,11 @@ it("rewriter 写入所有 issue 的 suggestion", async () => {
   const llmIssues = await runLLMDetectors(reqs, llm);
   const allIssues = [...codeIssues, ...llmIssues];
 
-  const report = aggregateReport({ project_name: "test", requirements: reqs }, allIssues);
+  const report = aggregateReport(
+    { project_name: "test", requirements: reqs },
+    allIssues,
+    { llm_calls: 0, elapsed_ms: 0 }
+  );
   const { applyRewrites } = await import("@/lib/domain/rewriter");
   await applyRewrites(report, llm);
 
@@ -2341,19 +2356,19 @@ export async function runDetectionPipeline(
   const llmIssues = await runLLMDetectors(extracted.requirements, llm);
   llmCalls += extracted.requirements.length;
 
-  // Stage 4(聚合)
-  const report = aggregateReport(extracted, [...codeIssues, ...llmIssues]);
-  report.meta.llm_calls = llmCalls;
-  report.meta.elapsed_ms = Date.now() - t0;
+  // Stage 4(聚合)——P1 aggregateReport 签名为 (doc, issues, meta)，meta 必传
+  const report = aggregateReport(extracted, [...codeIssues, ...llmIssues], {
+    llm_calls: llmCalls,
+    elapsed_ms: Date.now() - t0,
+  });
 
-  // Stage 5(改写填空)
+  // Stage 5(改写填空)——applyRewrites 内部 += report.meta.llm_calls 与 elapsed_ms
   await applyRewrites(report, llm);
-
-  // applyRewrites 内部已 += llm_calls
-  report.meta.elapsed_ms = Date.now() - t0;
   return report;
 }
 ```
+
+> **关键**：P1 的 `aggregateReport(doc, issues, meta)` 是 3 参数；不要漏 meta，否则 tsc 报错。`meta.llm_calls` 与 `meta.elapsed_ms` 都在此处计算并传入；rewriter 不重写 meta 结构而是 in-place 累加。
 
 - [ ] **Step 4: 跑测试**
 
@@ -2388,8 +2403,10 @@ git commit -m "feat(p2-task15): domain/pipeline — 端到端 helper(extract →
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // 关键:在 import route 之前 mock 依赖
+// P1 parseDocument 返回 ParsedDocument = { text, format }，不是 string。
+// 此处 mock 必须返回相同结构，否则 route.ts 的 .text 提取会报错。
 vi.mock("@/lib/platform/docParser", () => ({
-  parseDocument: vi.fn(async () => "原文 raw text"),
+  parseDocument: vi.fn(async () => ({ text: "原文 raw text", format: "docx" as const })),
 }));
 
 vi.mock("@/lib/platform/llm", async () => {
@@ -2504,10 +2521,10 @@ export async function POST(request: Request) {
     }
 
     const buf = Buffer.from(await file.arrayBuffer());
-    const rawText = await parseDocument(buf, file.name);
-
+    // P1 parseDocument 返回 ParsedDocument = { text, format }；流水线只要正文
+    const parsed = await parseDocument(buf, file.name);
     const llm = await createLLMFromActiveConfig();
-    const report = await runDetectionPipeline(rawText, llm);
+    const report = await runDetectionPipeline(parsed.text, llm);
 
     return NextResponse.json(report, { status: 200 });
   } catch (e) {
@@ -2931,7 +2948,9 @@ async function runOne(
 ): Promise<MatchResult> {
   console.log(`\n--- Running ${basename} ---`);
   const buf = await fs.readFile(docxPath);
-  const rawText = await parseDocument(buf, basename + ".docx");
+  // P1 parseDocument 返回 { text, format }；流水线接受 string
+  const parsed = await parseDocument(buf, basename + ".docx");
+  const rawText = parsed.text;
 
   const llm = await createLLMFromActiveConfig();
   const report = await runDetectionPipeline(rawText, llm);
@@ -3134,73 +3153,114 @@ git commit -m "fix(p2-task21): 调整 <detector>/<expected> 使 L3 9 样本全�
 
 ## Phase H: 删除旧代码 + SKILL 瘦身 + 方差测试(Task 22-25)
 
-### Task 22: 删除 auditTable / validateIssue / rescore
+### Task 22: 删除 auditTable / validateIssue / rescore + 评分相关 components
 
-**Spec 引用:** §6.1 整体删除;前置条件:Task 20 nanrui PASS
+**Spec 引用:** §6.1 整体删除 + §6.2 重写表（"app/page.tsx + 评分相关 component 全部删除"）；前置条件: **Task 20 nanrui PASS**（spec §6.1 安全策略）
 
 **Files:**
-- Delete: `lib/auditTable.ts`
-- Delete: `lib/auditTable.test.ts`
-- Delete: `lib/validateIssue.ts`
-- Delete: `lib/validateIssue.test.ts`
-- Delete: `app/api/rescore/route.ts`
-- Delete: `app/api/rescore/route.test.ts`(若存在)
-- Modify: `lib/types.ts`(删除评分相关类型)
+- Delete: `lib/auditTable.ts` + `lib/auditTable.test.ts`
+- Delete: `lib/validateIssue.ts` + `lib/validateIssue.test.ts`
+- Delete: `app/api/rescore/route.ts` + 其 test（若存在）
+- Delete: `components/ReviewWorkbench.tsx`、`components/ProposalCard.tsx`、`components/ReviewProgress.tsx`、`components/Suggestion.tsx`、`components/ScoreCircle.tsx`（spec §6.2：评分相关 component 全部删除）
+- Rewrite: `app/page.tsx` 为最小占位（P4 重做）
+- Rewrite: `app/api/export/route.ts`（如还引用旧 FullResult 字段）
+- Modify: `lib/types.ts`：先**保留旧类型**作为兼容层，**只删 re-export 没人用的死类型**；最终删除留 P4
 
-- [ ] **Step 1: 找出所有引用要删文件的地方**
+> **关键调整**：reviewer iter 1 指出删 `lib/types.ts` 评分字段会破坏 ReviewWorkbench 等组件。修正方案是 **components 与 lib/types.ts 同步删/保**：本 task 删评分相关 components，再删 lib/types.ts 评分类型；保留 `RunLogPanel.tsx`（不依赖 score/grade）。
+
+- [ ] **Step 1: 验证前置 + 找出残余引用**
 
 ```bash
-npm test 2>&1 | tail -3
-# 然后搜索 import:
+# 前置：Task 20 必须 PASS
+git log --oneline -1 | grep -q "p2-task20" && echo "Task 20 already in history" || echo "Task 20 not yet committed — abort"
+
+# 列出对要删模块/类型的所有引用
+grep -rln "@/lib/auditTable\|@/lib/validateIssue" app/ lib/ components/ 2>/dev/null
+grep -rln "FullResult\|Dimension\|Grade\|AuditEntry\|AuditVerdict\|total_score\|audit_table" app/ lib/ components/ 2>/dev/null
+grep -rln "ReviewWorkbench\|ProposalCard\|ReviewProgress\|Suggestion\|ScoreCircle" app/ components/ 2>/dev/null
 ```
 
-```typescript
-// 用 Grep 工具搜:
-// from "@/lib/auditTable"
-// from "@/lib/validateIssue"
+预期残余引用全部落在 `app/page.tsx`、`app/api/export/route.ts`、5 个评分 components；不应在 `lib/domain/`、`lib/platform/`、`app/api/detect/`、`app/api/runlogs/` 中出现。
+
+- [ ] **Step 2: 删 5 个评分 components**
+
+```bash
+git rm components/ReviewWorkbench.tsx components/ProposalCard.tsx components/ReviewProgress.tsx components/Suggestion.tsx components/ScoreCircle.tsx
 ```
 
-如果命中文件除自身外还有其他,先把那些 import 改掉。预期:截至 spec §6.1 安全策略,只有 `app/api/score/route.ts` 与 `app/api/rescore/route.ts` 引用,前者已在 Task 17 重写,后者本 task 删。
+保留 `components/RunLogPanel.tsx`（不依赖评分类型，P4 仍会沿用或重写）。
 
-- [ ] **Step 2: 删 4 个文件 + 1 个目录**
+- [ ] **Step 3: 重写 `app/page.tsx` 为最小占位**
+
+```tsx
+// app/page.tsx
+// P2 临时占位：业务端 UI 在 P4 重做。当前页面仅向 admin 发出登录提示。
+export default function Home() {
+  return (
+    <main className="p-8">
+      <h1 className="text-2xl font-semibold">doc-scorer</h1>
+      <p className="mt-4 text-gray-600">业务端 UI 正在 P4 阶段重做。当前可用：</p>
+      <ul className="list-disc ml-6 mt-2 text-gray-600">
+        <li><code>POST /api/detect</code> — 上传 docx 跑流水线（无鉴权，P3 加）</li>
+        <li><code>npm run regression</code> — 跑 L3 回归测试集</li>
+      </ul>
+    </main>
+  );
+}
+```
+
+- [ ] **Step 4: 处理 `app/api/export/route.ts`**
+
+```bash
+grep -n "FullResult\|total_score\|audit_table" app/api/export/route.ts
+```
+
+如果引用了旧字段 → **删除该路由**（导出功能在 P3/P4 重做基于 DetectionReport）：
+```bash
+git rm app/api/export/route.ts
+# 顺手 grep 确认无人 import 这个 route 路径
+```
+
+- [ ] **Step 5: 删 4 个 lib 文件 + rescore 路由**
 
 ```bash
 git rm lib/auditTable.ts lib/auditTable.test.ts
 git rm lib/validateIssue.ts lib/validateIssue.test.ts
-git rm -r app/api/rescore/
+git rm -r app/api/rescore/        # 若存在
 ```
 
-如果 `app/api/rescore/` 不存在则跳过 `git rm -r`。
+- [ ] **Step 6: 精简 `lib/types.ts`**
 
-- [ ] **Step 3: 修改 lib/types.ts 删评分相关类型**
+到此所有评分类型的消费者都已删。重写 `lib/types.ts` 为：
 
-读 `lib/types.ts`,删除:
-- `Dimension`
-- `Grade`
-- `AuditEntry`
-- `AuditVerdict`
-- `FullResult.total_score`
-- `FullResult.grade`
-- `FullResult.dimensions`
-- `FullResult.audit_table`
-- `FullResult.verdict`
-- `FullResult.audit_meta`
+```typescript
+// lib/types.ts
+// P2 task 22：旧评分类型已全部删除。新业务类型在 lib/domain/types.ts。
+// 此文件保留作 re-export 入口；后续模块可继续 `from "@/lib/types"`，无破坏面。
+export type {
+  Platform, Severity, DetectorId, IssueScope,
+  Requirement, ExtractedDoc, Issue, RequirementGroup, DetectionReport,
+} from "./domain/types";
+```
 
-保留:`Severity`、`Issue`、`Requirement` 相关。新业务类型已在 `lib/domain/types.ts`,本文件可只保留过渡需要(如有 components 引用)。如全部用旧类型的代码已迁/删,可整体精简 `lib/types.ts` 到只剩 `export {} from "./domain/types"` 的 re-export。
+> **不要直接删 `lib/types.ts`**——保留 re-export 入口让外部代码迁移有缓冲。完全删除留到 P4 UI 重做后再说。
 
-- [ ] **Step 4: 跑全测试确认无 import 漏网**
+- [ ] **Step 7: 跑 tsc + 全测试，确认无 import 漏网**
 
 ```bash
+npx tsc --noEmit
 npm test
 ```
 
-Expected: 全 PASS。如果有 fail(import 漏改),修复后再 commit。
+Expected: tsc 无新增错误（baseline 错误 `app/api/export/route.ts:206` 因路由已删消失，反而少一条错）；测试全 PASS。
 
-- [ ] **Step 5: Commit**
+如有 fail：grep 找剩余引用并修，**先 grep 不要盲改**。
+
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -A
-git commit -m "chore(p2-task22): 删除 auditTable / validateIssue / rescore + 清理 lib/types.ts 评分类型(spec §6.1)"
+git commit -m "chore(p2-task22): 删除 auditTable/validateIssue/rescore/评分相关 components + 精简 lib/types.ts(spec §6.1+§6.2)"
 ```
 
 ---
@@ -3359,7 +3419,8 @@ async function main() {
   }
   const docxPath = path.join(samplesDir, target);
   const buf = await fs.readFile(docxPath);
-  const rawText = await parseDocument(buf, target);
+  const parsed = await parseDocument(buf, target);
+  const rawText = parsed.text;
 
   console.log(`Running ${target} ${RUNS} times to check variance...`);
 

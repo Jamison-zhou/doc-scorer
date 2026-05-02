@@ -1415,12 +1415,19 @@ describe('processDetectionJob (mock LLM)', () => {
     const sample = Buffer.from('需求一：用户管理。系统支持登录与注销。\n');
     await fs.writeFile(path.join(ROOT, 'u-w', 'f-w.txt'), sample);
 
+    // 自顶向下清理：先删 traces/feedback/runs（fk → file/user），再 file，再 user
+    await prisma.lLMCallTrace.deleteMany({ where: { run: { user: { email: 'worker@x.com' } } } });
+    await prisma.issueFeedback.deleteMany({ where: { user: { email: 'worker@x.com' } } });
+    await prisma.detectionRun.deleteMany({ where: { user: { email: 'worker@x.com' } } });
+    await prisma.uploadedFile.deleteMany({ where: { user: { email: 'worker@x.com' } } });
     await prisma.user.deleteMany({ where: { email: 'worker@x.com' } });
+
     const u = await prisma.user.create({
       data: { id: 'u-w', email: 'worker@x.com', name: 'w', role: 'presales', password_hash: 'x' },
     });
     userId = u.id;
     const f = await prisma.uploadedFile.create({
+      // filename 必须是真实扩展名（P1 parseDocument 按 ext 分派；本任务 worker 用 file.filename）
       data: { id: 'f-w', user_id: u.id, filename: 'sample.txt', size: 30, mime_type: 'text/plain', storage_path: 'u-w/f-w.txt' },
     });
     fileId = f.id;
@@ -1464,10 +1471,47 @@ describe('processDetectionJob (mock LLM)', () => {
 ```ts
 import { prisma } from './db';
 import { getStorage } from './storage';
-import { parseDocument } from './docParser';        // P1
-import { runFullPipeline } from '@/lib/domain/pipeline'; // P2 已实现的端到端
+import { parseDocument } from './docParser';                        // P1
+import { runDetectionPipeline } from '@/lib/domain/pipeline';       // P2 task 15 实际导出名
+import { createLLMFromActiveConfig, type LLMClient } from './llm';  // P1
 import type { DetectionJob } from './queue';
 import { notifyAdmin } from './notifier';
+
+/**
+ * 包装 P1 LLMClient，使其每次 call 的 traceContext.runId 自动绑定本 job，
+ * 并把每次调用持久化到 LLMCallTrace 表（run_id 关联本 job）。
+ * 这样 spec §4.2 LLMCallTrace 由 P3 worker 负责写入，无需改 P2 pipeline 签名。
+ */
+function bindLLMToRun(base: LLMClient, runId: string): LLMClient {
+  return {
+    async call(opts) {
+      const result = await base.call({
+        ...opts,
+        traceContext: { ...(opts.traceContext ?? { stage: 'unknown' }), runId },
+      });
+      // 写 LLMCallTrace（spec §4.2）
+      try {
+        await prisma.lLMCallTrace.create({
+          data: {
+            run_id: runId,
+            stage: opts.traceContext?.stage ?? 'unknown',
+            seq: opts.traceContext?.seq ?? null,
+            system_prompt: opts.system,
+            user_prompt: opts.user,
+            response: result.text,
+            tokens_input: result.usage.input,
+            tokens_output: result.usage.output,
+            elapsed_ms: result.elapsed_ms,
+          },
+        });
+      } catch (e) {
+        // trace 写入失败不影响主流程，只记 stderr
+        console.error(`[detectionWorker] LLMCallTrace write failed for run=${runId}:`, e);
+      }
+      return result;
+    },
+  };
+}
 
 export async function processDetectionJob(job: DetectionJob): Promise<void> {
   const storage = getStorage();
@@ -1480,8 +1524,12 @@ export async function processDetectionJob(job: DetectionJob): Promise<void> {
     const file = await prisma.uploadedFile.findUnique({ where: { id: job.fileId } });
     if (!file) throw new Error(`UploadedFile ${job.fileId} not found`);
     const buf = await storage.read(file.storage_path);
-    const text = await parseDocument(buf, file.mime_type);
-    const report = await runFullPipeline(text, { runId: job.runId });
+    // P1 parseDocument 接受 filename（按扩展名分派），不是 mime type
+    // 返回 ParsedDocument = { text, format }，pipeline 只消费 text 字段
+    const parsed = await parseDocument(buf, file.filename);
+    const baseLlm = await createLLMFromActiveConfig();
+    const llm = bindLLMToRun(baseLlm, job.runId);
+    const report = await runDetectionPipeline(parsed.text, llm);
 
     // 从 LLMCallTrace 聚合 token 用量（spec §4.2 LLMCallTrace 表）
     const tokenAgg = await prisma.lLMCallTrace.aggregate({
