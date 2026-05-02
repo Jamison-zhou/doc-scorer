@@ -43,14 +43,8 @@
     }
   ],
   "tolerable_total_range": [
-    20,
-    50
+    8,
+    25
   ],
-  "notes": "机关项目已去标识。D2 在 4 个需求间术语高度复用('餐券'/'审批'/'申请'/'明细'共 24 条 cross-drift)是文档结构本身导致,Phase G 接受较宽 range。",
-  "known_limitations": [
-    {
-      "detector": "D2_term_drift",
-      "reason": "D2 在 catering-B 4 个需求中产生 24 条术语漂移('餐券'/'审批'/'申请'/'明细'多对组合),多为子串型而非真术语漂移。建议未来通过 substring-subsumption 与 stem-grouping 减少 D2 噪声 (out of P2 scope)。"
-    }
-  ]
+  "notes": "机关项目已去标识。D2 v2 治理后子串型噪音消除('餐券审批'/'餐券申请'/'餐券发放'/'餐券明细' 共'餐券' ≥4 候选 → shareConceptCluster 跳过),total 从 35 降至 ~11。"
 }

@@ -18,7 +18,7 @@ const req = (seq: number, text: string): Requirement => ({
 });
 
 describe("D2 候选抽取", () => {
-  it("提取 2-6 字中文连续片段,排除数字英文（注意 ≥2 次出现要求）", () => {
+  it("提取 2-4 字中文连续片段,排除数字英文（注意 ≥2 次出现要求）", () => {
     const cands = extractCandidateNouns(
       ["用户登录页面 abc123", "用户登录功能 def456"],
       dict
@@ -148,5 +148,245 @@ describe("D2 完整算法", () => {
     ];
     const issues = detectD2TermDrift(reqs, dict);
     expect(issues.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ============================================================
+// 误报治理（v2 改造）单测——三类典型误报场景
+// 来源：扬子石化-巴斯夫-2025-12 dogfood (325 D2 issues, ~89% 误报率)
+// ============================================================
+
+describe("D2 误报治理:n-gram 长度上限 4 字（去除 5、6 字伪 token）", () => {
+  it("6 字 n-gram 不进入候选(实际为 4-字短语 + 上下文字符的错切)", () => {
+    // "客餐申请次数" 是从 "...客餐申请次数...客餐申请次数..." 切出
+    // 真实业务术语是 "客餐申请" 4 字；"客餐申请次数" 是错切
+    const reqs = [
+      req(1, "新增客餐申请次数限制"),
+      req(1, "客餐申请次数受班值限制"),
+      req(4, "客餐申请由审批流处理"),
+      req(4, "客餐申请配置规则"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    // 6 字伪 token "客餐申请次数" 不应出现在任何 evidence
+    expect(issues.some((i) => i.evidence.includes("客餐申请次数"))).toBe(false);
+  });
+
+  it("5/6 字串错切场景:'使用班值支付' 不参与配对", () => {
+    const reqs = [
+      req(6, "使用班值支付餐券"),
+      req(6, "使用班值支付时校验"),
+      req(4, "使用规则定义"),
+      req(4, "使用规则维护"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("使用班值支付"))).toBe(false);
+  });
+});
+
+describe("D2 误报治理:虚词起止过滤", () => {
+  it("'的餐' 不应作为候选(首字虚词,从'XX的餐'切出)", () => {
+    const reqs = [
+      req(4, "查询用户的餐次记录"),
+      req(4, "导出用户的餐次明细"),
+      req(11, "管理员的餐时配置"),
+      req(11, "管理员的餐发放权限"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("「的餐」"))).toBe(false);
+  });
+
+  it("'表中' 不应作为候选(末字虚词,从'报表中'切出)", () => {
+    const reqs = [
+      req(4, "在报表中显示数据"),
+      req(4, "在报表中筛选条件"),
+      req(10, "导出报表中的明细"),
+      req(10, "查询报表中的统计"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("「表中」"))).toBe(false);
+  });
+
+  it("'在加班'/'和餐券审批' 等首字虚词组合不进入候选", () => {
+    const reqs = [
+      req(4, "在加班时申请餐券"),
+      req(4, "在加班时段提交申请"),
+      req(1, "和餐券审批模块对接"),
+      req(3, "和餐券审批流程联动"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("「在加班」"))).toBe(false);
+    expect(issues.some((i) => i.evidence.includes("「和餐券审批」"))).toBe(false);
+  });
+});
+
+describe("D2 误报治理:同概念簇下细分不应配对（shareConceptCluster）", () => {
+  it("'餐券审批' / '餐券申请' / '餐券发放' / '餐券明细' 共享「餐券」≥3 候选 → 不算漂移", () => {
+    const reqs = [
+      req(1, "餐券审批模块设置"),
+      req(2, "餐券审批流程优化"),
+      req(1, "餐券申请入口"),
+      req(2, "餐券申请校验"),
+      req(3, "餐券发放规则"),
+      req(3, "餐券发放时机"),
+      req(4, "餐券明细列表"),
+      req(4, "餐券明细导出"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    const dripPairs = issues.filter((i) =>
+      ["餐券审批", "餐券申请", "餐券发放", "餐券明细"].some((a) =>
+        ["餐券审批", "餐券申请", "餐券发放", "餐券明细"].some((b) =>
+          a !== b && i.evidence.includes(a) && i.evidence.includes(b)
+        )
+      )
+    );
+    expect(dripPairs.length).toBe(0);
+  });
+
+  it("'记忆功能' / '维护功能' / '复制功能' 共「功能」≥3 → 不算漂移", () => {
+    const reqs = [
+      req(2, "地址记忆功能"),
+      req(2, "记忆功能开关"),
+      req(3, "菜谱维护功能"),
+      req(11, "维护功能扩展"),
+      req(3, "菜谱复制功能"),
+      req(3, "复制功能限制"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("记忆功能") && i.evidence.includes("维护功能"))).toBe(false);
+  });
+
+  it("'班值支付' / '账户支付' / '餐券支付' / '商超支付' 共「支付」≥3 → 不算漂移（同支付方式细分）", () => {
+    const reqs = [
+      req(6, "班值支付方式"),
+      req(6, "班值支付校验"),
+      req(4, "账户支付配置"),
+      req(6, "账户支付校验"),
+      req(4, "餐券支付配置"),
+      req(6, "餐券支付校验"),
+      req(6, "商超支付方式"),
+      req(8, "商超支付失败处理"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    const supportPays = ["班值支付", "账户支付", "餐券支付", "商超支付"];
+    const drift = issues.filter((i) =>
+      supportPays.some((a) => supportPays.some((b) => a !== b && i.evidence.includes(a) && i.evidence.includes(b)))
+    );
+    expect(drift.length).toBe(0);
+  });
+});
+
+describe("D2 误报治理:中文 2 字 lev=1 不触发漂移", () => {
+  it("'输入' vs '导入' 不算漂移(用户键入 vs 数据 import)", () => {
+    const reqs = [
+      req(5, "输入价格"),
+      req(5, "输入数量"),
+      req(7, "导入员工"),
+      req(7, "导入Excel"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("输入") && i.evidence.includes("导入"))).toBe(false);
+  });
+
+  it("'输入' vs '收入' 不算漂移(完全不同概念)", () => {
+    const reqs = [
+      req(5, "输入价格"),
+      req(5, "输入数量"),
+      req(10, "收入汇总"),
+      req(10, "收入明细"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("输入") && i.evidence.includes("收入"))).toBe(false);
+  });
+
+  it("'导入' vs '导出' 不算漂移(反义)", () => {
+    const reqs = [
+      req(7, "导入员工"),
+      req(7, "导入档案"),
+      req(10, "导出报表"),
+      req(13, "导出明细"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("导入") && i.evidence.includes("导出"))).toBe(false);
+  });
+
+  it("'价格' vs '表格' 不算漂移(完全不同)", () => {
+    const reqs = [
+      req(5, "价格设置"),
+      req(5, "价格调整"),
+      req(11, "表格布局"),
+      req(13, "表格导出"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("价格") && i.evidence.includes("表格"))).toBe(false);
+  });
+
+  it("'设置' vs '配置' 不算漂移(中文常合理同义复用)", () => {
+    const reqs = [
+      req(4, "设置规则"),
+      req(9, "设置参数"),
+      req(9, "配置时间"),
+      req(11, "配置选项"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("设置") && i.evidence.includes("配置"))).toBe(false);
+  });
+
+  it("'早餐' / '午餐' / '晚餐' 不算漂移(餐次平行)", () => {
+    const reqs = [
+      req(5, "早餐预订"),
+      req(11, "早餐发放"),
+      req(5, "午餐预订"),
+      req(11, "午餐发放"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("早餐") && i.evidence.includes("午餐"))).toBe(false);
+  });
+});
+
+describe("D2 误报治理:双向子串吞并（长串频次 < 短串/2 → 吞掉）", () => {
+  it("'档口选择' 频次=2 vs '档口' 频次>=4 → '档口选择' 被反向吞掉", () => {
+    // "档口" 出现在 4 个需求；"档口选择" 仅出现在 2 个需求
+    // 但因为 cluster 检查也会跳过，这里主要测吞并
+    const reqs = [
+      req(2, "档口选择交互"),
+      req(3, "档口选择规则"),
+      req(2, "档口列表"),
+      req(3, "档口配置"),
+      req(4, "档口管理"),
+      req(5, "档口维护"),
+      req(9, "档口排班"),
+      req(11, "档口报表"),
+    ];
+    const cands = extractCandidateNouns(reqs.flatMap((r) => [r.description]), dict);
+    // 档口 频次很高、档口选择 频次低 → "档口选择" 应被吞或被 cluster 跳过
+    // 不要求 cands 内容，只要求最终 D2 不报这个对
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("档口选择") && i.evidence.includes("档口"))).toBe(false);
+  });
+});
+
+describe("D2 误报治理:真漂移信号仍能识别", () => {
+  it("'用户' vs '人员'(synonym_pairs equivalent)在跨需求时仍报", () => {
+    const reqs = [
+      req(1, "用户审批"),
+      req(2, "用户配置"),
+      req(3, "人员审批"),
+      req(4, "人员配置"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(issues.some((i) => i.evidence.includes("用户") && i.evidence.includes("人员"))).toBe(true);
+  });
+
+  it("'订单状态' vs '订单状况'(共前缀 + status/状况 同义)仍报", () => {
+    const reqs = [
+      req(1, "订单状态查询"),
+      req(2, "订单状态显示"),
+      req(5, "订单状况报表"),
+      req(5, "订单状况筛选"),
+    ];
+    const issues = detectD2TermDrift(reqs, dict);
+    expect(
+      issues.some((i) => i.evidence.includes("订单状态") && i.evidence.includes("订单状况"))
+    ).toBe(true);
   });
 });

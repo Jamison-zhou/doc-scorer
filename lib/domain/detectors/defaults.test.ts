@@ -13,10 +13,15 @@ import {
 } from "./defaults";
 
 describe("DEFAULT_DICTS shape (Task 20a — 与 prisma/seed.ts 同源)", () => {
-  it("D2: 8 同义词对 + ~40 噪声词", () => {
-    expect(DEFAULT_D2_DICT.synonym_pairs.length).toBe(8);
+  it("D2: ≥8 同义词对(含 v2 治理新增 ignore_drift) + ~40 噪声词", () => {
+    expect(DEFAULT_D2_DICT.synonym_pairs.length).toBeGreaterThanOrEqual(8);
     expect(DEFAULT_D2_DICT.noise_blacklist.length).toBeGreaterThanOrEqual(35);
     expect(DEFAULT_D2_DICT.synonym_pairs[0]).toMatchObject({ a: "用户", b: "人员", mode: "equivalent" });
+    // v2 治理：核心 equivalent 与 ignore_drift 兜底对应都存在
+    const pairs = DEFAULT_D2_DICT.synonym_pairs;
+    expect(pairs.some((p) => p.a === "用户" && p.b === "人员" && p.mode === "equivalent")).toBe(true);
+    expect(pairs.some((p) => (p.a === "导入" && p.b === "导出") || (p.a === "导出" && p.b === "导入"))).toBe(true);
+    expect(pairs.some((p) => p.mode === "ignore_drift" && p.a === "设置" && p.b === "配置")).toBe(true);
   });
 
   it("D4: 24 模糊词", () => {

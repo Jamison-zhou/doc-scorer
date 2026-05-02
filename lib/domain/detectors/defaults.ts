@@ -17,14 +17,34 @@ import type { CodeDetectorDicts } from "./index";
 
 export const DEFAULT_D2_DICT: D2TermDriftDict = {
   synonym_pairs: [
+    // 真同义词（应触发漂移告警）
     { a: "用户", b: "人员", mode: "equivalent" },
     { a: "用户", b: "员工", mode: "equivalent" },
     { a: "用户", b: "客户", mode: "equivalent" },
+    { a: "原料", b: "物料", mode: "equivalent" },        // 制造业/餐饮业常见，2 字 lev=1 被新算法过滤需字典兜底
     { a: "订单", b: "工单", mode: "equivalent" },
     { a: "订单", b: "单据", mode: "equivalent" },
     { a: "管理", b: "维护", mode: "equivalent" },
     { a: "状态", b: "状况", mode: "equivalent" },
     { a: "管理员", b: "管理者", mode: "ignore_drift" },
+
+    // ignore_drift 兜底：lev=1 在中文 2 字词上的高频误报对
+    // 算法侧已对 2 字 lev=1 不触发，这里的兜底应对 4 字共前缀场景
+    { a: "输入", b: "导入", mode: "ignore_drift" },        // 用户键入 vs 数据 import
+    { a: "输入", b: "输出", mode: "ignore_drift" },        // 反义
+    { a: "输入", b: "收入", mode: "ignore_drift" },        // 完全不同概念
+    { a: "导入", b: "导出", mode: "ignore_drift" },        // 反义
+    { a: "导入", b: "收入", mode: "ignore_drift" },        // 不同概念
+    { a: "上传", b: "下载", mode: "ignore_drift" },        // 反义
+    { a: "增加", b: "减少", mode: "ignore_drift" },        // 反义
+    { a: "添加", b: "删除", mode: "ignore_drift" },        // 反义
+    { a: "新增", b: "删除", mode: "ignore_drift" },        // 反义
+    { a: "价格", b: "表格", mode: "ignore_drift" },        // 不同概念
+    { a: "设置", b: "配置", mode: "ignore_drift" },        // 中文常合理同义复用
+    { a: "早餐", b: "午餐", mode: "ignore_drift" },        // 餐次平行
+    { a: "早餐", b: "晚餐", mode: "ignore_drift" },
+    { a: "午餐", b: "晚餐", mode: "ignore_drift" },
+    { a: "记忆", b: "维护", mode: "ignore_drift" },        // 完全不同
   ],
   noise_blacklist: [
     "使用", "进行", "需要", "可以", "包括", "或者", "以及", "通过",

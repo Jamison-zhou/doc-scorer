@@ -41,10 +41,10 @@
     }
   ],
   "tolerable_total_range": [
-    8,
-    20
+    4,
+    15
   ],
-  "notes": "金蝶已匿名为[SYSTEM_ERP]。Phase G v1.1: 实际 12 issues (D2 ×7 + D3 ×2 + D5 ×2 + D6 ×1)。",
+  "notes": "金蝶已匿名为[SYSTEM_ERP]。D2 v2 治理后(2025-12-23 dogfood 治理)子串型噪音消除,total 从 12 降至 ~6 (核心 D2 原料/物料 + D3/D5/D6 维持)。",
   "known_limitations": [
     {
       "detector": "D5_boundary_handling",
