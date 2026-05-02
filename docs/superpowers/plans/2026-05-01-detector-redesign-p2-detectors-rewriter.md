@@ -3193,6 +3193,7 @@ grep -rln "RequirementProposal\|ProposalReview\|Extraction\b" app/ lib/ componen
 | `lib/resolveFinal.ts` | `RequirementProposal`, `ProposalReview` | `components/ReviewWorkbench.tsx`（Step 2 删） | 唯一消费者删后变 orphan |
 | `lib/resolveFinal.test.ts` | 同上 | 测试本身 | 跟随源文件 |
 | `lib/sanitize.ts` | `RequirementProposal` | `app/api/score/route.ts`（Task 17 改 410） | orphan |
+| `lib/sanitize.test.ts` | （引用 sanitize 函数） | 测试本身 | 跟随源文件 |
 | `lib/sessionStore.ts` | `ProposalReview` | `components/ReviewWorkbench.tsx`（Step 2 删） | orphan |
 | `lib/sessionStore.test.ts` | 同上 | 测试本身 | 跟随源文件 |
 | `lib/synthesizeDoc.ts` | `Extraction`, `Requirement`（旧形态） | `app/api/rescore/route.ts`（Step 5 删） | orphan |
@@ -3254,7 +3255,7 @@ git rm -r app/api/rescore/        # 若不存在则跳过
 # - sessionStore: proposal review 状态机，唯一消费者 ReviewWorkbench 已删
 # - synthesizeDoc: proposal 合成完整 doc，唯一消费者 rescore route 上一行已删
 git rm lib/resolveFinal.ts lib/resolveFinal.test.ts
-git rm lib/sanitize.ts
+git rm lib/sanitize.ts lib/sanitize.test.ts
 git rm lib/sessionStore.ts lib/sessionStore.test.ts
 git rm lib/synthesizeDoc.ts
 ```
