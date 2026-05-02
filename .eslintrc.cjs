@@ -20,9 +20,12 @@ module.exports = {
               { name: "path", message: "业务层不应处理文件路径；走平台层" },
               { name: "next/server", message: "HTTP 协议是 app 层的事，业务层不应感知" },
               { name: "@prisma/client", message: "业务层禁止直接用 Prisma；走 lib/platform/db 提供的具体仓储函数" },
+              { name: "next-auth", message: "业务层禁止 NextAuth；HTTP/认证是 app 层的事" },
+              { name: "bcryptjs", message: "业务层禁止哈希算法；走 lib/platform/auth-lockout 等抽象" },
             ],
             patterns: [
               { group: ["@/lib/parseDoc"], message: "已迁移至 @/lib/platform/docParser" },
+              { group: ["@auth/*"], message: "业务层禁止 NextAuth adapter；走 lib/platform 抽象" },
             ],
           },
         ],
