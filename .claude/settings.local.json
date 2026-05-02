@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(cp C:/Users/17751/.claude/skills/impeccable/SKILL.md.bak C:/Users/17751/.claude/skills/impeccable/SKILL.md)",
-      "Read(//c/Users/17751/.claude/skills/impeccable/**)",
-      "mcp__Claude_Preview__preview_start"
-    ]
-  }
-}

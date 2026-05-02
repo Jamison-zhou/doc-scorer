@@ -55,5 +55,11 @@ uploads/
 # Claude Code session lock (auto-generated, machine-local)
 .claude/scheduled_tasks.lock
 
+# Claude Code 本地用户配置(每台机器独立,不入版本)
+.claude/settings.local.json
+
 # Claude Code agent worktrees (本地隔离工作区)
 .claude/worktrees/
+
+# 一次性安装/初始化脚本(执行一次后即可删本地;留 ignore 防误加)
+scripts/install-eslint.sh
