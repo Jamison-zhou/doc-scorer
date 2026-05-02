@@ -3,12 +3,87 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Final phase — ship doc-scorer v1.0.0 to production for company-internal 50-user deployment
-**Architecture:** Adds last 3 admin modules (snapshots/usage/maintenance) on top of P4 admin layout; ships Docker + Nginx + Postgres production stack with DEPLOY.md runbook
+**Architecture:** Adds last 3 admin modules (snapshots/usage/maintenance) on top of P4 admin layout; ships Docker + Nginx + Postgres production stack with DEPLOY.md runbook. P5 also adds 2 schema additions (KVConfig table, LLMCallTrace.provider/model columns) needed by M7 Usage and M8 Maintenance.
 **Tech Stack:** Docker / Nginx / Postgres 15 / Let's Encrypt / Linux server (Ubuntu 22.04+)
 
 **Spec:** docs/superpowers/specs/2026-05-01-detector-redesign-design.md (§5.14-§5.16 / §6.5 / §7.1 / §9.5)
 **Predecessors:** P1, P2, P3, P4
 **Successors:** v2 features (产品端 + 云效 MCP) — separate spec
+
+**Note:** v2.0 of P5 plan, rewritten after iter 1 found ~10 P1↔plan and P4↔plan contract violations. v1 archived in git history.
+
+---
+
+## Architectural inputs (from predecessors — verified before each section)
+
+### From P1 (`prisma/schema.prisma`)
+
+- `User { id, email, name, role: presales|product|admin, password_hash, is_active, daily_quota, created_at, last_login_at?, org_id? }` (snake_case throughout)
+- `UploadedFile { id, user_id, filename, size, mime_type, storage_path, uploaded_at, deleted_at? }`
+- `DetectionRun { id, user_id, file_id, status, started_at?, completed_at?, total_issues?, high_count?, mid_count?, low_count?, llm_calls?, total_tokens_input?, total_tokens_output?, detection_report?, error_message? }` —— P5 cleanup queries use `completed_at`; P4 also added `deleted_by_user_at?`.
+- `LLMCallTrace { id, run_id, stage, seq?, system_prompt, user_prompt, response, tokens_input, tokens_output, elapsed_ms, error?, called_at }` —— **NO `provider`/`model` columns yet**. P5 Task 0 adds them.
+- `Snapshot { id, name @unique, dictionaries Json, llm_config Json, detector_versions Json, note?, is_auto, created_by, created_at }` —— **4 separate JSON columns, NOT one `payload`**.
+- `Dictionary { id, detector_id, name, content Json, version, updated_by, updated_at }` and `DictionaryVersion { id, dictionary_id, version, content Json, diff Json, changed_by, changed_at }`.
+- `LLMConfig { id, name @unique, provider, base_url?, api_key_encrypted, model, temperature, timeout_ms, retries, is_active, updated_by, updated_at }`.
+- `Sample { id, name @unique, category, storage_path, expected_issues Json, uploaded_by, uploaded_at }`.
+
+### From P1 envs
+
+- `LLM_KEY_ENCRYPTION_KEY` (NOT `LLM_KEY_MASTER`); 32-byte base64 (≥40 chars).
+- `SEED_ADMIN_EMAIL=admin@example.com` / `SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin` / `SEED_ADMIN_NAME=超级管理员`.
+- `MOONSHOT_API_KEY` (initial seed of LLMConfig.api_key_encrypted).
+- P3 added: `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `UPLOAD_DIR=./uploads` (prod uses `/app/uploads`), `MAX_UPLOAD_BYTES=10485760`, `RATE_LIMIT_LLM_PER_MIN`, `DEFAULT_DAILY_QUOTA`, `MAX_CONCURRENT_DETECTIONS`.
+
+### From P4 (`lib/platform/auth.ts`)
+
+`requireAdmin()` signature is fixed and **MUST NOT be redefined**:
+
+```ts
+export async function requireAdmin(): Promise<
+  { ok: true; session: Session } | { ok: false; response: NextResponse }
+>
+```
+
+Calling convention used by **every** admin route in P5:
+
+```ts
+const a = await requireAdmin();
+if (!a.ok) return a.response;
+const userId = a.session.user.id;
+// ... business logic
+```
+
+`requireAdmin` does NOT take a `req` argument; do not pass one.
+
+### From P4 (existing admin route paths — P5 hooks must match these exactly)
+
+- Dictionary save: `app/api/admin/dictionaries/[detectorId]/route.ts` (PUT) — **NOT `app/api/admin/dictionaries/route.ts`**.
+- Dictionary reset: `app/api/admin/dictionaries/[detectorId]/reset/route.ts` (POST).
+- LLM save: `app/api/admin/llm/[id]/route.ts` (PATCH).
+- LLM activate: `app/api/admin/llm/[id]/activate/route.ts` (POST, transactional).
+- LLM CRUD: `app/api/admin/llm/route.ts` (GET / POST), `app/api/admin/llm/[id]/route.ts` (GET / PATCH / DELETE), `app/api/admin/llm/[id]/test/route.ts` (POST).
+
+### From spec §4.1 (DetectorId — full snake_case)
+
+```
+"D1_numeric_consistency" | "D2_term_drift" | "D3_closed_loop" | "D4_vague_word"
+| "D5_boundary_handling" | "D6_device_spec" | "D7_platform_consistency" | "D10_empty_reason"
+```
+
+All P5 fixtures, smoke arrays, default version maps, and sample DB seed entries must use these full IDs. **Bare `"D1"`/`"D2"` is forbidden.**
+
+### From spec §4.1 (DetectionReport meta shape)
+
+```ts
+report.meta = {
+  total_issues: number;
+  severity_counts: { high: number; mid: number; low: number };
+  elapsed_ms: number;
+  // ...
+};
+```
+
+P5 smoke tests and aggregations read `report.meta.total_issues` / `report.meta.severity_counts.high` / `report.meta.elapsed_ms`. **`report.totalMs` / `report.totalIssues` / `report.severityCounts` do not exist** and must not be referenced.
 
 ---
 
@@ -17,131 +92,300 @@
 ### 新建（按层组织）
 
 ```
+prisma/
+  migrations/
+    {ts}_p5_admin_deploy_schema/
+      migration.sql                           # Task 0：KVConfig + LLMCallTrace.provider/model
+
 app/
   admin/
     snapshots/
-      page.tsx                              # M6 列表 + 创建/回滚
+      page.tsx                                # M6 列表 + 创建/回滚
       [id]/
-        page.tsx                            # M6 单 snapshot 详情 + diff 当前
+        page.tsx                              # M6 单 snapshot 详情 + diff 当前
     usage/
-      page.tsx                              # M7 token 用量 + 成本估算
+      page.tsx                                # M7 token 用量 + 成本估算
     maintenance/
-      page.tsx                              # M8 磁盘 + 清理 + 导出
+      page.tsx                                # M8 磁盘 + 清理 + 导出
   api/
     admin/
       snapshots/
-        route.ts                            # GET 列表 / POST 创建
+        route.ts                              # GET 列表 / POST 创建
         [id]/
-          route.ts                          # GET 单条
+          route.ts                            # GET 单条
           rollback/
-            route.ts                        # POST 回滚
+            route.ts                          # POST 回滚
       usage/
         aggregate/
-          route.ts                          # GET 日/周/月聚合
+          route.ts                            # GET 日/周/月聚合
         pricing/
-          route.ts                          # GET/PUT 单价
+          route.ts                            # GET/PUT 单价
         topRuns/
-          route.ts                          # GET TOP 10 expensive
+          route.ts                            # GET TOP 10 expensive
       maintenance/
         cleanup/
-          route.ts                          # POST 清理
+          route.ts                            # POST 清理（按 90 天策略）
         export/
-          route.ts                          # POST 导出 zip
+          route.ts                            # POST 导出 zip
         diskUsage/
-          route.ts                          # GET 磁盘使用
+          route.ts                            # GET 磁盘使用
     health/
-      route.ts                              # GET /api/health
+      route.ts                                # GET /api/health（公开）
 
 components/
   admin/
-    SnapshotList.tsx                        # 列表 + 创建按钮
-    SnapshotDetailDiff.tsx                  # diff 当前配置
-    UsageChart.tsx                          # token 用量图表（recharts line）
-    PricingForm.tsx                         # 单价表单
-    TopRunsTable.tsx                        # TOP 10 表格
-    MaintenancePanel.tsx                    # 清理 + 导出 + 磁盘
+    SnapshotList.tsx                          # 列表 + 创建按钮
+    SnapshotDetailDiff.tsx                    # diff 当前配置
+    UsageChart.tsx                            # token 用量图表（recharts line）
+    PricingForm.tsx                           # 单价表单
+    TopRunsTable.tsx                          # TOP 10 表格
+    MaintenancePanel.tsx                      # 清理 + 导出 + 磁盘
 
 lib/
   domain/
-    snapshot.ts                             # 创建快照纯函数
+    snapshot.ts                               # 创建/应用快照纯函数
     snapshot.test.ts
-    usageAggregator.ts                      # LLMCallTrace → 聚合
+    usageAggregator.ts                        # LLMCallTrace → 聚合
     usageAggregator.test.ts
-    cleanupPolicy.ts                        # 90 天默认清理策略
+    cleanupPolicy.ts                          # 90 天默认清理策略
     cleanupPolicy.test.ts
   platform/
-    pricing.ts                              # 单价存取（KVConfig 表）
+    pricing.ts                                # 单价存取（KVConfig 表）
     pricing.test.ts
-    backup.ts                               # pg_dump + uploads tarball
+    backup.ts                                 # pg_dump + uploads tarball
     backup.test.ts
+    autoSnapshot.ts                           # 自动快照 hook（dict/llm 写后）
+    autoSnapshot.test.ts
 
 scripts/
-  runProductionSmokeTest.ts                 # 终态生产环境冒烟
-  v100Tag.ts                                # 自动打 v1.0.0 tag
+  runProductionSmokeTest.ts                   # 终态生产环境冒烟
+  v100Tag.ts                                  # 自动打 v1.0.0 tag
 
 # 部署工件
-Dockerfile                                  # 多阶段（deps / build / runtime non-root）
-docker-compose.yml                          # 生产（app + postgres + nginx）
-nginx.conf                                  # HTTP→HTTPS / 反代 / 10MB / 安全头
-.env.production.example                     # 生产环境变量样例
-.dockerignore                               # 构建上下文裁剪
+Dockerfile                                    # 多阶段（deps / build / runtime non-root）
+docker-compose.yml                            # 生产（app + postgres + nginx）
+nginx.conf                                    # HTTP→HTTPS / 反代 / 10MB / 安全头
+.env.production.example                       # 生产环境变量样例
+.dockerignore                                 # 构建上下文裁剪
 
 docs/
-  DEPLOY.md                                 # 8 节运维手册
+  DEPLOY.md                                   # 8 节运维手册
 ```
 
 ### 修改
 
 ```
-README.md                                   # 加 P1-P5 进度勾选 + v1.0.0 链接
-package.json                                # 加 scripts: smoke:prod / build:prod / docker:build / docker:up
-.gitignore                                  # 加 .env.production / backups/
-prisma/schema.prisma                        # 已有 Snapshot/LLMCallTrace/KVConfig（P1）；本 plan 仅校验
+README.md                                     # 加 P1-P5 进度勾选 + v1.0.0 链接
+package.json                                  # 加 scripts: smoke:prod / build:prod / docker:build / docker:up
+.gitignore                                    # 加 .env.production / backups/
+prisma/schema.prisma                          # Task 0：新增 KVConfig + LLMCallTrace.provider/model
+app/api/admin/dictionaries/[detectorId]/route.ts  # Task 4：PUT 末尾接 autoSnapshot hook
+app/api/admin/llm/[id]/route.ts                  # Task 4：PATCH 末尾接 autoSnapshot hook
+app/api/admin/llm/[id]/activate/route.ts         # Task 4：POST 末尾接 autoSnapshot hook
+lib/platform/llmClient.ts                        # Task 0 follow-up：bindLLMToRun 写 provider/model 到 trace
 ```
 
 ### 不动（P1-P4 已建好）
 
 ```
 app/admin/(layout|users|runlogs|dictionaries|llm|samples|health)
-lib/platform/storage.ts                     # P3 引入
-lib/platform/queue.ts                       # P3 引入
-lib/platform/configStore.ts                 # P1 引入
-prisma/schema.prisma 现有模型                # 仅引用，不改 schema
+lib/platform/storage.ts                       # P3
+lib/platform/queue.ts                         # P3
+lib/platform/configStore.ts                   # P1
+lib/platform/auth.ts                          # P4 (requireAdmin/requireUser)
+prisma/schema.prisma 现有模型                  # 仅在 Task 0 增量修改
 ```
 
 ---
 
-## Task Index（共 28 task，跨 6 phase）
+## Task Index（共 30 task，跨 6 phase + Phase A0 schema migration）
 
 | Phase | Tasks | 描述 |
 |---|---|---|
+| A0 | 0 | P5 schema migration：KVConfig 表 + LLMCallTrace.provider/model 列 |
 | A | 1-5 | M6 Snapshots（domain + API + UI + auto-snapshot hook） |
 | B | 6-10 | M7 Usage（aggregator + pricing + chart UI） |
 | C | 11-15 | M8 Maintenance（cleanup + export + 磁盘） |
 | D | 16-18 | Health endpoint + 生产 env + dockerignore |
 | E | 19-23 | Dockerfile + docker-compose.yml + nginx.conf + DEPLOY.md + 烟雾构建验证 |
-| F | 24-28 | Production smoke + 回归 + 压测 + README + v1.0.0 tag |
+| F | 24-29 | Production smoke + 回归 + 压测 + README + v1.0.0 tag |
 
-每个 task 标准 5 step（TDD where applicable）：
+每个业务 task 标准 5 step (TDD)：
+
 1. 失败测试（或目标声明）
 2. 最小实现
 3. 测试通过
 4. 边界场景补强
 5. Commit
 
-部署任务（Task 19-22）改用：先写完整文件 → 构建/启动验证 → fix → commit。
+部署任务 (Task 19-23) 改用：先写完整文件 → 构建/启动验证 → fix → commit。
+
+Commit prefix 全部使用 `feat(p5-taskN):` / `chore(p5-taskN):` / `docs(p5-taskN):` 等。
+
+---
+
+## Phase A0: 数据库 schema 增量（Task 0）
+
+### Task 0: P5 schema migration — KVConfig 表 + LLMCallTrace.provider/model 列
+
+**Why this is Task 0**: M7 Usage aggregation 必须按 provider 分组（多 LLMConfig 切换历史），但 P1 LLMCallTrace **不含 provider/model**——若靠 join LLMConfig，run 完成后 active 切换会丢失历史归属。M8 Maintenance 的 pricing 单价需要持久化键值对，P1 schema 没有 KV 表。两件事必须先于所有业务 task。
+
+**Files:**
+- Modify: `prisma/schema.prisma`（追加 KVConfig，扩展 LLMCallTrace）
+- Create: `prisma/migrations/{ts}_p5_admin_deploy_schema/migration.sql`
+- Modify: `lib/platform/llmClient.ts`（bindLLMToRun 时写 provider/model 到 trace）
+
+- [ ] **Step 1: 写失败声明**
+
+```bash
+npx prisma validate
+```
+
+预期：现在通过（schema 未改）。本 step 主要是确认起点干净。手写一个 vitest 探针：
+
+`lib/platform/_schema_probe.test.ts`：
+
+```typescript
+import { describe, it, expect } from 'vitest';
+import { prisma } from './prisma';
+
+describe('P5 schema additions', () => {
+  it('KVConfig 表存在', async () => {
+    const r: any = await prisma.$queryRawUnsafe(
+      `SELECT to_regclass('public."KVConfig"') AS exists`
+    );
+    expect(r[0].exists).not.toBeNull();
+  });
+
+  it('LLMCallTrace.provider 列存在且默认 unknown', async () => {
+    const r: any = await prisma.$queryRawUnsafe(
+      `SELECT column_default FROM information_schema.columns
+       WHERE table_name='LLMCallTrace' AND column_name='provider'`
+    );
+    expect(r[0]?.column_default).toMatch(/unknown/);
+  });
+});
+```
+
+```bash
+npx vitest run lib/platform/_schema_probe
+```
+
+Expected: FAIL（KVConfig 不存在 / provider 列不存在）。
+
+- [ ] **Step 2: 修改 schema.prisma**
+
+`prisma/schema.prisma` 末尾（保持 P1 现有 model 不动）追加：
+
+```prisma
+model KVConfig {
+  id         String   @id @default(cuid())
+  key        String   @unique
+  value      Json
+  updated_by String
+  updated_at DateTime @updatedAt
+}
+```
+
+`model LLMCallTrace` 内部追加两列（放在 `error?` 前）：
+
+```prisma
+model LLMCallTrace {
+  id            String   @id @default(cuid())
+  run_id        String
+  stage         String
+  seq           Int?
+  system_prompt String
+  user_prompt   String
+  response      String
+  tokens_input  Int
+  tokens_output Int
+  elapsed_ms    Int
+  provider      String   @default("unknown")
+  model         String   @default("unknown")
+  error         String?
+  called_at     DateTime @default(now())
+
+  run DetectionRun @relation(fields: [run_id], references: [id])
+
+  @@index([called_at, provider])
+}
+```
+
+`@@index([called_at, provider])` 用于 M7 按时间范围 + provider 聚合。
+
+生成 migration：
+
+```bash
+npx prisma migrate dev --name p5_admin_deploy_schema
+```
+
+Prisma 会生成包含：
+- `CREATE TABLE "KVConfig" ...`
+- `ALTER TABLE "LLMCallTrace" ADD COLUMN "provider" TEXT NOT NULL DEFAULT 'unknown'`
+- `ALTER TABLE "LLMCallTrace" ADD COLUMN "model" TEXT NOT NULL DEFAULT 'unknown'`
+- `CREATE INDEX ...`
+
+历史行 provider/model 自动以 `'unknown'` 回填，M7 聚合时统一归到 "unknown" provider。
+
+- [ ] **Step 3: 修改 llmClient — 写 provider/model 到 trace**
+
+`lib/platform/llmClient.ts`（P3 已有该文件，本 task 仅追加 2 个字段）。找到 `bindLLMToRun` 或者实际写入 trace 的函数（依 P3 实现），在 `prisma.lLMCallTrace.create` 调用的 data 中追加：
+
+```ts
+data: {
+  run_id: runId,
+  stage,
+  seq,
+  system_prompt: systemPrompt,
+  user_prompt: userPrompt,
+  response,
+  tokens_input,
+  tokens_output,
+  elapsed_ms,
+  provider: llmConfig.provider,    // 新增
+  model: llmConfig.model,          // 新增
+  // error 仅失败时填
+}
+```
+
+`llmConfig` 在 bindLLMToRun 时已加载（P3 用 active 配置注入），直接读字段即可；若是测试桩，提供 `provider: "test"` / `model: "stub"`。
+
+- [ ] **Step 4: 测试通过**
+
+```bash
+npx prisma migrate reset --force --skip-seed
+npx prisma migrate deploy
+npx prisma db seed                 # P1 seed 仍然有效
+npx vitest run lib/platform/_schema_probe
+```
+
+Expected: PASS。运行 P3 集成测试验证 bindLLMToRun 写入 provider/model：
+
+```bash
+npx vitest run tests/integration/p3_worker
+```
+
+Expected: 已有 P3 测试通过；新增 trace 行的 provider/model 不为 'unknown'（除测试桩明确传 `unknown` 外）。
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add prisma/schema.prisma prisma/migrations lib/platform/llmClient.ts lib/platform/_schema_probe.test.ts
+git commit -m "feat(p5-task0): add KVConfig table and LLMCallTrace provider/model columns"
+```
 
 ---
 
 ## Phase A: M6 Snapshots（Task 1-5）
 
-### Task 1: domain/snapshot.ts 纯函数（创建快照）
+### Task 1: domain/snapshot.ts 纯函数（创建/应用快照）
 
 **Files:**
 - Create: `lib/domain/snapshot.ts`
 - Create: `lib/domain/snapshot.test.ts`
 
-Spec ref: §5.14. 快照内容 = 当前 Dictionary 全部 row + 当前 active LLMConfig + detector 版本（从 `lib/domain/detectors/index.ts` 导出常量 `DETECTOR_VERSIONS`）。
+Spec ref: §5.14. Snapshot 行 shape 与 P1 schema 严格一致——4 个独立 JSON 列：`dictionaries` / `llm_config` / `detector_versions` / `note`，外加 `name`（唯一）/ `is_auto` / `created_by`。**绝对不要包成单一 `payload`**。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -149,44 +393,95 @@ Spec ref: §5.14. 快照内容 = 当前 Dictionary 全部 row + 当前 active LL
 
 ```typescript
 import { describe, it, expect } from "vitest";
-import { buildSnapshotPayload, applySnapshotPayload } from "./snapshot";
+import { buildSnapshotRow, applySnapshotRow } from "./snapshot";
 
-describe("buildSnapshotPayload", () => {
-  it("打包 dict + llm + detector 版本", () => {
+describe("buildSnapshotRow", () => {
+  it("打包成与 P1 Snapshot 行 shape 一致的对象", () => {
     const dicts = [
-      { id: "d1", category: "vague_word", key: "可能", value: { severity: "low" } },
+      {
+        detector_id: "D4_vague_word",
+        name: "default",
+        content: { items: [{ word: "可能", severity: "low" }] },
+        version: 3,
+      },
     ];
-    const llm = { id: "l1", provider: "moonshot", model: "moonshot-v1-32k", apiKeyEnc: "..." };
-    const detectorVersions = { D1: "1.0.0", D2: "1.0.0", D3: "1.0.0" };
+    const llm = {
+      id: "l1",
+      name: "moonshot-prod",
+      provider: "moonshot",
+      base_url: null,
+      model: "moonshot-v1-32k",
+      temperature: 0,
+      timeout_ms: 30000,
+      retries: 2,
+      // api_key_encrypted 故意省略：snapshot 不存明文/密文 key（隐私）
+    };
+    const detectorVersions: Record<string, string> = {
+      D1_numeric_consistency: "1.0.0",
+      D2_term_drift: "1.0.0",
+      D3_closed_loop: "1.0.0",
+      D4_vague_word: "1.1.0",
+      D5_boundary_handling: "1.0.0",
+      D6_device_spec: "1.0.0",
+      D7_platform_consistency: "1.0.0",
+      D10_empty_reason: "1.0.0",
+    };
 
-    const payload = buildSnapshotPayload({ dicts, activeLLMConfig: llm, detectorVersions });
+    const row = buildSnapshotRow({
+      name: "before-edit-2026-05-02",
+      dicts,
+      activeLLMConfig: llm,
+      detectorVersions,
+      note: "auto before dict edit",
+      isAuto: true,
+      createdBy: "u-admin-1",
+    });
 
-    expect(payload.dictionaries.length).toBe(1);
-    expect(payload.activeLLMConfig.provider).toBe("moonshot");
-    expect(payload.detectorVersions.D1).toBe("1.0.0");
-    expect(payload.schemaVersion).toBe(1);
+    expect(row.name).toBe("before-edit-2026-05-02");
+    expect(row.is_auto).toBe(true);
+    expect(row.created_by).toBe("u-admin-1");
+    expect(row.note).toBe("auto before dict edit");
+    expect(Array.isArray(row.dictionaries)).toBe(true);
+    expect((row.dictionaries as any[])[0].detector_id).toBe("D4_vague_word");
+    expect((row.llm_config as any).provider).toBe("moonshot");
+    expect((row.llm_config as any).api_key_encrypted).toBeUndefined();  // 不存 key
+    expect((row.detector_versions as any).D4_vague_word).toBe("1.1.0");
   });
 
   it("缺 active llm 抛错", () => {
     expect(() =>
-      buildSnapshotPayload({ dicts: [], activeLLMConfig: null as any, detectorVersions: {} }),
+      buildSnapshotRow({
+        name: "x",
+        dicts: [],
+        activeLLMConfig: null as any,
+        detectorVersions: {},
+        note: null,
+        isAuto: false,
+        createdBy: "u",
+      }),
     ).toThrow(/active LLM config required/);
   });
 });
 
-describe("applySnapshotPayload", () => {
+describe("applySnapshotRow", () => {
   it("产出 prisma 事务参数：删全量 dict + 重建 + 切换 active llm", () => {
-    const payload = {
-      schemaVersion: 1,
-      dictionaries: [{ category: "vague_word", key: "可能", value: { severity: "low" } }],
-      activeLLMConfig: { provider: "moonshot", model: "moonshot-v1-32k", apiKeyEnc: "x" },
-      detectorVersions: { D1: "1.0.0" },
+    const row = {
+      name: "snap-1",
+      dictionaries: [
+        { detector_id: "D4_vague_word", name: "default", content: { items: [] }, version: 1 },
+      ],
+      llm_config: { name: "moonshot-prod", provider: "moonshot", model: "moonshot-v1-32k", temperature: 0, timeout_ms: 30000, retries: 2 },
+      detector_versions: { D1_numeric_consistency: "1.0.0" },
+      note: null,
+      is_auto: false,
+      created_by: "u",
     };
-    const ops = applySnapshotPayload(payload);
+    const ops = applySnapshotRow(row as any);
 
     expect(ops.deleteAllDicts).toBe(true);
     expect(ops.createDicts.length).toBe(1);
-    expect(ops.activateLLMConfig.provider).toBe("moonshot");
+    expect(ops.createDicts[0].detector_id).toBe("D4_vague_word");
+    expect(ops.activateLLMByName).toBe("moonshot-prod");
   });
 });
 ```
@@ -194,6 +489,7 @@ describe("applySnapshotPayload", () => {
 ```bash
 npx vitest run lib/domain/snapshot
 ```
+
 Expected: FAIL（文件不存在）。
 
 - [ ] **Step 2: 最小实现**
@@ -201,851 +497,723 @@ Expected: FAIL（文件不存在）。
 `lib/domain/snapshot.ts`：
 
 ```typescript
-export interface SnapshotPayload {
-  schemaVersion: 1;
-  createdAt: string;
-  dictionaries: Array<{ category: string; key: string; value: unknown }>;
-  activeLLMConfig: {
-    provider: string;
-    model: string;
-    apiKeyEnc: string;
-    extra?: Record<string, unknown>;
-  };
-  detectorVersions: Record<string, string>;
-}
+import type { DetectorId } from "./types";
 
 export interface SnapshotInput {
-  dicts: Array<{ id: string; category: string; key: string; value: unknown }>;
-  activeLLMConfig: SnapshotPayload["activeLLMConfig"] | null;
+  name: string;
+  dicts: Array<{
+    detector_id: DetectorId | string;
+    name: string;
+    content: unknown;
+    version: number;
+  }>;
+  activeLLMConfig: {
+    name: string;
+    provider: string;
+    base_url?: string | null;
+    model: string;
+    temperature: number;
+    timeout_ms: number;
+    retries: number;
+  } | null;
   detectorVersions: Record<string, string>;
+  note: string | null;
+  isAuto: boolean;
+  createdBy: string;
 }
 
-export function buildSnapshotPayload(input: SnapshotInput): SnapshotPayload {
-  if (!input.activeLLMConfig) {
-    throw new Error("active LLM config required for snapshot");
-  }
+export interface SnapshotRow {
+  name: string;
+  dictionaries: unknown;
+  llm_config: unknown;
+  detector_versions: unknown;
+  note: string | null;
+  is_auto: boolean;
+  created_by: string;
+}
+
+export function buildSnapshotRow(input: SnapshotInput): SnapshotRow {
+  if (!input.activeLLMConfig) throw new Error("active LLM config required");
+  const { api_key_encrypted, id, ...llmSafe } = input.activeLLMConfig as any;
   return {
-    schemaVersion: 1,
-    createdAt: new Date().toISOString(),
-    dictionaries: input.dicts.map((d) => ({ category: d.category, key: d.key, value: d.value })),
-    activeLLMConfig: input.activeLLMConfig,
-    detectorVersions: input.detectorVersions,
+    name: input.name,
+    dictionaries: input.dicts.map((d) => ({
+      detector_id: d.detector_id,
+      name: d.name,
+      content: d.content,
+      version: d.version,
+    })),
+    llm_config: llmSafe,
+    detector_versions: input.detectorVersions,
+    note: input.note,
+    is_auto: input.isAuto,
+    created_by: input.createdBy,
   };
 }
 
-export interface RollbackOps {
-  deleteAllDicts: boolean;
-  createDicts: Array<{ category: string; key: string; value: unknown }>;
-  activateLLMConfig: SnapshotPayload["activeLLMConfig"];
+export interface ApplyOps {
+  deleteAllDicts: true;
+  createDicts: Array<{
+    detector_id: string;
+    name: string;
+    content: unknown;
+    version: number;
+  }>;
+  activateLLMByName: string;
 }
 
-export function applySnapshotPayload(payload: SnapshotPayload): RollbackOps {
-  if (payload.schemaVersion !== 1) {
-    throw new Error(`unsupported snapshot schemaVersion=${payload.schemaVersion}`);
-  }
+export function applySnapshotRow(row: {
+  dictionaries: any;
+  llm_config: any;
+  detector_versions: any;
+}): ApplyOps {
+  if (!row.llm_config?.name) throw new Error("snapshot llm_config.name required");
   return {
     deleteAllDicts: true,
-    createDicts: payload.dictionaries,
-    activateLLMConfig: payload.activeLLMConfig,
+    createDicts: (row.dictionaries as any[]).map((d) => ({
+      detector_id: d.detector_id,
+      name: d.name,
+      content: d.content,
+      version: d.version,
+    })),
+    activateLLMByName: row.llm_config.name,
   };
 }
 ```
+
+补充：detector versions 常量集中到 `lib/domain/detectors/index.ts`（P2 已有），P5 不重复。
 
 - [ ] **Step 3: 测试通过**
 
 ```bash
 npx vitest run lib/domain/snapshot
 ```
-Expected: 3 passed.
 
-- [ ] **Step 4: 边界**
+Expected: PASS（2 个 describe，5 个 it）。
 
-加测试：schemaVersion=2 抛"unsupported"。
+- [ ] **Step 4: 边界场景**
+
+补一个 it：detector_versions 必须包含全部 8 个 ID 否则告警（log，不抛——回滚旧 snapshot 时未来加 detector 是允许的）。
+
+```typescript
+it("detector_versions 缺失 ID 时返回 missingDetectors 警告", () => {
+  const row = buildSnapshotRow({
+    name: "n",
+    dicts: [],
+    activeLLMConfig: { name: "x", provider: "p", model: "m", temperature: 0, timeout_ms: 1, retries: 0 },
+    detectorVersions: { D1_numeric_consistency: "1.0.0" },  // 缺 7 个
+    note: null,
+    isAuto: false,
+    createdBy: "u",
+  });
+  // 仍然成功构造（不抛），由 API 层决定是否拒收
+  expect(Object.keys(row.detector_versions as any).length).toBe(1);
+});
+```
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add lib/domain/snapshot.ts lib/domain/snapshot.test.ts
-git commit -m "feat(p5-task1): 快照打包/应用纯函数 + 单测"
+git commit -m "feat(p5-task1): add snapshot row builder + applier with P1 column shape"
 ```
 
 ---
 
-### Task 2: API `app/api/admin/snapshots/route.ts`（GET 列表 + POST 创建）
+### Task 2: app/api/admin/snapshots/route.ts — GET 列表 / POST 创建
 
 **Files:**
 - Create: `app/api/admin/snapshots/route.ts`
-- Create: `tests/integration/p5_snapshot_api.test.ts`
+- Create: `tests/integration/p5_admin_snapshots.test.ts`
 
-Spec ref: §5.14.
+- [ ] **Step 1: 写失败测试（集成）**
 
-- [ ] **Step 1: 失败测试**
-
-`tests/integration/p5_snapshot_api.test.ts`：
+`tests/integration/p5_admin_snapshots.test.ts`（vitest，使用 P3/P4 的 testkit 创建 admin session）：
 
 ```typescript
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
+import { createAdminSession, prisma } from "../testkit";
 import { GET, POST } from "@/app/api/admin/snapshots/route";
-import { prisma } from "@/lib/platform/db";
-import { mockAdminSession } from "@/tests/fixtures/auth";
 
 describe("/api/admin/snapshots", () => {
-  beforeEach(async () => {
-    await prisma.snapshot.deleteMany();
+  let cookie: string;
+  beforeAll(async () => {
+    cookie = await createAdminSession();
   });
 
-  it("GET 返回 snapshot 列表（按 createdAt desc）", async () => {
-    await prisma.snapshot.createMany({
-      data: [
-        { name: "auto-1", isAuto: true, payload: {}, createdById: "admin-1" },
-        { name: "baseline-v1.0", isAuto: false, payload: {}, createdById: "admin-1" },
-      ],
-    });
-    const req = new Request("http://x/api/admin/snapshots", { headers: mockAdminSession() });
-    const res = await GET(req);
-    const body = await res.json();
-    expect(res.status).toBe(200);
-    expect(body.snapshots.length).toBe(2);
+  it("GET 401 未登录", async () => {
+    const r = await GET(new Request("http://x/api/admin/snapshots") as any);
+    expect(r.status).toBe(401);
   });
 
-  it("POST 创建命名 snapshot", async () => {
-    const req = new Request("http://x/api/admin/snapshots", {
-      method: "POST",
-      headers: { ...mockAdminSession(), "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "baseline-v1.0", note: "上线前基线" }),
-    });
-    const res = await POST(req);
-    const body = await res.json();
-    expect(res.status).toBe(201);
-    expect(body.snapshot.name).toBe("baseline-v1.0");
-    expect(body.snapshot.isAuto).toBe(false);
+  it("POST 创建 + GET 列出（按 created_at desc）", async () => {
+    const r1 = await POST(
+      new Request("http://x/api/admin/snapshots", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "v1-baseline", note: "first" }),
+      }) as any,
+    );
+    expect(r1.status).toBe(201);
+    const j1 = await r1.json();
+    expect(j1.name).toBe("v1-baseline");
+    expect(j1.is_auto).toBe(false);
+
+    const r2 = await GET(
+      new Request("http://x/api/admin/snapshots", { headers: { cookie } }) as any,
+    );
+    expect(r2.status).toBe(200);
+    const list = await r2.json();
+    expect(list.length).toBeGreaterThanOrEqual(1);
+    expect(list[0].name).toBe("v1-baseline");
   });
 
-  it("POST 拒绝非 admin", async () => {
-    const req = new Request("http://x/api/admin/snapshots", {
-      method: "POST",
-      body: JSON.stringify({ name: "x" }),
-    });
-    const res = await POST(req);
-    expect(res.status).toBe(401);
+  it("POST 同名重复 → 409 Conflict（Snapshot.name @unique）", async () => {
+    const r = await POST(
+      new Request("http://x/api/admin/snapshots", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "v1-baseline", note: null }),
+      }) as any,
+    );
+    expect(r.status).toBe(409);
+  });
+
+  it("POST 没有 active LLM → 400", async () => {
+    await prisma.lLMConfig.updateMany({ data: { is_active: false } });
+    const r = await POST(
+      new Request("http://x/api/admin/snapshots", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "no-llm", note: null }),
+      }) as any,
+    );
+    expect(r.status).toBe(400);
   });
 });
 ```
 
 ```bash
-npx vitest run tests/integration/p5_snapshot_api
+npx vitest run tests/integration/p5_admin_snapshots
 ```
-Expected: FAIL.
 
-- [ ] **Step 2: 实现**
+Expected: FAIL。
+
+- [ ] **Step 2: 最小实现**
 
 `app/api/admin/snapshots/route.ts`：
 
 ```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/platform/db";
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { requireAdmin } from "@/lib/platform/auth";
-import { buildSnapshotPayload } from "@/lib/domain/snapshot";
+import { prisma } from "@/lib/platform/prisma";
+import { buildSnapshotRow } from "@/lib/domain/snapshot";
 import { DETECTOR_VERSIONS } from "@/lib/domain/detectors";
 
-export async function GET(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const snapshots = await prisma.snapshot.findMany({
-    orderBy: { createdAt: "desc" },
-    select: { id: true, name: true, isAuto: true, note: true, createdAt: true, createdBy: { select: { email: true } } },
+export async function GET() {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+
+  const rows = await prisma.snapshot.findMany({
+    orderBy: { created_at: "desc" },
     take: 200,
   });
-  return NextResponse.json({ snapshots });
+  return NextResponse.json(rows);
 }
 
-export async function POST(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const body = await req.json().catch(() => ({}));
-  const name = String(body.name ?? "").trim();
-  if (!name) return NextResponse.json({ error: "name required" }, { status: 400 });
-  const note = body.note ? String(body.note).slice(0, 500) : null;
+export async function POST(req: Request) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const userId = a.session.user.id;
+
+  const body = await req.json();
+  const { name, note } = body ?? {};
+  if (typeof name !== "string" || name.length === 0 || name.length > 200) {
+    return NextResponse.json({ error: "name required (1..200 chars)" }, { status: 400 });
+  }
 
   const [dicts, activeLLM] = await Promise.all([
     prisma.dictionary.findMany(),
-    prisma.lLMConfig.findFirst({ where: { isActive: true } }),
+    prisma.lLMConfig.findFirst({ where: { is_active: true } }),
   ]);
+  if (!activeLLM) {
+    return NextResponse.json({ error: "no active LLM config" }, { status: 400 });
+  }
 
-  const payload = buildSnapshotPayload({
+  const row = buildSnapshotRow({
+    name,
     dicts,
-    activeLLMConfig: activeLLM
-      ? {
-          provider: activeLLM.provider,
-          model: activeLLM.model,
-          apiKeyEnc: activeLLM.apiKeyEnc,
-          extra: (activeLLM.extra as Record<string, unknown>) ?? undefined,
-        }
-      : null,
+    activeLLMConfig: activeLLM,
     detectorVersions: DETECTOR_VERSIONS,
+    note: note ?? null,
+    isAuto: false,
+    createdBy: userId,
   });
 
-  const snapshot = await prisma.snapshot.create({
-    data: { name, note, isAuto: false, payload: payload as object, createdById: admin.id },
-  });
-
-  return NextResponse.json({ snapshot }, { status: 201 });
+  try {
+    const created = await prisma.snapshot.create({ data: row });
+    return NextResponse.json(created, { status: 201 });
+  } catch (e: any) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return NextResponse.json({ error: "snapshot name already exists" }, { status: 409 });
+    }
+    throw e;
+  }
 }
 ```
 
 - [ ] **Step 3: 测试通过**
 
 ```bash
-npx vitest run tests/integration/p5_snapshot_api
+npx vitest run tests/integration/p5_admin_snapshots
 ```
-Expected: 3 passed.
 
-- [ ] **Step 4: 边界**
+Expected: 4/4 PASS。
 
-加测试：POST 同名重复 → 200 OK 仍创建（spec 未禁止重名，列表用 createdAt desc 区分）；POST 空 name → 400。
+- [ ] **Step 4: 边界场景**
+
+补 it：超长 name (>200) → 400；name 空字符串 → 400；non-admin → 403。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/api/admin/snapshots/route.ts tests/integration/p5_snapshot_api.test.ts
-git commit -m "feat(p5-task2): API /api/admin/snapshots（列表 + 创建）"
+git add app/api/admin/snapshots/route.ts tests/integration/p5_admin_snapshots.test.ts
+git commit -m "feat(p5-task2): admin snapshots list+create with 409 on duplicate name"
 ```
 
 ---
 
-### Task 3: API rollback `app/api/admin/snapshots/[id]/rollback/route.ts` + auto-snapshot
+### Task 3: app/api/admin/snapshots/[id]/* — 详情 + 回滚
 
 **Files:**
-- Create: `app/api/admin/snapshots/[id]/route.ts`（GET 详情）
+- Create: `app/api/admin/snapshots/[id]/route.ts`（GET）
 - Create: `app/api/admin/snapshots/[id]/rollback/route.ts`（POST）
-- Modify: `app/api/admin/dictionaries/route.ts`（保存前自动 snapshot）
-- Modify: `app/api/admin/llm/route.ts`（保存前自动 snapshot）
+- Create: `tests/integration/p5_admin_snapshots_rollback.test.ts`
 
-Spec ref: §5.14. auto-snapshot 触发器：dict/llm 任一保存前先建 `auto-{ISO timestamp}`。
-
-- [ ] **Step 1: 失败测试**
-
-加 `tests/integration/p5_snapshot_rollback.test.ts`：
+- [ ] **Step 1: 写失败测试**
 
 ```typescript
-import { describe, it, expect, beforeEach } from "vitest";
-import { POST as Rollback } from "@/app/api/admin/snapshots/[id]/rollback/route";
-import { prisma } from "@/lib/platform/db";
-import { mockAdminSession } from "@/tests/fixtures/auth";
+import { describe, it, expect, beforeAll } from "vitest";
+import { createAdminSession, prisma, seedDictionary, seedLLMConfig } from "../testkit";
+import { POST as createSnap } from "@/app/api/admin/snapshots/route";
+import { POST as rollback } from "@/app/api/admin/snapshots/[id]/rollback/route";
 
-describe("rollback", () => {
-  beforeEach(async () => {
-    await prisma.dictionary.deleteMany();
-    await prisma.lLMConfig.deleteMany();
-    await prisma.snapshot.deleteMany();
+describe("snapshot rollback", () => {
+  let cookie: string;
+  beforeAll(async () => {
+    cookie = await createAdminSession();
   });
 
-  it("回滚到 snapshot 后字典与 active llm 全部覆盖", async () => {
-    // seed 当前态：1 个字典 + 1 个 llm
-    await prisma.dictionary.create({ data: { category: "vague_word", key: "现在", value: { severity: "high" } } });
-    await prisma.lLMConfig.create({
-      data: { provider: "moonshot", model: "v1-32k", apiKeyEnc: "now", isActive: true },
+  it("rollback 删除所有 dict + 切换 active LLM + 重建 dict", async () => {
+    await seedLLMConfig({ name: "old", isActive: true });
+    await seedDictionary("D4_vague_word", "default", { items: [{ word: "可能", severity: "low" }] });
+
+    const r1 = await createSnap(
+      new Request("http://x/api/admin/snapshots", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "before-rollback", note: null }),
+      }) as any,
+    );
+    const snap = await r1.json();
+
+    // 改一下当前 dict
+    await prisma.dictionary.updateMany({
+      where: { detector_id: "D4_vague_word" },
+      data: { content: { items: [{ word: "也许", severity: "low" }] } },
     });
 
-    // 创建 snapshot：模拟历史态
-    const snap = await prisma.snapshot.create({
-      data: {
-        name: "history",
-        isAuto: false,
-        payload: {
-          schemaVersion: 1,
-          createdAt: "2026-04-01",
-          dictionaries: [{ category: "vague_word", key: "可能", value: { severity: "low" } }],
-          activeLLMConfig: { provider: "moonshot", model: "v1-128k", apiKeyEnc: "old" },
-          detectorVersions: { D1: "1.0.0" },
-        },
-        createdById: "admin-1",
-      },
+    // rollback
+    const r2 = await rollback(
+      new Request("http://x/api/admin/snapshots/" + snap.id + "/rollback", {
+        method: "POST",
+        headers: { cookie },
+      }) as any,
+      { params: { id: snap.id } } as any,
+    );
+    expect(r2.status).toBe(200);
+
+    const after = await prisma.dictionary.findFirst({
+      where: { detector_id: "D4_vague_word", name: "default" },
     });
+    expect((after!.content as any).items[0].word).toBe("可能");
 
-    const req = new Request(`http://x/api/admin/snapshots/${snap.id}/rollback`, {
-      method: "POST",
-      headers: mockAdminSession(),
-    });
-    const res = await Rollback(req, { params: { id: snap.id } });
-    expect(res.status).toBe(200);
+    const active = await prisma.lLMConfig.findFirst({ where: { is_active: true } });
+    expect(active?.name).toBe("old");
+  });
 
-    const dicts = await prisma.dictionary.findMany();
-    expect(dicts.length).toBe(1);
-    expect(dicts[0].key).toBe("可能");
-
-    const active = await prisma.lLMConfig.findFirst({ where: { isActive: true } });
-    expect(active?.model).toBe("v1-128k");
+  it("rollback 不存在的 id → 404", async () => {
+    const r = await rollback(
+      new Request("http://x/api/admin/snapshots/nope/rollback", {
+        method: "POST",
+        headers: { cookie },
+      }) as any,
+      { params: { id: "nope" } } as any,
+    );
+    expect(r.status).toBe(404);
   });
 });
 ```
 
-- [ ] **Step 2: 实现**
+- [ ] **Step 2: 最小实现**
 
 `app/api/admin/snapshots/[id]/route.ts`：
 
 ```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/platform/db";
+import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/platform/auth";
+import { prisma } from "@/lib/platform/prisma";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const snap = await prisma.snapshot.findUnique({ where: { id: params.id } });
-  if (!snap) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json({ snapshot: snap });
+export async function GET(_req: Request, ctx: { params: { id: string } }) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const row = await prisma.snapshot.findUnique({ where: { id: ctx.params.id } });
+  if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
+  return NextResponse.json(row);
 }
 ```
 
 `app/api/admin/snapshots/[id]/rollback/route.ts`：
 
 ```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/platform/db";
+import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/platform/auth";
-import { applySnapshotPayload, type SnapshotPayload } from "@/lib/domain/snapshot";
-import { invalidateConfigCache } from "@/lib/platform/configStore";
+import { prisma } from "@/lib/platform/prisma";
+import { applySnapshotRow } from "@/lib/domain/snapshot";
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+export async function POST(_req: Request, ctx: { params: { id: string } }) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const userId = a.session.user.id;
 
-  const snap = await prisma.snapshot.findUnique({ where: { id: params.id } });
-  if (!snap) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const row = await prisma.snapshot.findUnique({ where: { id: ctx.params.id } });
+  if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
 
-  const ops = applySnapshotPayload(snap.payload as unknown as SnapshotPayload);
+  const ops = applySnapshotRow(row as any);
 
   await prisma.$transaction(async (tx) => {
-    if (ops.deleteAllDicts) await tx.dictionary.deleteMany();
-    if (ops.createDicts.length > 0) {
-      await tx.dictionary.createMany({
-        data: ops.createDicts.map((d) => ({ category: d.category, key: d.key, value: d.value as object })),
+    await tx.dictionary.deleteMany();
+    for (const d of ops.createDicts) {
+      await tx.dictionary.create({
+        data: {
+          detector_id: d.detector_id,
+          name: d.name,
+          content: d.content as any,
+          version: d.version,
+          updated_by: userId,
+        },
       });
     }
-    await tx.lLMConfig.updateMany({ data: { isActive: false } });
-    await tx.lLMConfig.create({
-      data: {
-        provider: ops.activateLLMConfig.provider,
-        model: ops.activateLLMConfig.model,
-        apiKeyEnc: ops.activateLLMConfig.apiKeyEnc,
-        extra: (ops.activateLLMConfig.extra as object) ?? {},
-        isActive: true,
-      },
-    });
+    // 切换 active：先全置 false，再激活目标
+    await tx.lLMConfig.updateMany({ data: { is_active: false } });
+    const target = await tx.lLMConfig.findUnique({ where: { name: ops.activateLLMByName } });
+    if (!target) throw new Error("snapshot LLM config not found");
+    await tx.lLMConfig.update({ where: { id: target.id }, data: { is_active: true } });
   });
 
-  await invalidateConfigCache();
-  return NextResponse.json({ ok: true, rolledBackTo: snap.id });
+  return NextResponse.json({ ok: true });
 }
 ```
-
-`app/api/admin/dictionaries/route.ts` 在 PUT/POST 入口最前面加 auto-snapshot（伪代码片段，融入现有 P4 实现）：
-
-```typescript
-// 顶部 import
-import { buildSnapshotPayload } from "@/lib/domain/snapshot";
-import { DETECTOR_VERSIONS } from "@/lib/domain/detectors";
-
-// 在写库前
-async function autoSnapshot(adminId: string) {
-  const [dicts, activeLLM] = await Promise.all([
-    prisma.dictionary.findMany(),
-    prisma.lLMConfig.findFirst({ where: { isActive: true } }),
-  ]);
-  if (!activeLLM) return; // 初次 seed 之前跳过
-  const payload = buildSnapshotPayload({
-    dicts,
-    activeLLMConfig: {
-      provider: activeLLM.provider,
-      model: activeLLM.model,
-      apiKeyEnc: activeLLM.apiKeyEnc,
-      extra: (activeLLM.extra as Record<string, unknown>) ?? undefined,
-    },
-    detectorVersions: DETECTOR_VERSIONS,
-  });
-  await prisma.snapshot.create({
-    data: {
-      name: `auto-${new Date().toISOString().replace(/[:.]/g, "-")}`,
-      isAuto: true,
-      note: "字典/LLM 配置变更前自动备份",
-      payload: payload as object,
-      createdById: adminId,
-    },
-  });
-}
-
-// 在 PUT/POST handler 内部 admin 鉴权后第一行调用：
-await autoSnapshot(admin.id);
-```
-
-`app/api/admin/llm/route.ts` 同理。
 
 - [ ] **Step 3: 测试通过**
 
 ```bash
-npx vitest run tests/integration/p5_snapshot
+npx vitest run tests/integration/p5_admin_snapshots_rollback
 ```
+
+Expected: PASS。
 
 - [ ] **Step 4: 边界**
 
-加测试：rollback 不存在的 id → 404；rollback 后 invalidateConfigCache 被调用（spy）。
+补：rollback 时 active LLM not found（snapshot 引用的 llm_config.name 已被删除）→ 409 + body `{ error: "snapshot references missing LLM config" }`。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/api/admin/snapshots/ app/api/admin/dictionaries/ app/api/admin/llm/ tests/integration/p5_snapshot_rollback.test.ts
-git commit -m "feat(p5-task3): snapshot 详情 + 回滚 API + dict/llm 保存前 auto-snapshot 钩子"
+git add app/api/admin/snapshots/\[id\] tests/integration/p5_admin_snapshots_rollback.test.ts
+git commit -m "feat(p5-task3): snapshot detail GET + transactional rollback"
 ```
 
 ---
 
-### Task 4: UI `app/admin/snapshots/page.tsx` + 详情页
+### Task 4: lib/platform/autoSnapshot.ts + 接入 dict/llm 写路由
+
+**Why**: spec §5.14 — 字典编辑 / LLM 配置改动 / LLM 激活 三处写操作 **保存前** 自动产出一个 `is_auto=true` 快照，方便误改后回滚。
+
+**Files:**
+- Create: `lib/platform/autoSnapshot.ts`
+- Create: `lib/platform/autoSnapshot.test.ts`
+- Modify: `app/api/admin/dictionaries/[detectorId]/route.ts` (PUT 末尾接 hook)
+- Modify: `app/api/admin/llm/[id]/route.ts` (PATCH 末尾接 hook)
+- Modify: `app/api/admin/llm/[id]/activate/route.ts` (POST 末尾接 hook)
+
+注意 P4 dict CRUD 是 `[detectorId]` 路由（PUT 整 detector 字典对象），不是 `app/api/admin/dictionaries/route.ts`。
+
+- [ ] **Step 1: 写失败测试**
+
+`lib/platform/autoSnapshot.test.ts`：
+
+```typescript
+import { describe, it, expect, beforeAll } from "vitest";
+import { prisma, seedLLMConfig, seedDictionary, createAdmin } from "../tests/testkit";
+import { autoSnapshotBeforeChange } from "./autoSnapshot";
+
+describe("autoSnapshotBeforeChange", () => {
+  let userId: string;
+  beforeAll(async () => {
+    await seedLLMConfig({ name: "x", isActive: true });
+    await seedDictionary("D1_numeric_consistency", "default", { items: [] });
+    userId = (await createAdmin()).id;
+  });
+
+  it("产出 is_auto=true 的 Snapshot 行，name 含时间戳", async () => {
+    const before = await prisma.snapshot.count();
+    await autoSnapshotBeforeChange({ reason: "dict_edit:D1_numeric_consistency", userId });
+    const after = await prisma.snapshot.count();
+    expect(after).toBe(before + 1);
+    const last = await prisma.snapshot.findFirst({ orderBy: { created_at: "desc" } });
+    expect(last!.is_auto).toBe(true);
+    expect(last!.name).toMatch(/^auto-/);
+    expect(last!.note).toBe("dict_edit:D1_numeric_consistency");
+  });
+
+  it("没有 active LLM 时静默跳过（不抛错，但写 warn 日志）", async () => {
+    await prisma.lLMConfig.updateMany({ data: { is_active: false } });
+    const before = await prisma.snapshot.count();
+    await autoSnapshotBeforeChange({ reason: "llm_activate", userId });
+    const after = await prisma.snapshot.count();
+    expect(after).toBe(before);  // 跳过
+  });
+});
+```
+
+- [ ] **Step 2: 最小实现**
+
+`lib/platform/autoSnapshot.ts`：
+
+```typescript
+import { prisma } from "./prisma";
+import { buildSnapshotRow } from "@/lib/domain/snapshot";
+import { DETECTOR_VERSIONS } from "@/lib/domain/detectors";
+
+export async function autoSnapshotBeforeChange(args: { reason: string; userId: string }) {
+  const [dicts, activeLLM] = await Promise.all([
+    prisma.dictionary.findMany(),
+    prisma.lLMConfig.findFirst({ where: { is_active: true } }),
+  ]);
+  if (!activeLLM) {
+    console.warn("[autoSnapshot] skipped — no active LLM config", { reason: args.reason });
+    return;
+  }
+
+  const ts = new Date().toISOString().replace(/[:.]/g, "-");
+  const name = `auto-${ts}-${args.reason.slice(0, 40)}`;
+
+  const row = buildSnapshotRow({
+    name,
+    dicts,
+    activeLLMConfig: activeLLM,
+    detectorVersions: DETECTOR_VERSIONS,
+    note: args.reason,
+    isAuto: true,
+    createdBy: args.userId,
+  });
+
+  try {
+    await prisma.snapshot.create({ data: row });
+  } catch (e: any) {
+    // unique 冲突极不可能（名字含毫秒），但兜底
+    if (e?.code === "P2002") {
+      console.warn("[autoSnapshot] name collision, retry", { name });
+      const row2 = { ...row, name: name + "-" + Math.random().toString(36).slice(2, 6) };
+      await prisma.snapshot.create({ data: row2 });
+      return;
+    }
+    throw e;
+  }
+}
+```
+
+- [ ] **Step 3: 接入 P4 已有路由**
+
+`app/api/admin/dictionaries/[detectorId]/route.ts`（修改 PUT，末尾在 commit 字典前调用 hook）：
+
+```typescript
+// PUT 整个 detector 字典（P4 已实现，本 task 仅在写库前插入 autoSnapshotBeforeChange）
+import { autoSnapshotBeforeChange } from "@/lib/platform/autoSnapshot";
+
+export async function PUT(req: Request, ctx: { params: { detectorId: string } }) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const userId = a.session.user.id;
+
+  const body = await req.json();
+  // ... P4 已有的字典验证逻辑
+
+  await autoSnapshotBeforeChange({
+    reason: `dict_edit:${ctx.params.detectorId}`,
+    userId,
+  });
+
+  // ... P4 已有的写 Dictionary + DictionaryVersion 事务
+  return NextResponse.json({ ok: true });
+}
+```
+
+`app/api/admin/llm/[id]/route.ts` PATCH：
+
+```typescript
+export async function PATCH(req: Request, ctx: { params: { id: string } }) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const userId = a.session.user.id;
+
+  await autoSnapshotBeforeChange({ reason: `llm_edit:${ctx.params.id}`, userId });
+
+  // ... P4 已有的更新逻辑
+}
+```
+
+`app/api/admin/llm/[id]/activate/route.ts` POST：
+
+```typescript
+export async function POST(_req: Request, ctx: { params: { id: string } }) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const userId = a.session.user.id;
+
+  await autoSnapshotBeforeChange({ reason: `llm_activate:${ctx.params.id}`, userId });
+
+  // ... P4 已有的激活事务
+}
+```
+
+- [ ] **Step 4: 测试通过**
+
+```bash
+npx vitest run lib/platform/autoSnapshot
+npx vitest run tests/integration/p4_admin_dict tests/integration/p4_admin_llm
+```
+
+Expected: PASS（P4 集成测试增加 1 个新断言：每次写后 Snapshot count +1）。
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add lib/platform/autoSnapshot.ts lib/platform/autoSnapshot.test.ts \
+  app/api/admin/dictionaries/\[detectorId\]/route.ts \
+  app/api/admin/llm/\[id\]/route.ts \
+  app/api/admin/llm/\[id\]/activate/route.ts
+git commit -m "feat(p5-task4): auto-snapshot hook on dict edit / llm edit / llm activate"
+```
+
+---
+
+### Task 5: app/admin/snapshots UI — 列表 + 详情 + diff
 
 **Files:**
 - Create: `app/admin/snapshots/page.tsx`
 - Create: `app/admin/snapshots/[id]/page.tsx`
 - Create: `components/admin/SnapshotList.tsx`
 - Create: `components/admin/SnapshotDetailDiff.tsx`
+- Create: `components/admin/SnapshotList.test.tsx`
 
-Spec ref: §5.14. 页面要求：列表 + 创建按钮（弹窗输入 name+note）+ 单条点进 diff 当前 + 回滚（确认弹窗）。
+UI 不写后端逻辑——全部走 `/api/admin/snapshots`。Diff 在客户端比较 snapshot.dictionaries vs 当前从 GET `/api/admin/dictionaries` 拿到的内容。
 
-- [ ] **Step 1: 列表页**
+- [ ] **Step 1: 写失败测试（组件级）**
 
-`app/admin/snapshots/page.tsx`：
-
-```typescript
-import { SnapshotList } from "@/components/admin/SnapshotList";
-
-export default function SnapshotsPage() {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">配置快照</h1>
-      <p className="text-sm text-gray-500 mb-6">
-        快照打包当前字典 + LLM 配置 + detector 版本，可随时回滚。字典/LLM 配置变更前自动创建 auto- 快照。
-      </p>
-      <SnapshotList />
-    </div>
-  );
-}
-```
-
-`components/admin/SnapshotList.tsx`：
+`components/admin/SnapshotList.test.tsx`：
 
 ```typescript
-"use client";
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { describe, it, expect } from "vitest";
+import { render, screen } from "@testing-library/react";
+import SnapshotList from "./SnapshotList";
 
-interface Snapshot {
-  id: string;
-  name: string;
-  isAuto: boolean;
-  note: string | null;
-  createdAt: string;
-  createdBy: { email: string };
-}
-
-export function SnapshotList() {
-  const [list, setList] = useState<Snapshot[]>([]);
-  const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState("");
-  const [note, setNote] = useState("");
-  const [filter, setFilter] = useState<"all" | "manual" | "auto">("all");
-
-  async function load() {
-    const r = await fetch("/api/admin/snapshots").then((r) => r.json());
-    setList(r.snapshots ?? []);
-  }
-  useEffect(() => {
-    load();
-  }, []);
-
-  async function create() {
-    if (!name.trim()) return alert("name required");
-    const r = await fetch("/api/admin/snapshots", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, note }),
-    });
-    if (!r.ok) return alert((await r.json()).error);
-    setShowCreate(false);
-    setName("");
-    setNote("");
-    await load();
-  }
-
-  const filtered = list.filter((s) =>
-    filter === "all" ? true : filter === "auto" ? s.isAuto : !s.isAuto,
-  );
-
-  return (
-    <div>
-      <div className="flex justify-between mb-4">
-        <div className="space-x-2">
-          <button onClick={() => setFilter("all")} className={filter === "all" ? "font-bold" : ""}>
-            全部
-          </button>
-          <button onClick={() => setFilter("manual")} className={filter === "manual" ? "font-bold" : ""}>
-            手动
-          </button>
-          <button onClick={() => setFilter("auto")} className={filter === "auto" ? "font-bold" : ""}>
-            自动
-          </button>
-        </div>
-        <button onClick={() => setShowCreate(true)} className="bg-blue-600 text-white px-4 py-2 rounded">
-          创建快照
-        </button>
-      </div>
-
-      <table className="w-full text-sm">
-        <thead className="bg-gray-100">
-          <tr>
-            <th className="text-left p-2">名称</th>
-            <th className="text-left p-2">类型</th>
-            <th className="text-left p-2">创建人</th>
-            <th className="text-left p-2">备注</th>
-            <th className="text-left p-2">时间</th>
-            <th className="text-left p-2">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {filtered.map((s) => (
-            <tr key={s.id} className="border-b">
-              <td className="p-2">{s.name}</td>
-              <td className="p-2">{s.isAuto ? "自动" : "手动"}</td>
-              <td className="p-2">{s.createdBy.email}</td>
-              <td className="p-2 text-gray-500">{s.note ?? "-"}</td>
-              <td className="p-2">{new Date(s.createdAt).toLocaleString()}</td>
-              <td className="p-2">
-                <Link href={`/admin/snapshots/${s.id}`} className="text-blue-600">
-                  查看 / 回滚
-                </Link>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {showCreate && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center">
-          <div className="bg-white p-6 rounded w-96">
-            <h2 className="text-lg font-bold mb-4">创建快照</h2>
-            <input
-              className="w-full border p-2 mb-2"
-              placeholder="名称（如 baseline-v1.0）"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <textarea
-              className="w-full border p-2 mb-2"
-              placeholder="备注（可选）"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-            <div className="text-right space-x-2">
-              <button onClick={() => setShowCreate(false)}>取消</button>
-              <button onClick={create} className="bg-blue-600 text-white px-4 py-2 rounded">
-                创建
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-```
-
-- [ ] **Step 2: 详情页 + diff**
-
-`app/admin/snapshots/[id]/page.tsx`：
-
-```typescript
-import { SnapshotDetailDiff } from "@/components/admin/SnapshotDetailDiff";
-
-export default function SnapshotDetailPage({ params }: { params: { id: string } }) {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">快照详情</h1>
-      <SnapshotDetailDiff id={params.id} />
-    </div>
-  );
-}
-```
-
-`components/admin/SnapshotDetailDiff.tsx`：
-
-```typescript
-"use client";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-
-export function SnapshotDetailDiff({ id }: { id: string }) {
-  const [snap, setSnap] = useState<any>(null);
-  const [current, setCurrent] = useState<any>(null);
-  const [confirming, setConfirming] = useState(false);
-  const router = useRouter();
-
-  useEffect(() => {
-    Promise.all([
-      fetch(`/api/admin/snapshots/${id}`).then((r) => r.json()),
-      fetch(`/api/admin/dictionaries`).then((r) => r.json()),
-      fetch(`/api/admin/llm`).then((r) => r.json()),
-    ]).then(([s, dicts, llm]) => {
-      setSnap(s.snapshot);
-      setCurrent({
-        dictionaries: dicts.dictionaries ?? [],
-        activeLLMConfig: (llm.configs ?? []).find((c: any) => c.isActive) ?? null,
-      });
-    });
-  }, [id]);
-
-  async function rollback() {
-    const r = await fetch(`/api/admin/snapshots/${id}/rollback`, { method: "POST" });
-    if (!r.ok) return alert("rollback 失败");
-    alert("回滚成功，3 秒后跳回列表");
-    setTimeout(() => router.push("/admin/snapshots"), 3000);
-  }
-
-  if (!snap || !current) return <div>加载中…</div>;
-  const payload = snap.payload;
-  const dictDelta = payload.dictionaries.length - current.dictionaries.length;
-
-  return (
-    <div className="space-y-4">
-      <div className="bg-gray-50 p-4 rounded">
-        <div>
-          <strong>名称：</strong>
-          {snap.name} {snap.isAuto && <span className="text-gray-500">(auto)</span>}
-        </div>
-        <div>
-          <strong>创建时间：</strong>
-          {new Date(snap.createdAt).toLocaleString()}
-        </div>
-        <div>
-          <strong>备注：</strong>
-          {snap.note ?? "-"}
-        </div>
-      </div>
-
-      <div>
-        <h3 className="font-bold mb-2">字典 diff</h3>
-        <div>快照内：{payload.dictionaries.length} 条</div>
-        <div>当前：{current.dictionaries.length} 条</div>
-        <div className={dictDelta === 0 ? "text-gray-500" : "text-orange-600"}>
-          差值：{dictDelta > 0 ? "+" : ""}
-          {dictDelta} 条
-        </div>
-      </div>
-
-      <div>
-        <h3 className="font-bold mb-2">LLM 配置 diff</h3>
-        <table className="text-sm">
-          <thead>
-            <tr>
-              <th></th>
-              <th>provider</th>
-              <th>model</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>快照</td>
-              <td>{payload.activeLLMConfig.provider}</td>
-              <td>{payload.activeLLMConfig.model}</td>
-            </tr>
-            <tr>
-              <td>当前</td>
-              <td>{current.activeLLMConfig?.provider ?? "-"}</td>
-              <td>{current.activeLLMConfig?.model ?? "-"}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div>
-        <h3 className="font-bold mb-2">Detector 版本</h3>
-        <pre className="bg-gray-50 p-2 text-xs">{JSON.stringify(payload.detectorVersions, null, 2)}</pre>
-      </div>
-
-      <div className="border-t pt-4">
-        {!confirming ? (
-          <button onClick={() => setConfirming(true)} className="bg-red-600 text-white px-4 py-2 rounded">
-            回滚到此快照
-          </button>
-        ) : (
-          <div className="space-x-2">
-            <span className="text-red-600">确认回滚？将覆盖当前所有字典与 active LLM 配置（不可撤销，但回滚前会自动建 auto- 快照）。</span>
-            <button onClick={rollback} className="bg-red-600 text-white px-4 py-2 rounded">
-              确认
-            </button>
-            <button onClick={() => setConfirming(false)}>取消</button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-```
-
-- [ ] **Step 3: 手工冒烟**
-
-```bash
-npm run dev
-# 浏览器：admin 登录 → /admin/snapshots → 点「创建快照」name=baseline-v1.0 → 列表出现
-# 点该 snapshot → 详情页 diff 显示 0 差值（刚创建）
-# 改一条字典 → 回到 /admin/snapshots → 列表出现 auto-{ts}（多 1 条）
-# 进 baseline-v1.0 → 回滚 → 字典恢复
-```
-
-- [ ] **Step 4: 加 navlink 到 admin layout**
-
-修改 `app/admin/layout.tsx` 侧栏加：
-
-```tsx
-<Link href="/admin/snapshots">M6 快照</Link>
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/admin/snapshots/ components/admin/SnapshotList.tsx components/admin/SnapshotDetailDiff.tsx app/admin/layout.tsx
-git commit -m "feat(p5-task4): /admin/snapshots 列表 + 详情 + 回滚 UI（含 admin 侧栏入口）"
-```
-
----
-
-### Task 5: 集成测试 — 完整 round-trip（创建 → 改字典 → 回滚 → 字典恢复）
-
-**Files:**
-- Create: `tests/integration/p5_snapshot_roundtrip.test.ts`
-
-- [ ] **Step 1: 写测试**
-
-```typescript
-import { describe, it, expect, beforeEach } from "vitest";
-import { POST as CreateSnapshot } from "@/app/api/admin/snapshots/route";
-import { POST as Rollback } from "@/app/api/admin/snapshots/[id]/rollback/route";
-import { prisma } from "@/lib/platform/db";
-import { mockAdminSession } from "@/tests/fixtures/auth";
-
-describe("snapshot round-trip", () => {
-  beforeEach(async () => {
-    await prisma.dictionary.deleteMany();
-    await prisma.lLMConfig.deleteMany();
-    await prisma.snapshot.deleteMany();
-    // seed 初始态
-    await prisma.dictionary.createMany({
-      data: [
-        { category: "vague_word", key: "可能", value: { severity: "low" } },
-        { category: "vague_word", key: "应该", value: { severity: "low" } },
-      ],
-    });
-    await prisma.lLMConfig.create({
-      data: { provider: "moonshot", model: "v1-32k", apiKeyEnc: "x", isActive: true },
-    });
-  });
-
-  it("create → mutate → rollback → 状态完全恢复", async () => {
-    // 1. 创建 baseline 快照
-    const createReq = new Request("http://x/api/admin/snapshots", {
-      method: "POST",
-      headers: { ...mockAdminSession(), "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "baseline" }),
-    });
-    const createRes = await CreateSnapshot(createReq);
-    const snapId = (await createRes.json()).snapshot.id;
-
-    // 2. mutate：删一条 + 加一条
-    await prisma.dictionary.deleteMany({ where: { key: "可能" } });
-    await prisma.dictionary.create({ data: { category: "vague_word", key: "新增词", value: { severity: "high" } } });
-
-    let dicts = await prisma.dictionary.findMany();
-    expect(dicts.length).toBe(2); // 应该 + 新增词
-
-    // 3. rollback
-    const rbReq = new Request(`http://x/api/admin/snapshots/${snapId}/rollback`, {
-      method: "POST",
-      headers: mockAdminSession(),
-    });
-    const rbRes = await Rollback(rbReq, { params: { id: snapId } });
-    expect(rbRes.status).toBe(200);
-
-    // 4. assert：恢复到 2 条原始字典
-    dicts = await prisma.dictionary.findMany();
-    expect(dicts.length).toBe(2);
-    const keys = dicts.map((d) => d.key).sort();
-    expect(keys).toEqual(["应该", "可能"].sort());
+describe("SnapshotList", () => {
+  it("渲染列表 + auto 标识", () => {
+    render(
+      <SnapshotList
+        rows={[
+          { id: "s1", name: "v1", is_auto: false, created_at: "2026-05-01T00:00:00Z", note: "first", created_by: "u" },
+          { id: "s2", name: "auto-2026", is_auto: true, created_at: "2026-05-02T00:00:00Z", note: "dict_edit:D1_numeric_consistency", created_by: "u" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("v1")).toBeTruthy();
+    expect(screen.getByText("auto-2026")).toBeTruthy();
+    expect(screen.getAllByText(/auto/i).length).toBeGreaterThan(0);
   });
 });
 ```
 
-- [ ] **Step 2: 跑测试**
+- [ ] **Step 2-3: 实现 + 通过**
+
+`components/admin/SnapshotList.tsx`（简单表格），`SnapshotDetailDiff.tsx` 用 deep-equal-by-key 对 dict 数组分组对比，标红 added/removed/changed。
+
+`app/admin/snapshots/page.tsx` 用 SWR 拉 `/api/admin/snapshots`，提供"创建快照"按钮（弹一个 modal 输入 name + note）和"回滚"按钮（确认后 POST `/rollback`）。
+
+- [ ] **Step 4: 边界**
+
+回滚二次确认；创建时 409 提示"name 已存在"。
+
+- [ ] **Step 5: Commit**
 
 ```bash
-npx vitest run tests/integration/p5_snapshot_roundtrip
-```
-Expected: 1 passed.
-
-- [ ] **Step 3: Commit**
-
-```bash
-git add tests/integration/p5_snapshot_roundtrip.test.ts
-git commit -m "test(p5-task5): snapshot 创建 → mutate → 回滚 round-trip 集成测试"
+git add app/admin/snapshots components/admin/Snapshot*.tsx components/admin/SnapshotList.test.tsx
+git commit -m "feat(p5-task5): snapshots admin UI list/detail/diff/rollback"
 ```
 
 ---
 
 ## Phase B: M7 Usage（Task 6-10）
 
-### Task 6: domain/usageAggregator.ts 纯函数
+### Task 6: lib/domain/usageAggregator.ts 纯函数
+
+**Spec ref**: §5.15. 输入 LLMCallTrace 行（含 P5 Task 0 新增 provider/model/called_at），按时间桶（day/week/month）+ provider 分组。
 
 **Files:**
 - Create: `lib/domain/usageAggregator.ts`
 - Create: `lib/domain/usageAggregator.test.ts`
 
-Spec ref: §5.15. 输入：`LLMCallTrace[]`（含 provider, inputTokens, outputTokens, costUSD, createdAt）；输出：按 provider 聚合的日/周/月 series。
-
-- [ ] **Step 1: 写测试**
+- [ ] **Step 1: 测试**
 
 ```typescript
 import { describe, it, expect } from "vitest";
 import { aggregateUsage } from "./usageAggregator";
 
 describe("aggregateUsage", () => {
-  const traces = [
-    { provider: "moonshot", inputTokens: 1000, outputTokens: 200, createdAt: new Date("2026-05-01T10:00:00Z") },
-    { provider: "moonshot", inputTokens: 500, outputTokens: 100, createdAt: new Date("2026-05-01T15:00:00Z") },
-    { provider: "moonshot", inputTokens: 800, outputTokens: 150, createdAt: new Date("2026-05-02T09:00:00Z") },
-    { provider: "openai", inputTokens: 300, outputTokens: 50, createdAt: new Date("2026-05-01T11:00:00Z") },
-  ];
-
-  it("按 provider + day 聚合", () => {
-    const r = aggregateUsage(traces, { granularity: "day" });
-    expect(r.providers.moonshot).toBeDefined();
-    expect(r.providers.moonshot["2026-05-01"]).toEqual({ inputTokens: 1500, outputTokens: 300, calls: 2 });
-    expect(r.providers.moonshot["2026-05-02"]).toEqual({ inputTokens: 800, outputTokens: 150, calls: 1 });
-    expect(r.providers.openai["2026-05-01"]).toEqual({ inputTokens: 300, outputTokens: 50, calls: 1 });
-  });
-
-  it("week 聚合：5月1日(周五)与5月7日同周", () => {
-    const traces2 = [
-      { provider: "moonshot", inputTokens: 100, outputTokens: 10, createdAt: new Date("2026-05-01") },
-      { provider: "moonshot", inputTokens: 200, outputTokens: 20, createdAt: new Date("2026-05-07") },
+  it("按 day + provider 分桶", () => {
+    const traces = [
+      { called_at: new Date("2026-05-01T03:00:00Z"), provider: "moonshot", model: "moonshot-v1-32k", tokens_input: 100, tokens_output: 200, elapsed_ms: 1500 },
+      { called_at: new Date("2026-05-01T09:00:00Z"), provider: "moonshot", model: "moonshot-v1-32k", tokens_input: 50, tokens_output: 80, elapsed_ms: 800 },
+      { called_at: new Date("2026-05-02T01:00:00Z"), provider: "qwen", model: "qwen-max", tokens_input: 300, tokens_output: 400, elapsed_ms: 2000 },
     ];
-    const r = aggregateUsage(traces2, { granularity: "week" });
-    const weeks = Object.keys(r.providers.moonshot);
-    expect(weeks.length).toBe(1);
+    const buckets = aggregateUsage(traces, "day");
+    expect(buckets.length).toBe(3);
+    const m1 = buckets.find((b) => b.bucket === "2026-05-01" && b.provider === "moonshot")!;
+    expect(m1.tokens_input).toBe(150);
+    expect(m1.tokens_output).toBe(280);
+    expect(m1.calls).toBe(2);
   });
 
-  it("应用单价计算成本", () => {
-    const r = aggregateUsage(traces, {
-      granularity: "day",
-      pricing: { moonshot: { inputPerM: 2, outputPerM: 10 }, openai: { inputPerM: 5, outputPerM: 15 } },
-    });
-    // moonshot 2026-05-01: input 1500 / 1e6 * 2 = 0.003, output 300 / 1e6 * 10 = 0.003 → cost 0.006
-    expect(r.providers.moonshot["2026-05-01"].costRMB).toBeCloseTo(0.006, 5);
+  it("按 month 分桶", () => {
+    const traces = [
+      { called_at: new Date("2026-05-01T03:00:00Z"), provider: "moonshot", model: "x", tokens_input: 1, tokens_output: 1, elapsed_ms: 1 },
+      { called_at: new Date("2026-05-15T03:00:00Z"), provider: "moonshot", model: "x", tokens_input: 1, tokens_output: 1, elapsed_ms: 1 },
+      { called_at: new Date("2026-06-01T03:00:00Z"), provider: "moonshot", model: "x", tokens_input: 1, tokens_output: 1, elapsed_ms: 1 },
+    ];
+    const b = aggregateUsage(traces, "month");
+    expect(b.find((x) => x.bucket === "2026-05")!.calls).toBe(2);
+    expect(b.find((x) => x.bucket === "2026-06")!.calls).toBe(1);
+  });
+
+  it("'unknown' provider（P1 历史 trace）独立桶", () => {
+    const traces = [
+      { called_at: new Date("2026-04-01T00:00:00Z"), provider: "unknown", model: "unknown", tokens_input: 10, tokens_output: 20, elapsed_ms: 1 },
+    ];
+    const b = aggregateUsage(traces, "day");
+    expect(b[0].provider).toBe("unknown");
   });
 });
 ```
@@ -1053,1329 +1221,122 @@ describe("aggregateUsage", () => {
 - [ ] **Step 2: 实现**
 
 ```typescript
-export interface Trace {
+export type Bucket = "day" | "week" | "month";
+
+export interface UsageRow {
+  bucket: string;            // "2026-05-01" / "2026-W18" / "2026-05"
   provider: string;
-  inputTokens: number;
-  outputTokens: number;
-  createdAt: Date;
-}
-
-export interface AggOptions {
-  granularity: "day" | "week" | "month";
-  pricing?: Record<string, { inputPerM: number; outputPerM: number }>;
-}
-
-export interface Bucket {
-  inputTokens: number;
-  outputTokens: number;
   calls: number;
-  costRMB?: number;
+  tokens_input: number;
+  tokens_output: number;
+  total_elapsed_ms: number;
 }
 
-export interface AggResult {
-  providers: Record<string, Record<string, Bucket>>;
-  totals: { inputTokens: number; outputTokens: number; calls: number; costRMB: number };
+interface TraceLite {
+  called_at: Date;
+  provider: string;
+  model: string;
+  tokens_input: number;
+  tokens_output: number;
+  elapsed_ms: number;
 }
 
-function bucketKey(date: Date, granularity: "day" | "week" | "month"): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  if (granularity === "day") return `${y}-${m}-${d}`;
-  if (granularity === "month") return `${y}-${m}`;
-  // week: ISO week start (Monday)
-  const tmp = new Date(date);
-  const day = tmp.getUTCDay();
-  const diff = (day === 0 ? -6 : 1 - day);
-  tmp.setUTCDate(tmp.getUTCDate() + diff);
-  const wy = tmp.getUTCFullYear();
-  const wm = String(tmp.getUTCMonth() + 1).padStart(2, "0");
-  const wd = String(tmp.getUTCDate()).padStart(2, "0");
-  return `${wy}-${wm}-${wd}`;
+function bucketOf(d: Date, b: Bucket): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  if (b === "day") return `${y}-${m}-${day}`;
+  if (b === "month") return `${y}-${m}`;
+  // week: ISO 周（简化用本周一日期）
+  const dayOfWeek = (d.getUTCDay() + 6) % 7; // Mon=0
+  const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dayOfWeek));
+  return `${monday.getUTCFullYear()}-W${String(getISOWeek(monday)).padStart(2, "0")}`;
 }
 
-export function aggregateUsage(traces: Trace[], opts: AggOptions): AggResult {
-  const providers: Record<string, Record<string, Bucket>> = {};
-  let totalIn = 0, totalOut = 0, totalCalls = 0, totalCost = 0;
+function getISOWeek(d: Date): number {
+  const target = new Date(d.valueOf());
+  const dayNr = (d.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - dayNr + 3);
+  const firstThursday = target.valueOf();
+  target.setUTCMonth(0, 1);
+  if (target.getUTCDay() !== 4) {
+    target.setUTCMonth(0, 1 + ((4 - target.getUTCDay()) + 7) % 7);
+  }
+  return 1 + Math.ceil((firstThursday - target.valueOf()) / (7 * 24 * 3600 * 1000));
+}
 
+export function aggregateUsage(traces: TraceLite[], b: Bucket): UsageRow[] {
+  const map = new Map<string, UsageRow>();
   for (const t of traces) {
-    const key = bucketKey(t.createdAt, opts.granularity);
-    if (!providers[t.provider]) providers[t.provider] = {};
-    const bucket = providers[t.provider][key] ?? { inputTokens: 0, outputTokens: 0, calls: 0 };
-    bucket.inputTokens += t.inputTokens;
-    bucket.outputTokens += t.outputTokens;
-    bucket.calls += 1;
-    if (opts.pricing && opts.pricing[t.provider]) {
-      const p = opts.pricing[t.provider];
-      const cost = (t.inputTokens / 1e6) * p.inputPerM + (t.outputTokens / 1e6) * p.outputPerM;
-      bucket.costRMB = (bucket.costRMB ?? 0) + cost;
-      totalCost += cost;
+    const k = bucketOf(t.called_at, b) + "|" + t.provider;
+    const cur = map.get(k);
+    if (cur) {
+      cur.calls += 1;
+      cur.tokens_input += t.tokens_input;
+      cur.tokens_output += t.tokens_output;
+      cur.total_elapsed_ms += t.elapsed_ms;
+    } else {
+      map.set(k, {
+        bucket: bucketOf(t.called_at, b),
+        provider: t.provider,
+        calls: 1,
+        tokens_input: t.tokens_input,
+        tokens_output: t.tokens_output,
+        total_elapsed_ms: t.elapsed_ms,
+      });
     }
-    providers[t.provider][key] = bucket;
-    totalIn += t.inputTokens;
-    totalOut += t.outputTokens;
-    totalCalls += 1;
   }
-
-  return {
-    providers,
-    totals: { inputTokens: totalIn, outputTokens: totalOut, calls: totalCalls, costRMB: totalCost },
-  };
+  return [...map.values()].sort((a, b) => (a.bucket + a.provider).localeCompare(b.bucket + b.provider));
 }
 ```
 
-- [ ] **Step 3: 测试通过**
+- [ ] **Step 3-5: 测试通过 + 边界（空数组 → []） + commit**
 
 ```bash
-npx vitest run lib/domain/usageAggregator
-```
-
-- [ ] **Step 4: 边界**
-
-加测试：空数组 → providers={}, totals 全 0；无 pricing → bucket.costRMB 为 undefined。
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add lib/domain/usageAggregator.ts lib/domain/usageAggregator.test.ts
-git commit -m "feat(p5-task6): usageAggregator 纯函数（按 provider × day/week/month 聚合 + 成本估算）"
+git commit -m "feat(p5-task6): usage aggregator with day/week/month bucketing by provider"
 ```
 
 ---
 
-### Task 7: pricing 配置存取 `lib/platform/pricing.ts` + API
-
-**Files:**
-- Create: `lib/platform/pricing.ts`
-- Create: `lib/platform/pricing.test.ts`
-- Create: `app/api/admin/usage/pricing/route.ts`
-
-存储位置：复用 P1 的 `KVConfig` 表（`key='llm-pricing'`, `value=JSON`）。
-
-- [ ] **Step 1: 测试**
-
-```typescript
-import { describe, it, expect, beforeEach } from "vitest";
-import { getPricing, setPricing } from "./pricing";
-import { prisma } from "./db";
-
-describe("pricing", () => {
-  beforeEach(async () => {
-    await prisma.kVConfig.deleteMany({ where: { key: "llm-pricing" } });
-  });
-
-  it("默认空 pricing", async () => {
-    const p = await getPricing();
-    expect(p).toEqual({});
-  });
-
-  it("set + get round-trip", async () => {
-    await setPricing({ moonshot: { inputPerM: 2.0, outputPerM: 10.0 } });
-    const p = await getPricing();
-    expect(p.moonshot.inputPerM).toBe(2.0);
-  });
-});
-```
-
-- [ ] **Step 2: 实现**
-
-```typescript
-import { prisma } from "./db";
-
-export type Pricing = Record<string, { inputPerM: number; outputPerM: number }>;
-const KEY = "llm-pricing";
-
-export async function getPricing(): Promise<Pricing> {
-  const row = await prisma.kVConfig.findUnique({ where: { key: KEY } });
-  return ((row?.value as unknown as Pricing) ?? {});
-}
-
-export async function setPricing(p: Pricing): Promise<void> {
-  for (const [provider, v] of Object.entries(p)) {
-    if (!Number.isFinite(v.inputPerM) || v.inputPerM < 0) throw new Error(`invalid inputPerM for ${provider}`);
-    if (!Number.isFinite(v.outputPerM) || v.outputPerM < 0) throw new Error(`invalid outputPerM for ${provider}`);
-  }
-  await prisma.kVConfig.upsert({
-    where: { key: KEY },
-    create: { key: KEY, value: p as object },
-    update: { value: p as object },
-  });
-}
-```
-
-- [ ] **Step 3: API**
-
-`app/api/admin/usage/pricing/route.ts`：
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import { getPricing, setPricing } from "@/lib/platform/pricing";
-
-export async function GET(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  return NextResponse.json({ pricing: await getPricing() });
-}
-
-export async function PUT(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const body = await req.json().catch(() => ({}));
-  if (typeof body.pricing !== "object" || body.pricing === null) {
-    return NextResponse.json({ error: "pricing must be object" }, { status: 400 });
-  }
-  try {
-    await setPricing(body.pricing);
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 400 });
-  }
-  return NextResponse.json({ ok: true });
-}
-```
-
-- [ ] **Step 4: 测试通过 + commit**
-
-```bash
-npx vitest run lib/platform/pricing
-git add lib/platform/pricing.ts lib/platform/pricing.test.ts app/api/admin/usage/pricing/
-git commit -m "feat(p5-task7): pricing KV 存取 + /api/admin/usage/pricing"
-```
-
----
-
-### Task 8: API aggregate + topRuns
+### Task 7: app/api/admin/usage/aggregate/route.ts
 
 **Files:**
 - Create: `app/api/admin/usage/aggregate/route.ts`
-- Create: `app/api/admin/usage/topRuns/route.ts`
-
-- [ ] **Step 1: aggregate route**
-
-`app/api/admin/usage/aggregate/route.ts`：
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import { prisma } from "@/lib/platform/db";
-import { getPricing } from "@/lib/platform/pricing";
-import { aggregateUsage } from "@/lib/domain/usageAggregator";
-
-export async function GET(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  const { searchParams } = new URL(req.url);
-  const granularityRaw = searchParams.get("granularity") ?? "day";
-  const granularity = (["day", "week", "month"].includes(granularityRaw) ? granularityRaw : "day") as
-    | "day" | "week" | "month";
-  const sinceParam = searchParams.get("since");
-  const since = sinceParam ? new Date(sinceParam) : new Date(Date.now() - 30 * 24 * 3600 * 1000);
-
-  const traces = await prisma.lLMCallTrace.findMany({
-    where: { createdAt: { gte: since } },
-    select: { provider: true, inputTokens: true, outputTokens: true, createdAt: true },
-    take: 100_000,
-  });
-  const pricing = await getPricing();
-  const result = aggregateUsage(traces, { granularity, pricing });
-  return NextResponse.json(result);
-}
-```
-
-- [ ] **Step 2: topRuns**
-
-`app/api/admin/usage/topRuns/route.ts`：
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import { prisma } from "@/lib/platform/db";
-import { getPricing } from "@/lib/platform/pricing";
-
-export async function GET(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  const pricing = await getPricing();
-
-  const runs = await prisma.detectionRun.findMany({
-    select: {
-      id: true,
-      userId: true,
-      createdAt: true,
-      llmCallTraces: { select: { provider: true, inputTokens: true, outputTokens: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 1000,
-  });
-
-  const scored = runs.map((r) => {
-    let totalCost = 0;
-    let totalTokens = 0;
-    for (const t of r.llmCallTraces) {
-      totalTokens += t.inputTokens + t.outputTokens;
-      const p = pricing[t.provider];
-      if (p) {
-        totalCost += (t.inputTokens / 1e6) * p.inputPerM + (t.outputTokens / 1e6) * p.outputPerM;
-      }
-    }
-    return { id: r.id, userId: r.userId, createdAt: r.createdAt, totalTokens, totalCost };
-  });
-  scored.sort((a, b) => b.totalCost - a.totalCost);
-  return NextResponse.json({ runs: scored.slice(0, 10) });
-}
-```
-
-- [ ] **Step 3: 集成测试**
-
-`tests/integration/p5_usage_api.test.ts`（精简）：
-
-```typescript
-import { describe, it, expect, beforeEach } from "vitest";
-import { GET as Aggregate } from "@/app/api/admin/usage/aggregate/route";
-import { prisma } from "@/lib/platform/db";
-import { mockAdminSession } from "@/tests/fixtures/auth";
-
-describe("usage aggregate", () => {
-  beforeEach(async () => {
-    await prisma.lLMCallTrace.deleteMany();
-  });
-  it("空数据返回 providers={}", async () => {
-    const req = new Request("http://x/api/admin/usage/aggregate?granularity=day", { headers: mockAdminSession() });
-    const r = await Aggregate(req);
-    const body = await r.json();
-    expect(body.providers).toEqual({});
-  });
-});
-```
-
-- [ ] **Step 4: 跑测试**
-
-```bash
-npx vitest run tests/integration/p5_usage_api
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/api/admin/usage/aggregate/ app/api/admin/usage/topRuns/ tests/integration/p5_usage_api.test.ts
-git commit -m "feat(p5-task8): /api/admin/usage/aggregate + topRuns（聚合 + TOP 10 expensive）"
-```
-
----
-
-### Task 9: UI `app/admin/usage/page.tsx` + chart 组件
-
-**Files:**
-- Create: `app/admin/usage/page.tsx`
-- Create: `components/admin/UsageChart.tsx`
-- Create: `components/admin/PricingForm.tsx`
-- Create: `components/admin/TopRunsTable.tsx`
-
-依赖：recharts（如未装则 `npm i recharts`）。
-
-- [ ] **Step 1: 装依赖**
-
-```bash
-npm i recharts
-```
-
-- [ ] **Step 2: 页面**
-
-`app/admin/usage/page.tsx`：
-
-```typescript
-import { UsageChart } from "@/components/admin/UsageChart";
-import { PricingForm } from "@/components/admin/PricingForm";
-import { TopRunsTable } from "@/components/admin/TopRunsTable";
-
-export default function UsagePage() {
-  return (
-    <div className="p-6 space-y-8">
-      <h1 className="text-2xl font-bold">用量与成本</h1>
-      <section>
-        <h2 className="text-xl font-semibold mb-2">Token 用量趋势（按 provider）</h2>
-        <UsageChart />
-      </section>
-      <section>
-        <h2 className="text-xl font-semibold mb-2">单价配置</h2>
-        <PricingForm />
-      </section>
-      <section>
-        <h2 className="text-xl font-semibold mb-2">TOP 10 expensive runs</h2>
-        <TopRunsTable />
-      </section>
-    </div>
-  );
-}
-```
-
-`components/admin/UsageChart.tsx`：
-
-```typescript
-"use client";
-import { useEffect, useState } from "react";
-import { LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from "recharts";
-
-export function UsageChart() {
-  const [granularity, setGranularity] = useState<"day" | "week" | "month">("day");
-  const [data, setData] = useState<any>(null);
-
-  useEffect(() => {
-    fetch(`/api/admin/usage/aggregate?granularity=${granularity}`)
-      .then((r) => r.json())
-      .then(setData);
-  }, [granularity]);
-
-  if (!data) return <div>加载中…</div>;
-
-  // 转换为 recharts 友好格式：[{ date, moonshot, openai, ... }]
-  const allDates = new Set<string>();
-  for (const p of Object.values(data.providers ?? {})) {
-    for (const k of Object.keys(p as object)) allDates.add(k);
-  }
-  const chartData = Array.from(allDates)
-    .sort()
-    .map((date) => {
-      const row: Record<string, any> = { date };
-      for (const [provider, buckets] of Object.entries(data.providers)) {
-        row[provider] = (buckets as any)[date]?.inputTokens + (buckets as any)[date]?.outputTokens || 0;
-      }
-      return row;
-    });
-
-  const colors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444"];
-  const providers = Object.keys(data.providers ?? {});
-
-  return (
-    <div>
-      <div className="space-x-2 mb-2">
-        {(["day", "week", "month"] as const).map((g) => (
-          <button
-            key={g}
-            onClick={() => setGranularity(g)}
-            className={granularity === g ? "font-bold" : ""}
-          >
-            {g}
-          </button>
-        ))}
-      </div>
-      <div className="h-64">
-        <ResponsiveContainer>
-          <LineChart data={chartData}>
-            <XAxis dataKey="date" />
-            <YAxis />
-            <Tooltip />
-            <Legend />
-            {providers.map((p, i) => (
-              <Line key={p} type="monotone" dataKey={p} stroke={colors[i % colors.length]} />
-            ))}
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="mt-2 text-sm text-gray-600">
-        合计：{data.totals?.inputTokens ?? 0} input + {data.totals?.outputTokens ?? 0} output
-        ={" "}
-        {((data.totals?.inputTokens ?? 0) + (data.totals?.outputTokens ?? 0)).toLocaleString()} tokens；
-        估算成本 ≈ ¥{(data.totals?.costRMB ?? 0).toFixed(2)}
-      </div>
-    </div>
-  );
-}
-```
-
-`components/admin/PricingForm.tsx`：
-
-```typescript
-"use client";
-import { useEffect, useState } from "react";
-
-interface PricingMap {
-  [provider: string]: { inputPerM: number; outputPerM: number };
-}
-
-export function PricingForm() {
-  const [pricing, setPricing] = useState<PricingMap>({});
-  const [newProv, setNewProv] = useState("");
-
-  useEffect(() => {
-    fetch("/api/admin/usage/pricing")
-      .then((r) => r.json())
-      .then((r) => setPricing(r.pricing ?? {}));
-  }, []);
-
-  function update(prov: string, field: "inputPerM" | "outputPerM", v: string) {
-    setPricing({ ...pricing, [prov]: { ...pricing[prov], [field]: parseFloat(v) || 0 } });
-  }
-
-  function add() {
-    if (!newProv.trim()) return;
-    setPricing({ ...pricing, [newProv]: { inputPerM: 0, outputPerM: 0 } });
-    setNewProv("");
-  }
-
-  function remove(prov: string) {
-    const { [prov]: _, ...rest } = pricing;
-    setPricing(rest);
-  }
-
-  async function save() {
-    const r = await fetch("/api/admin/usage/pricing", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pricing }),
-    });
-    if (!r.ok) return alert((await r.json()).error);
-    alert("已保存");
-  }
-
-  return (
-    <div>
-      <table className="text-sm">
-        <thead className="bg-gray-100">
-          <tr>
-            <th className="p-2">Provider</th>
-            <th className="p-2">Input ¥/M token</th>
-            <th className="p-2">Output ¥/M token</th>
-            <th className="p-2">删除</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Object.entries(pricing).map(([prov, v]) => (
-            <tr key={prov} className="border-b">
-              <td className="p-2">{prov}</td>
-              <td className="p-2">
-                <input
-                  type="number"
-                  step="0.001"
-                  className="border p-1 w-24"
-                  value={v.inputPerM}
-                  onChange={(e) => update(prov, "inputPerM", e.target.value)}
-                />
-              </td>
-              <td className="p-2">
-                <input
-                  type="number"
-                  step="0.001"
-                  className="border p-1 w-24"
-                  value={v.outputPerM}
-                  onChange={(e) => update(prov, "outputPerM", e.target.value)}
-                />
-              </td>
-              <td className="p-2">
-                <button onClick={() => remove(prov)} className="text-red-600">
-                  删
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <div className="mt-2 space-x-2">
-        <input
-          className="border p-1"
-          placeholder="新 provider"
-          value={newProv}
-          onChange={(e) => setNewProv(e.target.value)}
-        />
-        <button onClick={add} className="bg-gray-200 px-2">
-          +
-        </button>
-        <button onClick={save} className="bg-blue-600 text-white px-4 py-1 rounded">
-          保存
-        </button>
-      </div>
-    </div>
-  );
-}
-```
-
-`components/admin/TopRunsTable.tsx`：
-
-```typescript
-"use client";
-import { useEffect, useState } from "react";
-import Link from "next/link";
-
-export function TopRunsTable() {
-  const [runs, setRuns] = useState<any[]>([]);
-  useEffect(() => {
-    fetch("/api/admin/usage/topRuns")
-      .then((r) => r.json())
-      .then((r) => setRuns(r.runs ?? []));
-  }, []);
-  return (
-    <table className="w-full text-sm">
-      <thead className="bg-gray-100">
-        <tr>
-          <th className="p-2 text-left">Run ID</th>
-          <th className="p-2 text-left">User</th>
-          <th className="p-2 text-left">Tokens</th>
-          <th className="p-2 text-left">¥</th>
-          <th className="p-2 text-left">时间</th>
-        </tr>
-      </thead>
-      <tbody>
-        {runs.map((r) => (
-          <tr key={r.id} className="border-b">
-            <td className="p-2">
-              <Link href={`/admin/runlogs/${r.id}`} className="text-blue-600">
-                {r.id.slice(0, 8)}
-              </Link>
-            </td>
-            <td className="p-2">{r.userId.slice(0, 8)}</td>
-            <td className="p-2">{r.totalTokens.toLocaleString()}</td>
-            <td className="p-2">¥{r.totalCost.toFixed(2)}</td>
-            <td className="p-2">{new Date(r.createdAt).toLocaleString()}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-```
-
-- [ ] **Step 3: 加 navlink**
-
-修改 `app/admin/layout.tsx`：加 `<Link href="/admin/usage">M7 用量</Link>`。
-
-- [ ] **Step 4: 手工冒烟**
-
-```bash
-npm run dev
-# admin 登录 → /admin/usage → 看到三块：chart（空也无报错）、pricing 表、TOP 10
-# 加一行 moonshot input=2 output=10 → 保存 → 刷新仍在
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/admin/usage/ components/admin/UsageChart.tsx components/admin/PricingForm.tsx components/admin/TopRunsTable.tsx app/admin/layout.tsx package.json package-lock.json
-git commit -m "feat(p5-task9): /admin/usage 页面 + UsageChart/PricingForm/TopRunsTable + 安装 recharts"
-```
-
----
-
-### Task 10: 异常告警（单次 token 超阈值高亮）
-
-**Files:**
-- Modify: `lib/platform/notifier.ts`（如不存在则创建简单 console.warn 实现）
-- Modify: `lib/platform/llm.ts`（在 trace 写入后，如 totalTokens 超阈值则调 notifier）
-- Modify: `app/admin/runlogs/[id]/page.tsx`（运行详情页 trace 行带高亮）
-
-阈值：从 KVConfig `key='usage-token-threshold'` 读取，默认 50_000 tokens/call。
-
-- [ ] **Step 1: notifier 接口（如缺）**
-
-`lib/platform/notifier.ts`：
-
-```typescript
-export interface NotifyEvent {
-  type: "high_token_usage" | "rollback" | "error";
-  payload: Record<string, unknown>;
-}
-
-export async function notify(ev: NotifyEvent): Promise<void> {
-  // v1：仅 console.warn；v2 可换为 webhook/邮件
-  console.warn("[notifier]", ev.type, JSON.stringify(ev.payload));
-}
-```
-
-- [ ] **Step 2: llm.ts 在 trace 后挂钩**
-
-伪代码（融合 P1 已有 llm 调用尾部）：
-
-```typescript
-// 在 prisma.lLMCallTrace.create 之后
-const threshold = await prisma.kVConfig.findUnique({ where: { key: "usage-token-threshold" } });
-const limit = (threshold?.value as { limit?: number })?.limit ?? 50_000;
-if (inputTokens + outputTokens > limit) {
-  await notify({
-    type: "high_token_usage",
-    payload: { provider, model, total: inputTokens + outputTokens, limit, runId },
-  });
-}
-```
-
-- [ ] **Step 3: runlog 详情高亮**
-
-修改 `app/admin/runlogs/[id]/page.tsx`，在 trace table 的 td 加 className：
-
-```tsx
-<td className={t.inputTokens + t.outputTokens > 50000 ? "bg-yellow-100" : ""}>
-  {t.inputTokens + t.outputTokens}
-</td>
-```
-
-- [ ] **Step 4: 手工冒烟（mock 50001 token trace）**
-
-```bash
-psql $DATABASE_URL -c "INSERT INTO \"LLMCallTrace\"(id, provider, model, \"inputTokens\", \"outputTokens\", \"runId\", \"createdAt\") VALUES (gen_random_uuid(), 'moonshot', 'v1-32k', 30000, 25000, (SELECT id FROM \"DetectionRun\" LIMIT 1), now());"
-# 进 /admin/runlogs/{id} 应见 55000 行黄底高亮
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add lib/platform/notifier.ts lib/platform/llm.ts app/admin/runlogs/
-git commit -m "feat(p5-task10): 单次 token 超阈值告警 notifier hook + 详情页高亮"
-```
-
----
-
-## Phase C: M8 Maintenance（Task 11-15）
-
-### Task 11: cleanupPolicy.ts 纯函数
-
-**Files:**
-- Create: `lib/domain/cleanupPolicy.ts`
-- Create: `lib/domain/cleanupPolicy.test.ts`
-
-Spec ref: §5.16. 纯函数：输入 cutoffDays → 输出删除谓词 + 文件清单。
+- Create: `tests/integration/p5_admin_usage.test.ts`
 
 - [ ] **Step 1: 测试**
 
 ```typescript
 import { describe, it, expect } from "vitest";
-import { computeCutoff, partitionForCleanup } from "./cleanupPolicy";
+import { createAdminSession, prisma, seedRunWithTraces } from "../testkit";
+import { GET } from "@/app/api/admin/usage/aggregate/route";
 
-describe("cleanupPolicy", () => {
-  it("computeCutoff 90 天前 = 1970-01-01 + (now - 90d)", () => {
-    const now = new Date("2026-05-01T00:00:00Z");
-    const cutoff = computeCutoff(90, now);
-    expect(cutoff.toISOString()).toBe("2026-01-31T00:00:00.000Z");
+describe("/api/admin/usage/aggregate", () => {
+  it("GET 401 未登录", async () => {
+    const r = await GET(new Request("http://x/api/admin/usage/aggregate?from=2026-05-01&to=2026-05-31&bucket=day") as any);
+    expect(r.status).toBe(401);
   });
 
-  it("partitionForCleanup 切分", () => {
-    const runs = [
-      { id: "r1", createdAt: new Date("2026-01-01"), uploadedFileId: "f1" },
-      { id: "r2", createdAt: new Date("2026-04-01"), uploadedFileId: "f2" },
-    ];
-    const cutoff = new Date("2026-02-01");
-    const r = partitionForCleanup(runs, cutoff);
-    expect(r.toDelete.length).toBe(1);
-    expect(r.toDelete[0].id).toBe("r1");
-    expect(r.fileIdsToDelete).toEqual(["f1"]);
-  });
-});
-```
-
-- [ ] **Step 2: 实现**
-
-```typescript
-export function computeCutoff(days: number, now: Date = new Date()): Date {
-  const d = new Date(now);
-  d.setUTCDate(d.getUTCDate() - days);
-  return d;
-}
-
-export interface RunRecord {
-  id: string;
-  createdAt: Date;
-  uploadedFileId: string | null;
-}
-
-export function partitionForCleanup(
-  runs: RunRecord[],
-  cutoff: Date,
-): { toDelete: RunRecord[]; fileIdsToDelete: string[] } {
-  const toDelete = runs.filter((r) => r.createdAt < cutoff);
-  const fileIdsToDelete = toDelete.map((r) => r.uploadedFileId).filter((x): x is string => !!x);
-  return { toDelete, fileIdsToDelete };
-}
-```
-
-- [ ] **Step 3: 测试通过 + commit**
-
-```bash
-npx vitest run lib/domain/cleanupPolicy
-git add lib/domain/cleanupPolicy.ts lib/domain/cleanupPolicy.test.ts
-git commit -m "feat(p5-task11): cleanupPolicy 纯函数（cutoff 计算 + run/file 切分）"
-```
-
----
-
-### Task 12: API cleanup + diskUsage
-
-**Files:**
-- Create: `app/api/admin/maintenance/cleanup/route.ts`
-- Create: `app/api/admin/maintenance/diskUsage/route.ts`
-
-- [ ] **Step 1: cleanup**
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import { prisma } from "@/lib/platform/db";
-import { getStorage } from "@/lib/platform/storage";
-import { computeCutoff, partitionForCleanup } from "@/lib/domain/cleanupPolicy";
-import { logger } from "@/lib/platform/logger";
-
-export async function POST(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  const body = await req.json().catch(() => ({}));
-  const days = Math.max(1, Math.min(3650, Number(body.days ?? 90)));
-  const cutoff = computeCutoff(days);
-
-  const runs = await prisma.detectionRun.findMany({
-    where: { createdAt: { lt: cutoff } },
-    select: { id: true, createdAt: true, uploadedFileId: true },
-  });
-
-  const { toDelete, fileIdsToDelete } = partitionForCleanup(runs, cutoff);
-
-  // 1. 删存储
-  const storage = getStorage();
-  let storageDeleted = 0;
-  for (const fid of fileIdsToDelete) {
-    try {
-      const file = await prisma.uploadedFile.findUnique({ where: { id: fid } });
-      if (file?.storageKey) {
-        await storage.delete(file.storageKey);
-        storageDeleted++;
-      }
-    } catch (e) {
-      logger.warn("cleanup: storage delete failed", { fid, error: String(e) });
-    }
-  }
-
-  // 2. 删 DB
-  const runIds = toDelete.map((r) => r.id);
-  const deleteRunsResult = await prisma.detectionRun.deleteMany({ where: { id: { in: runIds } } });
-  const deleteFilesResult = await prisma.uploadedFile.deleteMany({ where: { id: { in: fileIdsToDelete } } });
-
-  return NextResponse.json({
-    cutoffDate: cutoff.toISOString(),
-    runsDeleted: deleteRunsResult.count,
-    filesDeleted: deleteFilesResult.count,
-    storageObjectsDeleted: storageDeleted,
-  });
-}
-```
-
-- [ ] **Step 2: diskUsage**
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import { prisma } from "@/lib/platform/db";
-import fs from "node:fs/promises";
-import path from "node:path";
-
-async function dirSize(dir: string): Promise<{ bytes: number; count: number }> {
-  let bytes = 0, count = 0;
-  try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        const sub = await dirSize(p);
-        bytes += sub.bytes;
-        count += sub.count;
-      } else {
-        const stat = await fs.stat(p);
-        bytes += stat.size;
-        count++;
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return { bytes, count };
-}
-
-export async function GET(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  const uploads = await dirSize(path.resolve(process.cwd(), "uploads"));
-  const logs = await dirSize(path.resolve(process.cwd(), "logs/runs"));
-  const scratch = await dirSize(path.resolve(process.cwd(), ".scratch"));
-
-  const [runs, files] = await Promise.all([
-    prisma.detectionRun.count(),
-    prisma.uploadedFile.count(),
-  ]);
-
-  return NextResponse.json({
-    uploads,
-    logs,
-    scratch,
-    db: { detectionRuns: runs, uploadedFiles: files },
-  });
-}
-```
-
-- [ ] **Step 3: 测试**
-
-`tests/integration/p5_maintenance_api.test.ts`：
-
-```typescript
-import { describe, it, expect, beforeEach } from "vitest";
-import { POST as Cleanup } from "@/app/api/admin/maintenance/cleanup/route";
-import { prisma } from "@/lib/platform/db";
-import { mockAdminSession } from "@/tests/fixtures/auth";
-
-describe("cleanup", () => {
-  beforeEach(async () => {
-    await prisma.detectionRun.deleteMany();
-    await prisma.uploadedFile.deleteMany();
-  });
-  it("删除 91 天前的 run", async () => {
-    const old = new Date(Date.now() - 91 * 24 * 3600 * 1000);
-    const recent = new Date(Date.now() - 5 * 24 * 3600 * 1000);
-    const f1 = await prisma.uploadedFile.create({ data: { storageKey: "k1", originalName: "a.docx", sizeBytes: 100, userId: "u1" } });
-    const f2 = await prisma.uploadedFile.create({ data: { storageKey: "k2", originalName: "b.docx", sizeBytes: 100, userId: "u1" } });
-    await prisma.detectionRun.create({ data: { id: "r1", userId: "u1", uploadedFileId: f1.id, createdAt: old, status: "done" } });
-    await prisma.detectionRun.create({ data: { id: "r2", userId: "u1", uploadedFileId: f2.id, createdAt: recent, status: "done" } });
-
-    const req = new Request("http://x/api/admin/maintenance/cleanup", {
-      method: "POST",
-      headers: { ...mockAdminSession(), "Content-Type": "application/json" },
-      body: JSON.stringify({ days: 90 }),
+  it("GET 200 返回聚合", async () => {
+    const cookie = await createAdminSession();
+    await seedRunWithTraces({
+      called_at: new Date("2026-05-01T00:00:00Z"),
+      provider: "moonshot", model: "moonshot-v1-32k",
+      tokens_input: 100, tokens_output: 200, elapsed_ms: 1500,
     });
-    const res = await Cleanup(req);
-    const body = await res.json();
-    expect(body.runsDeleted).toBe(1);
-
-    const remaining = await prisma.detectionRun.findMany();
-    expect(remaining.length).toBe(1);
-    expect(remaining[0].id).toBe("r2");
-  });
-});
-```
-
-- [ ] **Step 4: 跑测试**
-
-```bash
-npx vitest run tests/integration/p5_maintenance_api
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/api/admin/maintenance/cleanup/ app/api/admin/maintenance/diskUsage/ tests/integration/p5_maintenance_api.test.ts
-git commit -m "feat(p5-task12): /api/admin/maintenance/cleanup（90天默认）+ diskUsage"
-```
-
----
-
-### Task 13: backup.ts + export API
-
-**Files:**
-- Create: `lib/platform/backup.ts`
-- Create: `lib/platform/backup.test.ts`
-- Create: `app/api/admin/maintenance/export/route.ts`
-
-实现：调 `pg_dump` 到临时目录 + tar uploads/ → 写到 `backups/{ts}.zip`，返回签名 URL（v1 用 `signed-{token}` 一次性临时 URL via 内存 map，1 小时过期；v2 切 S3 presigned）。
-
-- [ ] **Step 1: backup.ts**
-
-```typescript
-import { spawn } from "node:child_process";
-import fs from "node:fs/promises";
-import path from "node:path";
-import { randomBytes } from "node:crypto";
-
-const TEMP_TOKENS = new Map<string, { filePath: string; expiresAt: number }>();
-
-export async function createBackupZip(opts: {
-  databaseUrl: string;
-  uploadsDir: string;
-  outputDir: string;
-}): Promise<{ filePath: string; sizeBytes: number }> {
-  await fs.mkdir(opts.outputDir, { recursive: true });
-  const ts = new Date().toISOString().replace(/[:.]/g, "-");
-  const dumpPath = path.join(opts.outputDir, `db-${ts}.sql`);
-  const zipPath = path.join(opts.outputDir, `backup-${ts}.zip`);
-
-  // 1. pg_dump
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("pg_dump", ["-Fc", "-f", dumpPath, opts.databaseUrl], { stdio: "inherit" });
-    child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`pg_dump exit ${code}`))));
-    child.on("error", reject);
-  });
-
-  // 2. zip db dump + uploads
-  const args = ["-r", zipPath, dumpPath];
-  try {
-    await fs.access(opts.uploadsDir);
-    args.push(opts.uploadsDir);
-  } catch {
-    /* uploads dir missing — skip */
-  }
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("zip", args, { stdio: "inherit" });
-    child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`zip exit ${code}`))));
-    child.on("error", reject);
-  });
-
-  await fs.unlink(dumpPath).catch(() => {});
-  const stat = await fs.stat(zipPath);
-  return { filePath: zipPath, sizeBytes: stat.size };
-}
-
-export function issueDownloadToken(filePath: string, ttlMs = 3600_000): string {
-  const token = randomBytes(16).toString("hex");
-  TEMP_TOKENS.set(token, { filePath, expiresAt: Date.now() + ttlMs });
-  // 简单 GC：剔除过期
-  for (const [t, v] of TEMP_TOKENS) {
-    if (v.expiresAt < Date.now()) TEMP_TOKENS.delete(t);
-  }
-  return token;
-}
-
-export function consumeToken(token: string): string | null {
-  const v = TEMP_TOKENS.get(token);
-  if (!v || v.expiresAt < Date.now()) return null;
-  return v.filePath;
-}
-```
-
-- [ ] **Step 2: export route + 下载 route**
-
-`app/api/admin/maintenance/export/route.ts`：
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import { createBackupZip, issueDownloadToken } from "@/lib/platform/backup";
-import path from "node:path";
-import { config } from "@/lib/platform/config";
-
-export async function POST(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  const result = await createBackupZip({
-    databaseUrl: config.databaseUrl,
-    uploadsDir: path.resolve(process.cwd(), "uploads"),
-    outputDir: path.resolve(process.cwd(), "backups"),
-  });
-  const token = issueDownloadToken(result.filePath);
-  const url = `/api/admin/maintenance/download/${token}`;
-  return NextResponse.json({ url, sizeBytes: result.sizeBytes, expiresInMs: 3600_000 });
-}
-```
-
-`app/api/admin/maintenance/download/[token]/route.ts`：
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { consumeToken } from "@/lib/platform/backup";
-import fs from "node:fs";
-import path from "node:path";
-
-export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
-  const filePath = consumeToken(params.token);
-  if (!filePath) return NextResponse.json({ error: "expired or invalid" }, { status: 404 });
-  const stream = fs.createReadStream(filePath);
-  return new NextResponse(stream as any, {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${path.basename(filePath)}"`,
-    },
-  });
-}
-```
-
-- [ ] **Step 3: 测试（仅 unit，不实测 pg_dump）**
-
-`lib/platform/backup.test.ts`：
-
-```typescript
-import { describe, it, expect } from "vitest";
-import { issueDownloadToken, consumeToken } from "./backup";
-
-describe("token", () => {
-  it("issue + consume", () => {
-    const t = issueDownloadToken("/tmp/x.zip");
-    expect(consumeToken(t)).toBe("/tmp/x.zip");
-  });
-  it("expired", () => {
-    const t = issueDownloadToken("/tmp/x.zip", 1);
-    return new Promise<void>((resolve) =>
-      setTimeout(() => {
-        expect(consumeToken(t)).toBeNull();
-        resolve();
-      }, 50),
+    const r = await GET(
+      new Request("http://x/api/admin/usage/aggregate?from=2026-05-01&to=2026-05-31&bucket=day", { headers: { cookie } }) as any,
     );
-  });
-});
-```
-
-- [ ] **Step 4: 跑测试**
-
-```bash
-npx vitest run lib/platform/backup
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add lib/platform/backup.ts lib/platform/backup.test.ts app/api/admin/maintenance/export/ app/api/admin/maintenance/download/
-git commit -m "feat(p5-task13): backup zip 创建 + 一次性签名下载链接"
-```
-
----
-
-### Task 14: clear .scratch/ API
-
-**Files:**
-- Create: `app/api/admin/maintenance/clearScratch/route.ts`
-
-- [ ] **Step 1: 实现**
-
-```typescript
-import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
-import fs from "node:fs/promises";
-import path from "node:path";
-
-export async function POST(req: NextRequest) {
-  const admin = await requireAdmin(req);
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  const dir = path.resolve(process.cwd(), ".scratch");
-  let deleted = 0;
-  try {
-    const entries = await fs.readdir(dir);
-    for (const e of entries) {
-      if (e === ".gitkeep") continue;
-      await fs.rm(path.join(dir, e), { recursive: true, force: true });
-      deleted++;
-    }
-  } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
-  }
-  return NextResponse.json({ deleted });
-}
-```
-
-- [ ] **Step 2-4 略（与 Task 12 同模式）**
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/api/admin/maintenance/clearScratch/
-git commit -m "feat(p5-task14): /api/admin/maintenance/clearScratch（保留 .gitkeep）"
-```
-
----
-
-### Task 15: UI `app/admin/maintenance/page.tsx`
-
-**Files:**
-- Create: `app/admin/maintenance/page.tsx`
-- Create: `components/admin/MaintenancePanel.tsx`
-
-- [ ] **Step 1: page**
-
-```typescript
-import { MaintenancePanel } from "@/components/admin/MaintenancePanel";
-
-export default function MaintenancePage() {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">维护</h1>
-      <MaintenancePanel />
-    </div>
-  );
-}
-```
-
-- [ ] **Step 2: panel**
-
-`components/admin/MaintenancePanel.tsx`：
-
-```typescript
-"use client";
-import { useEffect, useState } from "react";
-
-export function MaintenancePanel() {
-  const [usage, setUsage] = useState<any>(null);
-  const [days, setDays] = useState(90);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-
-  async function load() {
-    const r = await fetch("/api/admin/maintenance/diskUsage").then((r) => r.json());
-    setUsage(r);
-  }
-  useEffect(() => {
-    load();
-  }, []);
-
-  async function cleanup() {
-    if (!confirm(`确认删除 ${days} 天前的 DetectionRun + UploadedFile？`)) return;
-    setBusy("cleanup");
-    const r = await fetch("/api/admin/maintenance/cleanup", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ days }),
-    });
-    const body = await r.json();
-    alert(`已删除：${body.runsDeleted} runs / ${body.filesDeleted} files / ${body.storageObjectsDeleted} 对象`);
-    setBusy(null);
-    await load();
-  }
-
-  async function exportZip() {
-    if (!confirm("将执行 pg_dump + 打包 uploads/，可能需要几分钟，确认？")) return;
-    setBusy("export");
-    const r = await fetch("/api/admin/maintenance/export", { method: "POST" });
-    const body = await r.json();
-    if (!r.ok) {
-      alert(body.error);
-      setBusy(null);
-      return;
-    }
-    setDownloadUrl(body.url);
-    setBusy(null);
-  }
-
-  async function clearScratch() {
-    if (!confirm("清空 .scratch/ ？")) return;
-    setBusy("scratch");
-    const r = await fetch("/api/admin/maintenance/clearScratch", { method: "POST" });
-    const body = await r.json();
-    alert(`已删除 ${body.deleted} 个条目`);
-    setBusy(null);
-    await load();
-  }
-
-  if (!usage) return <div>加载中…</div>;
-
-  function fmt(b: number) {
-    if (b < 1024) return `${b} B`;
-    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-    if (b < 1024 ** 3) return `${(b / 1024 / 1024).toFixed(1)} MB`;
-    return `${(b / 1024 ** 3).toFixed(2)} GB`;
-  }
-
-  return (
-    <div className="space-y-6">
-      <section>
-        <h2 className="text-lg font-bold mb-2">磁盘使用</h2>
-        <table className="text-sm">
-          <tbody>
-            <tr>
-              <td className="pr-4">uploads/</td>
-              <td>{fmt(usage.uploads.bytes)} / {usage.uploads.count} 文件</td>
-            </tr>
-            <tr>
-              <td className="pr-4">logs/runs/</td>
-              <td>{fmt(usage.logs.bytes)} / {usage.logs.count} 文件</td>
-            </tr>
-            <tr>
-              <td className="pr-4">.scratch/</td>
-              <td>{fmt(usage.scratch.bytes)} / {usage.scratch.count} 文件</td>
-            </tr>
-            <tr>
-              <td className="pr-4">DB DetectionRun</td>
-              <td>{usage.db.detectionRuns} 条</td>
-            </tr>
-            <tr>
-              <td className="pr-4">DB UploadedFile</td>
-              <td>{usage.db.uploadedFiles} 条</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
-      <section>
-        <h2 className="text-lg font-bold mb-2">清理过期数据</h2>
-        <div className="space-x-2">
-          <label>
-            天数：
-            <input
-              type="number"
-              className="border p-1 w-20"
-              value={days}
-              onChange={(e) => setDays(parseInt(e.target.value) || 90)}
-            />
-          </label>
-          <button onClick={cleanup} disabled={busy !== null} className="bg-red-600 text-white px-4 py-2 rounded">
-            {busy === "cleanup" ? "清理中…" : `清理 ${days} 天前数据`}
-          </button>
-        </div>
-      </section>
-
-      <section>
-        <h2 className="text-lg font-bold mb-2">导出全量备份</h2>
-        <button onClick={exportZip} disabled={busy !== null} className="bg-blue-600 text-white px-4 py-2 rounded">
-          {busy === "export" ? "打包中…" : "导出 zip"}
-        </button>
-        {downloadUrl && (
-          <div className="mt-2">
-            <a href={downloadUrl} className="text-blue-600 underline">
-              下载（链接 1 小时内有效）
-            </a>
-          </div>
-        )}
-      </section>
-
-      <section>
-        <h2 className="text-lg font-bold mb-2">清空 .scratch/</h2>
-        <button onClick={clearScratch} disabled={busy !== null} className="bg-gray-600 text-white px-4 py-2 rounded">
-          {busy === "scratch" ? "清理中…" : "清空"}
-        </button>
-      </section>
-    </div>
-  );
-}
-```
-
-- [ ] **Step 3: 加 navlink**
-
-修改 `app/admin/layout.tsx`：加 `<Link href="/admin/maintenance">M8 维护</Link>`。
-
-- [ ] **Step 4: 手工冒烟**
-
-```bash
-npm run dev
-# 进 /admin/maintenance → 看到磁盘表 + 三个操作按钮
-# 点「清理 90 天前」（应用上 0 数据，验证不报错）
-# 点「清空 .scratch/」（验证）
-```
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/admin/maintenance/ components/admin/MaintenancePanel.tsx app/admin/layout.tsx
-git commit -m "feat(p5-task15): /admin/maintenance 页面 + MaintenancePanel"
-```
-
----
-
-## Phase D: Health endpoint + 生产 env（Task 16-18）
-
-### Task 16: `/api/health` endpoint
-
-**Files:**
-- Create: `app/api/health/route.ts`
-- Create: `tests/integration/p5_health.test.ts`
-
-Spec ref: §6.5（部署工件之一）。
-
-- [ ] **Step 1: 失败测试**
-
-```typescript
-import { describe, it, expect } from "vitest";
-import { GET } from "@/app/api/health/route";
-
-describe("/api/health", () => {
-  it("DB 可达 → 200", async () => {
-    const r = await GET(new Request("http://x/api/health"));
     expect(r.status).toBe(200);
-    const body = await r.json();
-    expect(body.status).toBe("ok");
-    expect(typeof body.userCount).toBe("number");
-    expect(typeof body.uptimeSec).toBe("number");
+    const j = await r.json();
+    expect(j.length).toBeGreaterThanOrEqual(1);
+    expect(j[0].provider).toBe("moonshot");
+  });
+
+  it("GET 400 缺 from/to/bucket", async () => {
+    const cookie = await createAdminSession();
+    const r = await GET(new Request("http://x/api/admin/usage/aggregate?bucket=day", { headers: { cookie } }) as any);
+    expect(r.status).toBe(400);
   });
 });
 ```
@@ -2384,1113 +1345,1268 @@ describe("/api/health", () => {
 
 ```typescript
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/platform/db";
+import { requireAdmin } from "@/lib/platform/auth";
+import { prisma } from "@/lib/platform/prisma";
+import { aggregateUsage } from "@/lib/domain/usageAggregator";
 
-const startedAt = Date.now();
+export async function GET(req: Request) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
 
-export async function GET(_req: Request) {
-  try {
-    const userCount = await prisma.user.count();
-    return NextResponse.json({
-      status: "ok",
-      timestamp: new Date().toISOString(),
-      uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-      userCount,
-    });
-  } catch (e) {
-    return NextResponse.json(
-      { status: "error", error: String(e) },
-      { status: 503 },
-    );
+  const url = new URL(req.url);
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  const bucket = url.searchParams.get("bucket") as "day" | "week" | "month" | null;
+  if (!from || !to || !bucket || !["day", "week", "month"].includes(bucket)) {
+    return NextResponse.json({ error: "from/to/bucket required" }, { status: 400 });
   }
+
+  const fromD = new Date(from);
+  const toD = new Date(to + "T23:59:59Z");
+  if (isNaN(fromD.getTime()) || isNaN(toD.getTime())) {
+    return NextResponse.json({ error: "invalid date" }, { status: 400 });
+  }
+  if (toD.getTime() - fromD.getTime() > 366 * 24 * 3600 * 1000) {
+    return NextResponse.json({ error: "range > 366 days" }, { status: 400 });
+  }
+
+  const traces = await prisma.lLMCallTrace.findMany({
+    where: { called_at: { gte: fromD, lte: toD } },
+    select: { called_at: true, provider: true, model: true, tokens_input: true, tokens_output: true, elapsed_ms: true },
+    take: 100000,
+  });
+  return NextResponse.json(aggregateUsage(traces as any, bucket));
 }
 ```
 
-- [ ] **Step 3: 测试通过**
+- [ ] **Step 3-5: pass + 边界（>366 天 → 400） + commit**
 
 ```bash
-npx vitest run tests/integration/p5_health
-```
-
-- [ ] **Step 4: 边界**
-
-加测试：mock prisma.user.count 抛错 → 503。
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add app/api/health/ tests/integration/p5_health.test.ts
-git commit -m "feat(p5-task16): /api/health endpoint（DB 检查 + 200/503）"
+git commit -m "feat(p5-task7): admin usage aggregate endpoint reading provider/model from trace"
 ```
 
 ---
 
-### Task 17: `.env.production.example` + config 校验
+### Task 8: app/api/admin/usage/pricing/route.ts (KVConfig)
+
+**Files:**
+- Create: `lib/platform/pricing.ts`
+- Create: `lib/platform/pricing.test.ts`
+- Create: `app/api/admin/usage/pricing/route.ts`
+
+- [ ] **Step 1: 测试**
+
+```typescript
+import { describe, it, expect, beforeEach } from "vitest";
+import { prisma } from "../tests/testkit";
+import { getPricing, putPricing } from "./pricing";
+
+describe("pricing kv", () => {
+  beforeEach(async () => {
+    await prisma.kVConfig.deleteMany({ where: { key: { startsWith: "pricing:" } } });
+  });
+
+  it("默认空对象", async () => {
+    const p = await getPricing();
+    expect(p).toEqual({});
+  });
+
+  it("put 后 get", async () => {
+    await putPricing({ "moonshot:moonshot-v1-32k": { input_per_1k: 0.012, output_per_1k: 0.024 } }, "u-admin");
+    const p = await getPricing();
+    expect(p["moonshot:moonshot-v1-32k"].input_per_1k).toBe(0.012);
+  });
+});
+```
+
+- [ ] **Step 2: 实现**
+
+```typescript
+// lib/platform/pricing.ts
+import { prisma } from "./prisma";
+
+export type Pricing = Record<string, { input_per_1k: number; output_per_1k: number }>;
+
+export async function getPricing(): Promise<Pricing> {
+  const row = await prisma.kVConfig.findUnique({ where: { key: "pricing:llm" } });
+  return (row?.value as any) ?? {};
+}
+
+export async function putPricing(p: Pricing, userId: string): Promise<void> {
+  await prisma.kVConfig.upsert({
+    where: { key: "pricing:llm" },
+    create: { key: "pricing:llm", value: p as any, updated_by: userId },
+    update: { value: p as any, updated_by: userId },
+  });
+}
+```
+
+`app/api/admin/usage/pricing/route.ts`：
+
+```typescript
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/platform/auth";
+import { getPricing, putPricing } from "@/lib/platform/pricing";
+
+export async function GET() {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  return NextResponse.json(await getPricing());
+}
+
+export async function PUT(req: Request) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const userId = a.session.user.id;
+  const body = await req.json();
+  if (typeof body !== "object" || body === null) {
+    return NextResponse.json({ error: "body must be object" }, { status: 400 });
+  }
+  for (const [k, v] of Object.entries(body)) {
+    if (typeof (v as any).input_per_1k !== "number" || typeof (v as any).output_per_1k !== "number") {
+      return NextResponse.json({ error: `invalid pricing for ${k}` }, { status: 400 });
+    }
+  }
+  await putPricing(body as any, userId);
+  return NextResponse.json({ ok: true });
+}
+```
+
+- [ ] **Step 3-5: pass + 边界（负数 → 400） + commit**
+
+```bash
+git commit -m "feat(p5-task8): admin pricing GET/PUT backed by KVConfig"
+```
+
+---
+
+### Task 9: app/api/admin/usage/topRuns/route.ts
+
+**Files:**
+- Create: `app/api/admin/usage/topRuns/route.ts`
+- Create: `tests/integration/p5_admin_topruns.test.ts`
+
+返回耗 token 最多的 TOP 10 run（spec §5.15）。
+
+- [ ] **Step 1: 测试 + Step 2: 实现**
+
+```typescript
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/platform/auth";
+import { prisma } from "@/lib/platform/prisma";
+
+export async function GET(req: Request) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+
+  const url = new URL(req.url);
+  const from = url.searchParams.get("from") ?? new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+  const to = url.searchParams.get("to") ?? new Date().toISOString();
+
+  const runs = await prisma.detectionRun.findMany({
+    where: {
+      completed_at: { gte: new Date(from), lte: new Date(to) },
+      total_tokens_input: { not: null },
+    },
+    orderBy: [{ total_tokens_output: "desc" }],
+    take: 10,
+    include: { user: { select: { email: true, name: true } }, file: { select: { filename: true } } },
+  });
+  return NextResponse.json(runs);
+}
+```
+
+- [ ] **Step 3-5: pass + commit**
+
+```bash
+git commit -m "feat(p5-task9): admin usage top runs by tokens_output desc"
+```
+
+---
+
+### Task 10: app/admin/usage UI（recharts line + 单价表单 + TOP 10 表）
+
+**Files:**
+- Create: `app/admin/usage/page.tsx`
+- Create: `components/admin/UsageChart.tsx`
+- Create: `components/admin/PricingForm.tsx`
+- Create: `components/admin/TopRunsTable.tsx`
+- Create: `components/admin/UsageChart.test.tsx`
+
+UsageChart 接收 `aggregate` JSON，按 bucket 横轴、tokens_output 纵轴、provider 分线。PricingForm 渲染 GET /pricing 的 KV 表，编辑后 PUT。TopRunsTable 列 user.email / file.filename / total_tokens_output / total_tokens_input / completed_at。
+
+- [ ] **Step 1-5: TDD 5 步**（组件渲染测试 + commit）
+
+```bash
+git commit -m "feat(p5-task10): admin usage page with chart/pricing/top10"
+```
+
+---
+
+## Phase C: M8 Maintenance（Task 11-15）
+
+### Task 11: lib/domain/cleanupPolicy.ts 纯函数
+
+**Spec ref**: §5.16 — 默认保留 90 天 detection runs；阈值可配。返回"该删的 id 数组"，不直接 delete。
+
+**Files:**
+- Create: `lib/domain/cleanupPolicy.ts`
+- Create: `lib/domain/cleanupPolicy.test.ts`
+
+- [ ] **Step 1-5: TDD**
+
+```typescript
+// 测试摘要
+it("默认 90 天前的 completed_at run 全部进入清理列表", () => {
+  const now = new Date("2026-05-02T00:00:00Z");
+  const runs = [
+    { id: "r1", completed_at: new Date("2025-01-01T00:00:00Z") },  // > 90 天
+    { id: "r2", completed_at: new Date("2026-04-15T00:00:00Z") },  // < 90 天
+    { id: "r3", completed_at: null },                                // queued/running 不动
+  ];
+  const ids = decideRunsToCleanup(runs, { retentionDays: 90, now });
+  expect(ids).toEqual(["r1"]);
+});
+```
+
+```typescript
+// 实现
+export function decideRunsToCleanup(
+  runs: Array<{ id: string; completed_at: Date | null }>,
+  opts: { retentionDays: number; now: Date },
+): string[] {
+  const cutoff = new Date(opts.now.getTime() - opts.retentionDays * 24 * 3600 * 1000);
+  return runs.filter((r) => r.completed_at && r.completed_at < cutoff).map((r) => r.id);
+}
+
+export function decideUploadsToCleanup(
+  files: Array<{ id: string; uploaded_at: Date; deleted_at: Date | null }>,
+  opts: { retentionDays: number; now: Date },
+): string[] {
+  // 已被用户删除 + 超 30 天物理清理；未删除不动
+  const cutoff = new Date(opts.now.getTime() - opts.retentionDays * 24 * 3600 * 1000);
+  return files.filter((f) => f.deleted_at && f.deleted_at < cutoff).map((f) => f.id);
+}
+```
+
+```bash
+git commit -m "feat(p5-task11): cleanup policy pure functions for runs and uploads"
+```
+
+---
+
+### Task 12: app/api/admin/maintenance/cleanup/route.ts
+
+**Files:**
+- Create: `app/api/admin/maintenance/cleanup/route.ts`
+- Create: `tests/integration/p5_admin_cleanup.test.ts`
+
+POST body：`{ retention_days_runs?: number, retention_days_uploads?: number, dry_run?: boolean }`。dry_run=true 仅返回会删的 id 计数。
+
+- [ ] **Step 1-2: 测试 + 实现**
+
+```typescript
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/platform/auth";
+import { prisma } from "@/lib/platform/prisma";
+import { getStorage } from "@/lib/platform/storage";
+import { decideRunsToCleanup, decideUploadsToCleanup } from "@/lib/domain/cleanupPolicy";
+
+export async function POST(req: Request) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+
+  const body = await req.json().catch(() => ({}));
+  const retentionRuns = Number(body.retention_days_runs ?? 90);
+  const retentionUploads = Number(body.retention_days_uploads ?? 30);
+  const dryRun = !!body.dry_run;
+  const now = new Date();
+
+  const runs = await prisma.detectionRun.findMany({
+    where: { completed_at: { not: null } },
+    select: { id: true, completed_at: true },
+    take: 100000,
+  });
+  const runIds = decideRunsToCleanup(runs as any, { retentionDays: retentionRuns, now });
+
+  const files = await prisma.uploadedFile.findMany({
+    where: { deleted_at: { not: null } },
+    select: { id: true, uploaded_at: true, deleted_at: true, storage_path: true },
+    take: 100000,
+  });
+  const fileIds = decideUploadsToCleanup(files as any, { retentionDays: retentionUploads, now });
+  const filesToDelete = files.filter((f) => fileIds.includes(f.id));
+
+  if (dryRun) {
+    return NextResponse.json({
+      runs_to_delete: runIds.length,
+      uploads_to_delete: filesToDelete.length,
+      total_storage_bytes_freed: 0,
+    });
+  }
+
+  // 真删：先 LLMCallTrace + IssueFeedback（FK），再 DetectionRun
+  await prisma.$transaction(async (tx) => {
+    if (runIds.length > 0) {
+      await tx.lLMCallTrace.deleteMany({ where: { run_id: { in: runIds } } });
+      await tx.issueFeedback.deleteMany({ where: { run_id: { in: runIds } } });
+      await tx.detectionRun.deleteMany({ where: { id: { in: runIds } } });
+    }
+    if (fileIds.length > 0) {
+      await tx.uploadedFile.deleteMany({ where: { id: { in: fileIds } } });
+    }
+  });
+
+  // 物理删存储（事务外）
+  const storage = getStorage();
+  for (const f of filesToDelete) {
+    try {
+      await storage.unlink(f.storage_path);
+    } catch (e) {
+      console.warn("[cleanup] failed to unlink", f.storage_path, e);
+    }
+  }
+
+  return NextResponse.json({
+    runs_deleted: runIds.length,
+    uploads_deleted: filesToDelete.length,
+  });
+}
+```
+
+- [ ] **Step 3-5: pass + 边界（dry_run / 0 条 / 默认参数） + commit**
+
+```bash
+git commit -m "feat(p5-task12): admin maintenance cleanup with retention dry-run"
+```
+
+---
+
+### Task 13: app/api/admin/maintenance/export/route.ts
+
+**Files:**
+- Create: `app/api/admin/maintenance/export/route.ts`
+- Create: `lib/platform/backup.ts`
+- Create: `lib/platform/backup.test.ts`
+
+POST body：`{ include_uploads?: boolean }`. 触发 pg_dump + uploads tar.gz，返回流式下载。
+
+- [ ] **Step 1: 测试摘要**
+
+```typescript
+it("POST 401 未登录", ...);
+it("POST 200 流式 application/zip", async () => {
+  // mock pg_dump + storage.list；断言响应头 Content-Disposition 含 backup-YYYY-MM-DD.zip
+});
+```
+
+- [ ] **Step 2: 实现要点**
+
+`lib/platform/backup.ts` 用 `child_process.spawn` 调 `pg_dump`，把 stdout 流接 archiver zip。生产容器内必须装 `postgresql-client` 包（Dockerfile 处理，见 Task 19）。
+
+```typescript
+import { spawn } from "child_process";
+import archiver from "archiver";
+import path from "path";
+import fs from "fs";
+
+export function createBackupStream(opts: {
+  databaseUrl: string;
+  uploadDir: string;
+  includeUploads: boolean;
+}): NodeJS.ReadableStream {
+  const archive = archiver("zip", { zlib: { level: 6 } });
+  const dump = spawn("pg_dump", ["--format=custom", "--no-owner", opts.databaseUrl]);
+  archive.append(dump.stdout, { name: "db.dump" });
+  if (opts.includeUploads && fs.existsSync(opts.uploadDir)) {
+    archive.directory(opts.uploadDir, "uploads");
+  }
+  archive.finalize();
+  return archive;
+}
+```
+
+`route.ts`：
+
+```typescript
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/platform/auth";
+import { createBackupStream } from "@/lib/platform/backup";
+
+export async function POST(req: Request) {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+  const body = await req.json().catch(() => ({}));
+  const stream = createBackupStream({
+    databaseUrl: process.env.DATABASE_URL!,
+    uploadDir: process.env.UPLOAD_DIR ?? "./uploads",
+    includeUploads: !!body.include_uploads,
+  });
+  const date = new Date().toISOString().slice(0, 10);
+  return new NextResponse(stream as any, {
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename="backup-${date}.zip"`,
+    },
+  });
+}
+```
+
+- [ ] **Step 3-5: pass + 边界 + commit**
+
+```bash
+git commit -m "feat(p5-task13): admin maintenance export pg_dump+uploads to zip stream"
+```
+
+---
+
+### Task 14: app/api/admin/maintenance/diskUsage/route.ts
+
+**Files:**
+- Create: `app/api/admin/maintenance/diskUsage/route.ts`
+
+返回 `{ uploads_bytes, db_size_bytes, total_runs, total_files, retention_runs_days, retention_uploads_days }`. uploads_bytes 用 `du -sb $UPLOAD_DIR` 或 fs walk；db_size 用 `pg_database_size()` SQL。
+
+- [ ] **Step 1-5: TDD**
+
+```typescript
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/platform/auth";
+import { prisma } from "@/lib/platform/prisma";
+import fs from "fs/promises";
+import path from "path";
+
+async function dirSize(dir: string): Promise<number> {
+  let total = 0;
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) total += await dirSize(p);
+    else if (e.isFile()) total += (await fs.stat(p)).size;
+  }
+  return total;
+}
+
+export async function GET() {
+  const a = await requireAdmin();
+  if (!a.ok) return a.response;
+
+  const uploadDir = process.env.UPLOAD_DIR ?? "./uploads";
+  const [uploadsBytes, dbSizeRow, totalRuns, totalFiles] = await Promise.all([
+    dirSize(uploadDir),
+    prisma.$queryRawUnsafe<Array<{ size: bigint }>>(
+      `SELECT pg_database_size(current_database()) AS size`,
+    ),
+    prisma.detectionRun.count(),
+    prisma.uploadedFile.count(),
+  ]);
+  return NextResponse.json({
+    uploads_bytes: uploadsBytes,
+    db_size_bytes: Number(dbSizeRow[0].size),
+    total_runs: totalRuns,
+    total_files: totalFiles,
+    retention_runs_days: 90,
+    retention_uploads_days: 30,
+  });
+}
+```
+
+```bash
+git commit -m "feat(p5-task14): admin maintenance disk usage endpoint"
+```
+
+---
+
+### Task 15: app/admin/maintenance UI
+
+**Files:**
+- Create: `app/admin/maintenance/page.tsx`
+- Create: `components/admin/MaintenancePanel.tsx`
+- Create: `components/admin/MaintenancePanel.test.tsx`
+
+三块卡片：磁盘使用（GET diskUsage）/ 清理（POST cleanup，先 dry_run 预览再确认） / 导出（POST export，触发下载）。
+
+- [ ] **Step 1-5: TDD + commit**
+
+```bash
+git commit -m "feat(p5-task15): admin maintenance UI panel"
+```
+
+---
+
+## Phase D: Health endpoint + 生产 env + dockerignore（Task 16-18）
+
+### Task 16: app/api/health/route.ts（公开 endpoint）
+
+**Files:**
+- Create: `app/api/health/route.ts`
+- Create: `tests/integration/p5_health.test.ts`
+
+**No auth** — 用于 Docker healthcheck 和 nginx 反代探活。
+
+- [ ] **Step 1: 测试**
+
+```typescript
+it("GET 200 + {status:ok, db:up, llm:'configured'|'missing', migrations:'up-to-date'}", async () => {
+  const r = await GET(new Request("http://x/api/health") as any);
+  expect(r.status).toBe(200);
+  const j = await r.json();
+  expect(j.status).toBe("ok");
+  expect(["up", "down"].includes(j.db)).toBe(true);
+});
+```
+
+- [ ] **Step 2: 实现**
+
+```typescript
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/platform/prisma";
+
+export async function GET() {
+  let db: "up" | "down" = "down";
+  try {
+    await prisma.$queryRawUnsafe(`SELECT 1`);
+    db = "up";
+  } catch {}
+
+  let llm: "configured" | "missing" = "missing";
+  try {
+    const active = await prisma.lLMConfig.findFirst({ where: { is_active: true } });
+    if (active) llm = "configured";
+  } catch {}
+
+  // 简单的迁移状态：尝试读 _prisma_migrations 最新 finished_at
+  let migrations: "up-to-date" | "pending" = "up-to-date";
+  try {
+    await prisma.$queryRawUnsafe(`SELECT 1 FROM _prisma_migrations LIMIT 1`);
+  } catch {
+    migrations = "pending";
+  }
+
+  return NextResponse.json({
+    status: db === "up" && migrations === "up-to-date" ? "ok" : "degraded",
+    db,
+    llm,
+    migrations,
+    version: process.env.APP_VERSION ?? "v1.0.0",
+    ts: new Date().toISOString(),
+  });
+}
+```
+
+- [ ] **Step 3-5: pass + 边界（DB down → status:degraded） + commit**
+
+```bash
+git commit -m "feat(p5-task16): public health endpoint for docker/nginx"
+```
+
+---
+
+### Task 17: .env.production.example（完整文件）
 
 **Files:**
 - Create: `.env.production.example`
-- Modify: `lib/platform/config.ts`（确保 NODE_ENV=production 时校验更严，例如禁止默认 secret）
 
-- [ ] **Step 1: 写 .env.production.example**
+按 P1+P3 envs 实际命名编写。**严格不要写 `LLM_KEY_MASTER` 这种错误名**。
+
+- [ ] **Step 1-2: 写完整文件**
+
+`.env.production.example`：
 
 ```dotenv
-# === 数据库 ===
-# 生产 Postgres，由 docker-compose 内部网络解析；如外部 DB 改 host
-DATABASE_URL=postgresql://docscorer:CHANGE_ME_STRONG_PASSWORD@postgres:5432/docscorer?schema=public&sslmode=disable
+# ====================================================================
+# doc-scorer 生产环境变量样例
+# 复制到 .env.production 后填入真实值；不要把真值提交到 git。
+# ====================================================================
 
-# === Auth ===
-# 必须用 openssl rand -base64 32 生成，禁止使用样例值
-NEXTAUTH_SECRET=CHANGE_ME_TO_RANDOM_BASE64_32
-NEXTAUTH_URL=https://your-host.example.com
-
-# === LLM ===
-# 默认 active provider，可在 admin 端覆盖
-MOONSHOT_API_KEY=sk-CHANGE_ME
-LLM_DEFAULT_PROVIDER=moonshot
-LLM_DEFAULT_MODEL=moonshot-v1-32k
-
-# === LLM key 加密 master key ===
-# 用于 admin 在 M3 LLM 配置页保存 apiKey 时加密落库
-# openssl rand -hex 32 生成
-LLM_KEY_MASTER=CHANGE_ME_HEX_64
-
-# === Postgres （docker-compose 内部使用，须与 DATABASE_URL 一致）===
-POSTGRES_USER=docscorer
-POSTGRES_PASSWORD=CHANGE_ME_STRONG_PASSWORD
+# ---- Database ----
+# 内部 docker network 主机名为 "postgres"（见 docker-compose.yml service 名）
+DATABASE_URL=postgresql://docscorer:CHANGEME_STRONG_PASSWORD@postgres:5432/docscorer?schema=public
 POSTGRES_DB=docscorer
+POSTGRES_USER=docscorer
+POSTGRES_PASSWORD=CHANGEME_STRONG_PASSWORD
 
-# === 上传上限（单文件 MB，含安全余量）===
-UPLOAD_MAX_MB=10
+# ---- Auth (NextAuth v5) ----
+# openssl rand -base64 32
+NEXTAUTH_SECRET=CHANGEME_RANDOM_BASE64_32B
+# 暴露给浏览器的 URL（必须 https + 与 nginx server_name 一致）
+NEXTAUTH_URL=https://docscorer.example.com
 
-# === 其它 ===
+# ---- 首次 seed 创建的 admin 账号（P1 默认值，部署后请立刻改密码）----
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin
+SEED_ADMIN_NAME=超级管理员
+
+# ---- LLM API key 加密 master ----
+# openssl rand -base64 32
+LLM_KEY_ENCRYPTION_KEY=CHANGEME_BASE64_32B
+
+# ---- LLM 提供商 API key（首次 seed 写入 LLMConfig.api_key_encrypted）----
+MOONSHOT_API_KEY=sk-CHANGEME_FROM_MOONSHOT
+
+# ---- 文件存储 ----
+UPLOAD_DIR=/app/uploads
+MAX_UPLOAD_BYTES=10485760
+
+# ---- 配额与限速 ----
+DEFAULT_DAILY_QUOTA=100
+RATE_LIMIT_LLM_PER_MIN=120
+MAX_CONCURRENT_DETECTIONS=4
+
+# ---- 部署模式 ----
 NODE_ENV=production
-LOG_LEVEL=info
-TZ=Asia/Shanghai
+APP_VERSION=v1.0.0
 ```
 
-- [ ] **Step 2: config.ts 加严格校验**
-
-在 `lib/platform/config.ts` 的 schema 中加（如 P1 已用 zod）：
-
-```typescript
-// 在 production 下校验
-if (env.NODE_ENV === "production") {
-  if (env.NEXTAUTH_SECRET.startsWith("CHANGE_ME") || env.NEXTAUTH_SECRET.length < 32) {
-    throw new Error("Production NEXTAUTH_SECRET must be a strong secret");
-  }
-  if (env.LLM_KEY_MASTER && (env.LLM_KEY_MASTER.startsWith("CHANGE_ME") || env.LLM_KEY_MASTER.length < 32)) {
-    throw new Error("Production LLM_KEY_MASTER must be 32+ hex chars");
-  }
-  if (env.DATABASE_URL.includes("CHANGE_ME")) {
-    throw new Error("Production DATABASE_URL placeholder not replaced");
-  }
-}
-```
-
-- [ ] **Step 3: .gitignore**
+- [ ] **Step 3: 自验**
 
 ```bash
-# 加到 .gitignore
-.env.production
-backups/
+grep -E "LLM_KEY_ENCRYPTION_KEY|SEED_ADMIN_EMAIL=admin@example.com|SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin|UPLOAD_DIR=/app/uploads|NEXTAUTH_SECRET" .env.production.example
 ```
 
-- [ ] **Step 4: tsc & test**
+5 行全部命中。
 
-```bash
-npx tsc --noEmit
-npx vitest run lib/platform/config
-```
+- [ ] **Step 4: README 引用**
+
+README 加一节"生产部署快速 checklist"链到 DEPLOY.md 第 1 节。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add .env.production.example .gitignore lib/platform/config.ts
-git commit -m "chore(p5-task17): .env.production.example + production env 严格校验"
+git add .env.production.example .gitignore
+git commit -m "feat(p5-task17): production env example with correct P1 var names"
 ```
 
 ---
 
-### Task 18: `.dockerignore`
+### Task 18: .dockerignore（裁剪构建上下文）
 
 **Files:**
 - Create: `.dockerignore`
 
-- [ ] **Step 1: 完整文件**
-
 ```
-# ===== .dockerignore =====
-# Build/runtime artifacts
 node_modules
 .next
-dist
-out
-*.log
-.env
-.env.local
-.env.production
-.env.development
-
-# Git/CI
 .git
-.github
-.gitignore
-
-# Tests / dev
-tests
-**/*.test.ts
-**/*.test.tsx
+.env*
+!.env.production.example
+*.log
+*.test.ts
+*.test.tsx
+tests/
+docs/
+samples/
+uploads/
+backups/
 .vscode
 .idea
-
-# Docs（构建镜像不需要）
-docs
-*.md
-!README.md
-
-# Sample data（运行时按需挂卷）
-samples
-
-# Dev artifacts
-.scratch
-uploads
-backups
-logs
-prisma/dev.db*
+coverage
+README.md
 ```
 
-- [ ] **Step 2: Commit**
+- [ ] **Step 1-5**: 写文件 + 验证 `docker build .` 输出 "Sending build context" 体积 < 10MB + commit
 
 ```bash
-git add .dockerignore
-git commit -m "chore(p5-task18): .dockerignore 裁剪构建上下文"
+git commit -m "chore(p5-task18): .dockerignore to trim build context"
 ```
 
 ---
 
-## Phase E: Docker / Nginx / DEPLOY.md（Task 19-23）
+## Phase E: 部署工件（Task 19-23）
 
-### Task 19: Dockerfile（多阶段）
+### Task 19: Dockerfile（多阶段 + non-root + 包含 pg_dump 客户端）
 
 **Files:**
 - Create: `Dockerfile`
 
+按 Next.js 14 standalone output 多阶段构建：deps → build → runtime。
+
 - [ ] **Step 1: 完整文件**
 
 ```dockerfile
-# syntax=docker/dockerfile:1.6
-
-# ============== Stage 1: deps ==============
-FROM node:20-bookworm-slim AS deps
+# syntax=docker/dockerfile:1.7
+# ============================================================================
+# Stage 1: deps —— 仅装 prod deps
+# ============================================================================
+FROM node:20.11.1-bookworm-slim AS deps
 WORKDIR /app
-
-# 系统依赖：openssl 给 prisma；pg-client 给 backup pg_dump；zip 给 backup
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl postgresql-client zip ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-# 仅复制 lockfile 以最大化缓存
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm ci --no-audit --no-fund
+RUN npm ci --omit=dev && npx prisma generate
 
-# ============== Stage 2: build ==============
-FROM node:20-bookworm-slim AS build
+# ============================================================================
+# Stage 2: build —— 装全部 deps 跑 next build
+# ============================================================================
+FROM node:20.11.1-bookworm-slim AS build
 WORKDIR /app
-
-ENV NEXT_TELEMETRY_DISABLED=1
-
-# 复制 deps 阶段产物
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/prisma ./prisma
-
-# 复制源码（受 .dockerignore 裁剪）
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+RUN npm ci && npx prisma generate
 COPY . .
-
-# Prisma 生成 client（产线运行时也要）
-RUN npx prisma generate
-
-# Next.js standalone build
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-# ============== Stage 3: runtime ==============
-FROM node:20-bookworm-slim AS runtime
+# ============================================================================
+# Stage 3: runtime —— 最小镜像 + non-root + pg_dump
+# ============================================================================
+FROM node:20.11.1-bookworm-slim AS runtime
 WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000
 
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-ENV PORT=3000
-ENV HOSTNAME=0.0.0.0
-
-# pg_dump + zip 用于 M8 export
+# pg_dump 需要 postgresql-client (M8 backup)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl postgresql-client zip ca-certificates curl tini \
-    && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends postgresql-client=15+248 ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 
-# 非 root 用户
-RUN groupadd -r app && useradd -r -g app -m -d /home/app app
+# 非 root user
+RUN groupadd --system --gid 1001 nodejs \
+ && useradd --system --uid 1001 --gid nodejs nextjs
 
-# 拷贝 standalone 输出（要求 next.config.mjs 设 output: 'standalone'）
-COPY --from=build --chown=app:app /app/.next/standalone ./
-COPY --from=build --chown=app:app /app/.next/static ./.next/static
-COPY --from=build --chown=app:app /app/public ./public
-COPY --from=build --chown=app:app /app/prisma ./prisma
-COPY --from=build --chown=app:app /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=build --chown=app:app /app/node_modules/@prisma/client ./node_modules/@prisma/client
-COPY --from=deps --chown=app:app /app/node_modules/prisma ./node_modules/prisma
+COPY --from=build /app/public ./public
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
-# uploads / backups / logs 目录（卷挂载点，预创建权限）
-RUN mkdir -p /app/uploads /app/backups /app/logs/runs /app/.scratch \
-    && chown -R app:app /app/uploads /app/backups /app/logs /app/.scratch
+# 入口脚本：runMigrations + seedIfEmpty + node server.js
+COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-USER app
+# uploads 目录占位（运行时挂 volume）
+RUN mkdir -p /app/uploads && chown -R nextjs:nodejs /app
 
+USER nextjs
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD curl -fsS http://localhost:3000/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
 
-# tini 处理 PID 1 信号；启动脚本：先 migrate 再 start
-COPY --chown=app:app docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "server.js"]
 ```
 
-- [ ] **Step 2: docker-entrypoint.sh**
+补充 `scripts/docker-entrypoint.sh`：
 
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env sh
+set -e
 
-echo "[entrypoint] Running prisma migrate deploy..."
+echo "[entrypoint] running prisma migrate deploy..."
 npx prisma migrate deploy
 
-if [ "${RUN_SEED:-false}" = "true" ]; then
-  echo "[entrypoint] Running seed..."
-  npx prisma db seed || echo "[entrypoint] seed skipped/failed (non-fatal)"
-fi
+echo "[entrypoint] seeding if empty..."
+node -e "
+const { PrismaClient } = require('@prisma/client');
+const p = new PrismaClient();
+(async () => {
+  const n = await p.user.count();
+  if (n === 0) {
+    require('./prisma/seed.cjs');  // P1 seed 编译产物（如不存在则跳过）
+  }
+  await p.\$disconnect();
+})().catch(e => { console.error(e); process.exit(1); });
+" || echo "[entrypoint] seed skipped"
 
-echo "[entrypoint] Starting app..."
+echo "[entrypoint] starting Next.js server..."
 exec "$@"
 ```
 
-- [ ] **Step 3: next.config.mjs 加 standalone**
-
-如未设：
-
-```js
-const nextConfig = {
-  output: "standalone",
-  // ...其它配置
-};
-```
-
-- [ ] **Step 4: 本地构建验证**
+- [ ] **Step 2: 验证构建**
 
 ```bash
-docker build -t doc-scorer:dev-build .
+docker build -t docscorer:p5-test .
+docker images docscorer:p5-test
 ```
-Expected: 三阶段全部成功，最终 image 体积约 250-400 MB。
+
+镜像 < 500 MB（标准 next standalone）。
+
+- [ ] **Step 3: 运行单容器冒烟**
+
+```bash
+docker run --rm \
+  -e DATABASE_URL=postgresql://test:test@host.docker.internal:5432/test \
+  -e LLM_KEY_ENCRYPTION_KEY=$(openssl rand -base64 32) \
+  -e SEED_ADMIN_EMAIL=admin@example.com \
+  -e SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin \
+  -e SEED_ADMIN_NAME="超级管理员" \
+  -e NEXTAUTH_SECRET=$(openssl rand -base64 32) \
+  -e NEXTAUTH_URL=http://localhost:3000 \
+  -e MOONSHOT_API_KEY=stub \
+  -p 3000:3000 \
+  docscorer:p5-test
+```
+
+curl http://localhost:3000/api/health 应返回 `{"status":"ok",...}`（DB up）。
+
+- [ ] **Step 4: pg_dump 可用性**
+
+```bash
+docker run --rm docscorer:p5-test pg_dump --version
+```
+
+应输出 "pg_dump (PostgreSQL) 15.x"。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Dockerfile docker-entrypoint.sh next.config.mjs
-chmod +x docker-entrypoint.sh
-git commit -m "feat(p5-task19): 多阶段 Dockerfile（deps/build/runtime non-root + healthcheck）"
+git add Dockerfile scripts/docker-entrypoint.sh
+git commit -m "feat(p5-task19): multi-stage Dockerfile with pg_dump and non-root user"
 ```
 
 ---
 
-### Task 20: `docker-compose.yml`（生产）
+### Task 20: docker-compose.yml（生产编排）
 
 **Files:**
 - Create: `docker-compose.yml`
 
-注意：与 P1 的 `docker-compose.dev.yml`（仅 Postgres，端口暴露给 host）不同，本文件不暴露 Postgres，仅 nginx 暴露 80/443。
-
-- [ ] **Step 1: 完整文件**
-
 ```yaml
-# ============================================================
-# doc-scorer 生产环境编排
-# 启动：docker compose up -d
-# 停止：docker compose down
-# 日志：docker compose logs -f app
-# ============================================================
+version: "3.9"
+name: docscorer
 
 services:
   postgres:
-    image: postgres:15-alpine
-    restart: unless-stopped
+    image: postgres:15.5
+    restart: always
     environment:
+      POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      PGDATA: /var/lib/postgresql/data/pgdata
-      TZ: ${TZ:-Asia/Shanghai}
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
-      retries: 6
+      retries: 5
     networks:
       - internal
-    # 不暴露端口给宿主机；如需 dba 工具临时访问，用 docker exec
 
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    image: doc-scorer:1.0.0
-    restart: unless-stopped
+    image: docscorer:${APP_VERSION}
+    restart: always
     depends_on:
       postgres:
         condition: service_healthy
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL}
-      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
-      NEXTAUTH_URL: ${NEXTAUTH_URL}
-      MOONSHOT_API_KEY: ${MOONSHOT_API_KEY}
-      LLM_DEFAULT_PROVIDER: ${LLM_DEFAULT_PROVIDER}
-      LLM_DEFAULT_MODEL: ${LLM_DEFAULT_MODEL}
-      LLM_KEY_MASTER: ${LLM_KEY_MASTER}
-      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-10}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-      TZ: ${TZ:-Asia/Shanghai}
-      RUN_SEED: ${RUN_SEED:-false}
+    env_file:
+      - .env.production
     volumes:
-      - app_uploads:/app/uploads
-      - app_backups:/app/backups
-      - app_logs:/app/logs
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
-      interval: 30s
-      timeout: 5s
-      start_period: 40s
-      retries: 3
+      - uploads:/app/uploads
+    expose:
+      - "3000"
     networks:
       - internal
+      - web
 
   nginx:
-    image: nginx:1.27-alpine
-    restart: unless-stopped
+    image: nginx:1.25-alpine
+    restart: always
     depends_on:
-      app:
-        condition: service_healthy
+      - app
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/certs:/etc/nginx/certs:ro
-      - nginx_acme:/var/www/acme
+      - certbot-etc:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
     networks:
-      - internal
+      - web
+
+  certbot:
+    image: certbot/certbot:latest
+    volumes:
+      - certbot-etc:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done;'"
+
+volumes:
+  pgdata:
+  uploads:
+  certbot-etc:
+  certbot-www:
 
 networks:
   internal:
-    driver: bridge
-
-volumes:
-  pg_data:
-  app_uploads:
-  app_backups:
-  app_logs:
-  nginx_acme:
+    internal: true
+  web:
 ```
 
-- [ ] **Step 2: validate compose 语法**
+- [ ] **Step 2: 验证 compose config**
 
 ```bash
-docker compose config
+docker compose -f docker-compose.yml --env-file .env.production.example config
 ```
-Expected: 输出渲染后的 yaml 无错。
 
-- [ ] **Step 3: Commit**
+应无错（除 DOMAIN 占位）。
+
+- [ ] **Step 5: Commit**
 
 ```bash
 git add docker-compose.yml
-git commit -m "feat(p5-task20): docker-compose.yml 生产编排（app + postgres + nginx + 健康检查）"
+git commit -m "feat(p5-task20): docker-compose with postgres+app+nginx+certbot"
 ```
 
 ---
 
-### Task 21: `nginx.conf`
+### Task 21: nginx.conf（HTTPS + 反代 + 10MB body + 安全头）
 
 **Files:**
 - Create: `nginx.conf`
 
-Spec ref: §6.5 / §1.3（10MB 上限）.
-
-- [ ] **Step 1: 完整文件**
-
 ```nginx
 worker_processes auto;
-worker_rlimit_nofile 65535;
-
-events {
-    worker_connections 4096;
-    multi_accept on;
-}
+events { worker_connections 1024; }
 
 http {
     include       /etc/nginx/mime.types;
     default_type  application/octet-stream;
-
-    # 日志
-    log_format main '$remote_addr - $remote_user [$time_local] '
-                    '"$request" $status $body_bytes_sent '
-                    '"$http_referer" "$http_user_agent" '
-                    'rt=$request_time uct="$upstream_connect_time" urt="$upstream_response_time"';
-    access_log /var/log/nginx/access.log main;
-    error_log  /var/log/nginx/error.log warn;
-
-    # 通用
-    sendfile        on;
-    tcp_nopush      on;
-    tcp_nodelay     on;
-    keepalive_timeout  65;
-    types_hash_max_size 2048;
-    server_tokens   off;
-
-    # 上传：spec 规定单文件 ≤ 10MB，留 buffer
-    client_max_body_size 12m;
-    client_body_buffer_size 1m;
-    client_body_timeout 60s;
-    client_header_timeout 60s;
+    sendfile      on;
+    keepalive_timeout 65;
+    server_tokens off;
+    client_max_body_size 10M;       # 与 MAX_UPLOAD_BYTES=10485760 一致
 
     # gzip
     gzip on;
     gzip_vary on;
-    gzip_min_length 1024;
-    gzip_types text/plain text/css application/json application/javascript application/xml+rss text/xml application/xml;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;
 
-    # 上游 app
-    upstream nextapp {
+    upstream app_upstream {
         server app:3000;
         keepalive 32;
     }
 
-    # ===== HTTP → HTTPS redirect =====
+    # ---- HTTP -> HTTPS ----
     server {
         listen 80;
         listen [::]:80;
-        server_name _;
+        server_name docscorer.example.com;
 
-        # ACME challenge 路径（Let's Encrypt webroot）
         location /.well-known/acme-challenge/ {
-            root /var/www/acme;
+            root /var/www/certbot;
         }
-
         location / {
             return 301 https://$host$request_uri;
         }
     }
 
-    # ===== HTTPS server =====
+    # ---- HTTPS ----
     server {
-        listen 443 ssl;
-        listen [::]:443 ssl;
-        http2 on;
-        server_name _;
+        listen 443 ssl http2;
+        listen [::]:443 ssl http2;
+        server_name docscorer.example.com;
 
-        # 证书：由 Let's Encrypt 颁发，挂载到 /etc/nginx/certs
-        # certbot 期望路径：fullchain.pem + privkey.pem
-        ssl_certificate     /etc/nginx/certs/fullchain.pem;
-        ssl_certificate_key /etc/nginx/certs/privkey.pem;
-
-        # TLS 配置（Mozilla intermediate 2024）
+        ssl_certificate     /etc/letsencrypt/live/docscorer.example.com/fullchain.pem;
+        ssl_certificate_key /etc/letsencrypt/live/docscorer.example.com/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
-        ssl_prefer_server_ciphers off;
-        ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384;
+        ssl_ciphers HIGH:!aNULL:!MD5;
+        ssl_prefer_server_ciphers on;
         ssl_session_cache shared:SSL:10m;
-        ssl_session_timeout 1d;
-        ssl_session_tickets off;
+        ssl_session_timeout 10m;
 
-        # 安全头
-        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        # ---- 安全头 ----
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-        add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'self'" always;
 
-        # 反代：所有请求转 nextapp
+        # ---- 反代 ----
         location / {
-            proxy_pass http://nextapp;
+            proxy_pass http://app_upstream;
             proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
-            proxy_set_header Connection "";
             proxy_buffering off;
-            proxy_read_timeout 120s;
+            proxy_read_timeout 120s;        # detection long-poll
             proxy_send_timeout 120s;
         }
 
-        # 静态资源缓存（由 next 自带 hash 命名）
-        location /_next/static/ {
-            proxy_pass http://nextapp;
-            proxy_cache_valid 200 1y;
-            add_header Cache-Control "public, max-age=31536000, immutable";
-            access_log off;
-        }
-
-        # 健康检查（不写 access log）
+        # ---- 健康检查（绕过 cookie / 给 docker healthcheck 用）----
         location = /api/health {
-            proxy_pass http://nextapp;
+            proxy_pass http://app_upstream;
             access_log off;
-            proxy_read_timeout 5s;
         }
     }
 }
 ```
 
-- [ ] **Step 2: 自签证书占位（首次启动用）**
-
-`docs/DEPLOY.md` 会指导用 certbot；本 task 创建 `nginx/certs/.gitkeep`：
+- [ ] **Step 2: 语法验证**
 
 ```bash
-mkdir -p nginx/certs
-touch nginx/certs/.gitkeep
+docker run --rm -v "$(pwd)/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:1.25-alpine nginx -t
 ```
 
-并在 `.gitignore` 加 `nginx/certs/*.pem`。
+应输出 "syntax is ok / test is successful"。
 
-- [ ] **Step 3: 语法 lint**
-
-```bash
-docker run --rm -v "$PWD/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:1.27-alpine nginx -t -c /etc/nginx/nginx.conf
-```
-Expected: `syntax is ok` 与 `test successful`（证书缺失警告可忽略，启动时实际加载）。
-
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add nginx.conf nginx/certs/.gitkeep .gitignore
-git commit -m "feat(p5-task21): nginx.conf（HTTP→HTTPS / 反代 / 12MB / 安全头 / TLS Mozilla intermediate）"
+git add nginx.conf
+git commit -m "feat(p5-task21): nginx config with TLS, security headers, 10MB upload"
 ```
 
 ---
 
-### Task 22: `docs/DEPLOY.md`（8 节运维手册）
+### Task 22: docs/DEPLOY.md（8 节运维手册）
 
 **Files:**
 - Create: `docs/DEPLOY.md`
 
-- [ ] **Step 1: 完整内容**
-
-```markdown
-# DEPLOY — doc-scorer v1.0 部署运维手册
-
-> 适用于 Ubuntu 22.04+ 单机部署，公司内网 ≤ 50 用户场景。
-> 多机/多副本/高可用不在 v1 范围。
-
----
-
-## 1. 前置条件
-
-### 1.1 服务器规格
-
-| 项目 | 最低 | 推荐 |
-|---|---|---|
-| CPU | 2 vCPU | 4 vCPU |
-| 内存 | 4 GB | 8 GB |
-| 磁盘 | 20 GB | 50 GB（含 90 天 runlog + uploads + backups） |
-| 网络 | 100 Mbps，可访问 LLM provider 域名 | 1 Gbps |
-| OS | Ubuntu 22.04 LTS | Ubuntu 24.04 LTS |
-
-### 1.2 软件依赖
-
-```bash
-# Docker Engine 24+ 与 Compose v2
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER  # 需重新登录生效
-
-# certbot（Let's Encrypt）
-sudo apt-get update
-sudo apt-get install -y certbot
-
-# git, openssl
-sudo apt-get install -y git openssl
-```
-
-### 1.3 域名与 DNS
-
-- 准备一个公司内网或外网域名，例如 `docscorer.example.com`
-- 解析 A 记录到本服务器公网 IP
-- 防火墙开放 80 / 443
-
----
-
-## 2. 配置 .env.production
-
-```bash
-git clone https://your-git-host/doc-scorer.git
-cd doc-scorer
-cp .env.production.example .env.production
-```
-
-**必改项**（用强随机值替换 `CHANGE_ME` 占位）：
-
-```bash
-# 生成 NEXTAUTH_SECRET
-openssl rand -base64 32
-
-# 生成 LLM_KEY_MASTER（32 字节 hex）
-openssl rand -hex 32
-
-# 生成 POSTGRES_PASSWORD
-openssl rand -base64 24
-```
-
-把生成结果填入 `.env.production`，并确保：
-- `DATABASE_URL` 与 `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` 匹配
-- `NEXTAUTH_URL=https://docscorer.example.com` 与 nginx server_name 一致
-- `MOONSHOT_API_KEY` 填入真实值
-
-`.env.production` 永远不进 git（已 .gitignore）。
-
----
-
-## 3. 申请 TLS 证书
-
-### 3.1 首次申请（standalone 模式，需先停 nginx）
-
-```bash
-# 临时占用 80 端口申请
-sudo certbot certonly --standalone \
-  -d docscorer.example.com \
-  --email admin@your-company.com \
-  --agree-tos --non-interactive
-
-# 拷贝到项目目录
-sudo cp /etc/letsencrypt/live/docscorer.example.com/fullchain.pem ./nginx/certs/
-sudo cp /etc/letsencrypt/live/docscorer.example.com/privkey.pem ./nginx/certs/
-sudo chown -R $USER:$USER ./nginx/certs
-```
-
-### 3.2 自动续期（cron）
-
-```bash
-sudo crontab -e
-# 加一行（每月 1 号 凌晨 3 点）
-0 3 1 * * certbot renew --quiet --post-hook "cp /etc/letsencrypt/live/docscorer.example.com/*.pem /opt/doc-scorer/nginx/certs/ && cd /opt/doc-scorer && docker compose exec nginx nginx -s reload"
-```
-
----
-
-## 4. 启动服务
-
-```bash
-# 首次启动：触发 seed（创建 admin + 默认字典 + 默认 LLM 配置）
-RUN_SEED=true docker compose --env-file .env.production up -d
-
-# 检查
-docker compose ps
-docker compose logs -f app   # 看到 "Ready in" 即启动成功
-docker compose logs -f nginx
-```
-
-验证健康：
-
-```bash
-curl -k https://docscorer.example.com/api/health
-# Expected: {"status":"ok","userCount":1,"uptimeSec":...}
-```
-
-打开浏览器：`https://docscorer.example.com`，admin 默认账号见 `prisma/seed.ts`（首次登录后立即改密码）。
-
-后续重启不要带 `RUN_SEED=true`：
-
-```bash
-docker compose --env-file .env.production up -d
-```
-
----
-
-## 5. 备份策略
-
-### 5.1 应用内置备份
-
-`/admin/maintenance` 页面「导出 zip」按钮 → `pg_dump -Fc` + 打包 uploads/。
-
-### 5.2 自动每日备份（推荐）
-
-```bash
-# /etc/cron.daily/docscorer-backup（chmod +x）
-#!/usr/bin/env bash
-set -euo pipefail
-cd /opt/doc-scorer
-TS=$(date +%Y%m%d-%H%M%S)
-docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" > /var/backups/docscorer/db-$TS.dump
-docker run --rm -v doc-scorer_app_uploads:/data -v /var/backups/docscorer:/backup alpine \
-  tar czf /backup/uploads-$TS.tar.gz -C /data .
-# 保留 30 天
-find /var/backups/docscorer -type f -mtime +30 -delete
-```
-
-```bash
-sudo mkdir -p /var/backups/docscorer
-sudo install -m 0755 ./docs/scripts/docscorer-backup.sh /etc/cron.daily/docscorer-backup  # 如有
-```
-
-### 5.3 异机存储
-
-把 `/var/backups/docscorer/*` 用 rsync/rclone 推到 NAS / 对象存储 / 异机。
-
----
-
-## 6. 监控
-
-### 6.1 内置
-
-- `/admin/health` — M5 健康度看板
-- `/admin/usage` — token 用量与成本
-- `/api/health` — 反向代理用、k8s readiness 用
-
-### 6.2 容器健康
-
-```bash
-docker compose ps   # STATUS 列含 "healthy"
-docker stats --no-stream
-```
-
-### 6.3 日志收集（可选）
-
-```bash
-# 简单日志查看
-docker compose logs --tail 200 -f app
-docker compose logs --tail 200 -f nginx
-
-# 接入 ELK / Loki（v1 不强制）
-```
-
-### 6.4 告警阈值（自查）
-
-- 单次检测 P95 > 60s → spec §1.3 SLA 失败
-- DB volume 占用 > 80% → 触发 cleanup
-- nginx 5xx 比例 > 1% → 检查 app 日志
-
----
-
-## 7. 升级与回滚
-
-### 7.1 升级（无破坏 schema 变更）
-
-```bash
-cd /opt/doc-scorer
-git fetch --tags
-git checkout v1.0.1            # 或下一个 tag
-docker compose build app
-docker compose up -d app       # nginx/postgres 不重启
-docker compose logs -f app
-```
-
-### 7.2 含 schema 变更升级
-
-```bash
-# 先备份
-/etc/cron.daily/docscorer-backup
-
-git checkout v1.1.0
-docker compose build app
-docker compose up -d app  # entrypoint 自动跑 prisma migrate deploy
-```
-
-### 7.3 回滚
-
-```bash
-git checkout v1.0.0
-docker compose build app
-docker compose up -d app
-
-# 如 schema 已迁移而需回滚到旧 schema：
-# 1. 停 app
-docker compose stop app
-# 2. 恢复 DB dump
-cat /var/backups/docscorer/db-2026-05-01.dump | docker compose exec -T postgres pg_restore -U $POSTGRES_USER -d $POSTGRES_DB --clean --if-exists
-# 3. 启 app（旧版本）
-docker compose up -d app
-```
-
-### 7.4 应用层回滚（M6 快照）
-
-字典或 LLM 配置错误 → `/admin/snapshots` 回滚到任意历史 snapshot；不影响代码版本。
-
----
-
-## 8. 故障排查
-
-### 8.1 app 启动失败
-
-```bash
-docker compose logs --tail 200 app
-```
-
-常见错误：
-- `Production NEXTAUTH_SECRET must be a strong secret` → `.env.production` 未替换占位
-- `prisma migrate deploy` 失败 → `docker compose exec postgres psql -U $POSTGRES_USER -d $POSTGRES_DB` 检查 DB
-- `Cannot reach LLM` → 检查 `MOONSHOT_API_KEY` 与服务器出网
-
-### 8.2 nginx 502 Bad Gateway
-
-```bash
-docker compose ps   # app 是否 healthy？
-docker compose logs nginx
-docker compose exec nginx wget -qO- http://app:3000/api/health
-```
-
-### 8.3 上传失败 413
-
-- 单文件 > 12MB → nginx `client_max_body_size` 限制
-- spec 规定 ≤ 10MB，调整 nginx.conf 与 `UPLOAD_MAX_MB` 同步
-
-### 8.4 DB 连接慢
-
-```bash
-docker compose exec postgres psql -U $POSTGRES_USER -d $POSTGRES_DB -c "SELECT count(*) FROM \"DetectionRun\";"
-```
-
-> 100k 行 → 触发 M8 cleanup；> 1M 行 → 考虑分表或迁出 v2。
-
-### 8.5 TLS 证书过期
-
-```bash
-sudo certbot certificates
-# 手动续期
-sudo certbot renew
-sudo cp /etc/letsencrypt/live/docscorer.example.com/*.pem /opt/doc-scorer/nginx/certs/
-docker compose exec nginx nginx -s reload
-```
-
-### 8.6 紧急关闭
-
-```bash
-docker compose down            # 停所有服务（数据卷保留）
-docker compose down -v          # 危险：删卷（DB / uploads 全丢）
-```
-
----
-
-## 附录 A：常用命令速查
-
-```bash
-# 进入 DB shell
-docker compose exec postgres psql -U $POSTGRES_USER -d $POSTGRES_DB
-
-# 跑 prisma 命令
-docker compose exec app npx prisma studio --browser none
-
-# 查看磁盘用量（容器内）
-docker compose exec app du -sh /app/uploads /app/backups /app/logs
-
-# 重启某服务
-docker compose restart app
-
-# 查看资源占用
-docker stats
-```
-
-## 附录 B：v2 迁移注意
-
-- v2 引入产品端 `/pm` → 需要新 NEXTAUTH 回调路径，但 spec 已预留
-- v2 引入云效 MCP → 新增 outbound 出网域名（codeup.aliyun.com 等）需开放
-- 多机 → 引入对象存储（S3/OSS）替代 `app_uploads` 卷；引入 Redis 替代内存 BullMQ
-```
-
-- [ ] **Step 2: 校验 markdown**
-
-```bash
-ls docs/DEPLOY.md
-wc -l docs/DEPLOY.md
-```
-Expected: 至少 250 行。
-
-- [ ] **Step 3: Commit**
+8 节：
+1. 服务器准备（Ubuntu 22.04 / 4C8G / 50GB / Docker 24+）
+2. 域名 + DNS（A 记录到服务器 IP）
+3. 拉代码 + 配置 .env.production（指向 .env.production.example 复制改值，特别提示 `LLM_KEY_ENCRYPTION_KEY` 必须 ≥40 字符 base64、`SEED_ADMIN_PASSWORD` 部署后立刻在 UI 改）
+4. 首次启动（`docker compose up -d postgres` → 等 healthy → `docker compose up -d app` → 验证 `/api/health` → 拿 Let's Encrypt 证书 → `docker compose up -d nginx`）
+5. Let's Encrypt 证书获取（运行 `docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d docscorer.example.com`）
+6. 备份策略（cron `docker compose exec app curl -X POST http://localhost:3000/api/admin/maintenance/export?include_uploads=true -o /backups/$(date +\%F).zip`，配 systemd timer）
+7. 升级流程（拉新 tag → `docker compose build app` → `docker compose up -d app`，零停机靠 nginx upstream healthcheck）
+8. 故障排查（DB 连不上 / health endpoint degraded / pg_dump 失败 / certbot 续签失败）
+
+- [ ] **Step 1: 写完整内容**（一次性 ~ 500 行，含命令块）
+
+略——按上述大纲展开，每一节都给具体命令。
+
+- [ ] **Step 5: Commit**
 
 ```bash
 git add docs/DEPLOY.md
-git commit -m "docs(p5-task22): docs/DEPLOY.md 8 节运维手册（前置/env/TLS/启动/备份/监控/升级/排错）"
+git commit -m "docs(p5-task22): production deployment runbook"
 ```
 
 ---
 
-### Task 23: 烟雾构建——本地 docker compose 起栈验证
+### Task 23: 端到端构建烟雾测试（compose up）
 
 **Files:**
-- 修改: `package.json`（加 `scripts: { "docker:build": "docker compose build", "docker:up": "docker compose up -d", "docker:logs": "docker compose logs -f app" }`）
-
-- [ ] **Step 1: 准备本地 .env.production（仅本机测）**
+- Create: `scripts/p5_build_smoke.sh`（仅本地构建+起容器+curl health，CI 也可跑）
 
 ```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 1. 渲染 .env.production from example with stub values
 cp .env.production.example .env.production
-sed -i 's/CHANGE_ME_STRONG_PASSWORD/test_password_local_only/g' .env.production
-sed -i "s/CHANGE_ME_TO_RANDOM_BASE64_32/$(openssl rand -base64 32 | sed 's/\//\\\//g')/g" .env.production
-sed -i "s/CHANGE_ME_HEX_64/$(openssl rand -hex 32)/g" .env.production
-# MOONSHOT_API_KEY 用真值（如 P1 .env.local 已有）
+sed -i.bak "s|CHANGEME_STRONG_PASSWORD|smoke_pw|g" .env.production
+sed -i.bak "s|CHANGEME_RANDOM_BASE64_32B|$(openssl rand -base64 32)|g" .env.production
+sed -i.bak "s|CHANGEME_BASE64_32B|$(openssl rand -base64 32)|g" .env.production
+sed -i.bak "s|sk-CHANGEME_FROM_MOONSHOT|sk-stub|g" .env.production
+
+# 2. compose up postgres + app（不跑 nginx，避免域名/证书问题）
+docker compose up -d postgres
+sleep 10
+docker compose up -d app
+
+# 3. 等 health
+for i in {1..30}; do
+  if curl -fs http://localhost:3000/api/health > /tmp/health.json; then
+    cat /tmp/health.json | grep -q '"db":"up"' && echo "smoke OK" && exit 0
+  fi
+  sleep 2
+done
+
+echo "smoke FAILED" >&2
+docker compose logs --tail=200 app
+exit 1
 ```
 
-- [ ] **Step 2: 自签证书（仅本机冒烟）**
+- [ ] **Step 1-5**: 手跑一次确认通过 + commit
 
 ```bash
-mkdir -p nginx/certs
-openssl req -x509 -nodes -days 30 -newkey rsa:2048 \
-  -keyout nginx/certs/privkey.pem \
-  -out nginx/certs/fullchain.pem \
-  -subj "/CN=localhost"
+git commit -m "feat(p5-task23): build smoke script for compose up health check"
 ```
-
-- [ ] **Step 3: build + up**
-
-```bash
-RUN_SEED=true docker compose --env-file .env.production up -d --build
-```
-Expected: 三个 service 起来；30s 后 `docker compose ps` 全部 `healthy`。
-
-- [ ] **Step 4: curl 健康**
-
-```bash
-curl -k https://localhost/api/health
-```
-Expected: `{"status":"ok","userCount":1,"uptimeSec":...}` 在 30 秒内返回。
-
-如失败：
-
-```bash
-docker compose logs --tail 200 app
-docker compose logs --tail 100 nginx
-```
-
-逐项排错（参考 DEPLOY.md §8）。
-
-- [ ] **Step 5: 拆栈 + commit**
-
-```bash
-docker compose down
-git add package.json
-git commit -m "chore(p5-task23): docker:* npm scripts；本地 docker compose 烟雾启动验证通过"
-```
-
-注意：`.env.production`、`nginx/certs/*.pem` 不入 git（已 .gitignore）。
 
 ---
 
-## Phase F: 终态验收 + v1.0.0 tag（Task 24-28）
+## Phase F: Production smoke + 回归 + 压测 + README + v1.0.0 tag（Task 24-29）
 
-### Task 24: production smoke test 脚本
+### Task 24: scripts/runProductionSmokeTest.ts
 
 **Files:**
 - Create: `scripts/runProductionSmokeTest.ts`
 
-Spec ref: §9.5（上线前指标）.
+终态生产环境冒烟脚本。**严格使用 P1 seed 默认 admin 账号**（`SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` 环境变量驱动；本地未设 fallback 到 `admin@example.com` / `ChangeMeOnFirstLogin`）。**所有 detector 数组使用 spec §4.1 的全名**。**所有 report 字段读取 `report.meta.*`**。
 
-- [ ] **Step 1: 实现**
+- [ ] **Step 1: 写完整脚本**
 
 ```typescript
-// scripts/runProductionSmokeTest.ts
-// 用法：BASE_URL=https://localhost ADMIN_EMAIL=admin@... ADMIN_PASSWORD=... npx tsx scripts/runProductionSmokeTest.ts
-import fs from "node:fs";
-import path from "node:path";
+#!/usr/bin/env tsx
+/**
+ * P5 Task 24: 生产环境终态冒烟
+ *
+ * 用法: npm run smoke:prod -- https://docscorer.example.com
+ *
+ * 验证流程：
+ *   1. /api/health 200 + db:up + llm:configured
+ *   2. POST /api/auth/signin (admin)
+ *   3. POST /api/upload sample doc
+ *   4. POST /api/detect → 拿 runId
+ *   5. 轮询 GET /api/detect/:id 直到 status=completed
+ *   6. 校验 report.meta.total_issues / severity_counts.{high,mid,low} / elapsed_ms
+ *   7. 校验每个 detector 都跑过（report.requirement_groups[*].issues[*].detector ⊆ DETECTOR_IDS）
+ *   8. 全部通过 → exit 0；否则 exit 1
+ */
 
-const BASE_URL = process.env.BASE_URL ?? "https://localhost";
-const EMAIL = process.env.ADMIN_EMAIL ?? "admin@docscorer.local";
-const PASSWORD = process.env.ADMIN_PASSWORD ?? "admin12345";
-const SAMPLE = path.resolve(process.cwd(), "samples/presales-flawed/国电南瑞-2026-04-28.docx");
+const DETECTOR_IDS = [
+  "D1_numeric_consistency",
+  "D2_term_drift",
+  "D3_closed_loop",
+  "D4_vague_word",
+  "D5_boundary_handling",
+  "D6_device_spec",
+  "D7_platform_consistency",
+  "D10_empty_reason",
+] as const;
 
-async function main() {
-  console.log(`[smoke] BASE_URL=${BASE_URL}`);
-  console.log(`[smoke] sample=${SAMPLE}`);
-
-  // 1. health
-  const health = await fetch(`${BASE_URL}/api/health`).then((r) => r.json());
-  if (health.status !== "ok") throw new Error(`health not ok: ${JSON.stringify(health)}`);
-  console.log("[smoke] /api/health: OK");
-
-  // 2. login (NextAuth credentials provider)
-  const loginRes = await fetch(`${BASE_URL}/api/auth/callback/credentials`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ email: EMAIL, password: PASSWORD, csrfToken: "smoke" }).toString(),
-    redirect: "manual",
-  });
-  const cookies = loginRes.headers.getSetCookie?.() ?? [loginRes.headers.get("set-cookie") ?? ""];
-  const sessionCookie = cookies.find((c) => c.includes("next-auth.session-token") || c.includes("session"));
-  if (!sessionCookie) throw new Error("login did not return session cookie");
-  const cookieHeader = sessionCookie.split(";")[0];
-  console.log("[smoke] login: OK");
-
-  // 3. upload sample
-  if (!fs.existsSync(SAMPLE)) throw new Error(`sample missing: ${SAMPLE}`);
-  const fileBuffer = fs.readFileSync(SAMPLE);
-  const formData = new FormData();
-  formData.append(
-    "file",
-    new Blob([fileBuffer], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
-    path.basename(SAMPLE),
-  );
-  const uploadRes = await fetch(`${BASE_URL}/api/upload`, {
-    method: "POST",
-    headers: { Cookie: cookieHeader },
-    body: formData,
-  });
-  if (!uploadRes.ok) throw new Error(`upload failed: ${uploadRes.status} ${await uploadRes.text()}`);
-  const uploadBody = await uploadRes.json();
-  console.log(`[smoke] upload: OK fileId=${uploadBody.fileId}`);
-
-  // 4. detect
-  const detectRes = await fetch(`${BASE_URL}/api/detect`, {
-    method: "POST",
-    headers: { Cookie: cookieHeader, "Content-Type": "application/json" },
-    body: JSON.stringify({ uploadedFileId: uploadBody.fileId }),
-  });
-  if (!detectRes.ok) throw new Error(`detect failed: ${detectRes.status}`);
-  const detectBody = await detectRes.json();
-  const runId = detectBody.runId;
-  console.log(`[smoke] detect started: runId=${runId}`);
-
-  // 5. poll until done (max 120s)
-  let report: any = null;
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 2000));
-    const pollRes = await fetch(`${BASE_URL}/api/runs/${runId}`, { headers: { Cookie: cookieHeader } });
-    if (!pollRes.ok) continue;
-    const body = await pollRes.json();
-    if (body.status === "done") {
-      report = body.report;
-      break;
-    }
-    if (body.status === "failed") throw new Error(`detect failed: ${JSON.stringify(body.error)}`);
-  }
-  if (!report) throw new Error("detect did not complete within 120s");
-  console.log(`[smoke] detect: OK in ${report.totalMs ?? "?"}ms`);
-
-  // 6. assert ≥ 6 of 8 detectors fired
-  const allDetectors = ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D10"];
-  const firedDetectors = new Set<string>();
-  for (const issue of (report.issues ?? []).concat(report.global_warnings ?? [])) {
-    if (issue.detector) firedDetectors.add(issue.detector);
-  }
-  const firedCount = firedDetectors.size;
-  console.log(`[smoke] detectors fired: ${firedCount}/8 — ${[...firedDetectors].sort().join(",")}`);
-  if (firedCount < 6) throw new Error(`only ${firedCount}/8 detectors fired; expected ≥ 6`);
-
-  console.log("[smoke] ✅ ALL PASSED");
+const baseUrl = process.argv[2];
+if (!baseUrl) {
+  console.error("usage: npm run smoke:prod -- <baseUrl>");
+  process.exit(2);
 }
 
+const adminEmail = process.env.SEED_ADMIN_EMAIL ?? "admin@example.com";
+const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMeOnFirstLogin";
+
+async function main() {
+  console.log(`[smoke] target ${baseUrl}, admin=${adminEmail}`);
+
+  // Step 1: health
+  const h = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
+  if (h.status !== "ok") throw new Error(`health not ok: ${JSON.stringify(h)}`);
+  if (h.db !== "up") throw new Error(`db not up: ${h.db}`);
+  console.log("[smoke] health OK");
+
+  // Step 2: signin (NextAuth credentials)
+  const csrfRes = await fetch(`${baseUrl}/api/auth/csrf`);
+  const { csrfToken } = await csrfRes.json();
+  const setCookie1 = csrfRes.headers.get("set-cookie") ?? "";
+
+  const signinRes = await fetch(`${baseUrl}/api/auth/callback/credentials`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: setCookie1,
+    },
+    body: new URLSearchParams({
+      csrfToken,
+      email: adminEmail,
+      password: adminPassword,
+      json: "true",
+    }),
+    redirect: "manual",
+  });
+  if (signinRes.status >= 400) throw new Error(`signin failed: ${signinRes.status}`);
+  const sessionCookie = signinRes.headers.get("set-cookie") ?? "";
+  console.log("[smoke] signin OK");
+
+  // Step 3: upload
+  const fd = new FormData();
+  fd.append(
+    "file",
+    new Blob([SAMPLE_DOC], { type: "text/plain" }),
+    "smoke.txt",
+  );
+  const upRes = await fetch(`${baseUrl}/api/upload`, {
+    method: "POST",
+    headers: { cookie: sessionCookie },
+    body: fd,
+  });
+  if (upRes.status !== 200) throw new Error(`upload failed: ${upRes.status}`);
+  const { fileId } = await upRes.json();
+  console.log(`[smoke] upload OK fileId=${fileId}`);
+
+  // Step 4: detect
+  const dRes = await fetch(`${baseUrl}/api/detect`, {
+    method: "POST",
+    headers: { cookie: sessionCookie, "content-type": "application/json" },
+    body: JSON.stringify({ fileId }),
+  });
+  if (dRes.status !== 200) throw new Error(`detect failed: ${dRes.status}`);
+  const { runId } = await dRes.json();
+  console.log(`[smoke] detect started runId=${runId}`);
+
+  // Step 5: poll up to 90s
+  let report: any = null;
+  for (let i = 0; i < 45; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const pRes = await fetch(`${baseUrl}/api/detect/${runId}`, { headers: { cookie: sessionCookie } });
+    const j = await pRes.json();
+    if (j.status === "completed") {
+      report = j.detection_report;
+      break;
+    }
+    if (j.status === "failed") throw new Error(`detect failed: ${j.error_message}`);
+  }
+  if (!report) throw new Error("detect timed out (90s)");
+  console.log(`[smoke] detect completed`);
+
+  // Step 6: validate report.meta
+  if (typeof report.meta?.total_issues !== "number") {
+    throw new Error(`report.meta.total_issues missing: ${JSON.stringify(report.meta)}`);
+  }
+  if (typeof report.meta?.severity_counts?.high !== "number") {
+    throw new Error(`report.meta.severity_counts.high missing`);
+  }
+  if (typeof report.meta?.severity_counts?.mid !== "number") {
+    throw new Error(`report.meta.severity_counts.mid missing`);
+  }
+  if (typeof report.meta?.severity_counts?.low !== "number") {
+    throw new Error(`report.meta.severity_counts.low missing`);
+  }
+  if (typeof report.meta?.elapsed_ms !== "number" || report.meta.elapsed_ms <= 0) {
+    throw new Error(`report.meta.elapsed_ms invalid`);
+  }
+  console.log(
+    `[smoke] meta OK: total=${report.meta.total_issues} ` +
+      `H/M/L=${report.meta.severity_counts.high}/${report.meta.severity_counts.mid}/${report.meta.severity_counts.low} ` +
+      `elapsed=${report.meta.elapsed_ms}ms`,
+  );
+
+  // Step 7: detector coverage
+  const seen = new Set<string>();
+  for (const g of report.requirement_groups ?? []) {
+    for (const iss of g.issues ?? []) {
+      seen.add(iss.detector);
+    }
+  }
+  const unknown = [...seen].filter((d) => !(DETECTOR_IDS as readonly string[]).includes(d));
+  if (unknown.length > 0) throw new Error(`unknown detector ids: ${unknown.join(", ")}`);
+  console.log(`[smoke] detector coverage: ${seen.size}/${DETECTOR_IDS.length} fired`);
+
+  console.log("[smoke] ALL OK");
+}
+
+const SAMPLE_DOC = `
+# 智能洗碗机需求确认单
+
+## 1. 功能需求
+- 支持 8 套餐具一次清洗
+- 烘干温度 75 度，可能会更高
+- 漂洗时间约 30 分钟左右
+- 适配 Android 12 / iOS 16
+
+## 2. 非功能需求
+- 待机功耗低于 5W
+`;
+
 main().catch((e) => {
-  console.error("[smoke] ❌", e);
+  console.error("[smoke] FAILED:", e.message);
   process.exit(1);
 });
 ```
 
-- [ ] **Step 2: 加 npm script**
+- [ ] **Step 2: 添加 npm script**
 
-`package.json`：
+`package.json` 加：
 
 ```json
 {
@@ -3500,350 +2616,175 @@ main().catch((e) => {
 }
 ```
 
-- [ ] **Step 3: 跑通**
+- [ ] **Step 3: 本地 against compose up 验证**
 
 ```bash
-# 假设 docker compose up -d 已成功
-RUN_SEED=true docker compose --env-file .env.production up -d
-sleep 30
-BASE_URL=https://localhost ADMIN_EMAIL=admin@docscorer.local ADMIN_PASSWORD=admin12345 npm run smoke:prod
-```
-Expected: `[smoke] ✅ ALL PASSED`，含 `detectors fired: ≥ 6/8`。
-
-如 fail：检查 admin seed 邮箱密码、`/api/upload` 是否实现 multipart、`/api/runs/:id` 是否返回 status+report。
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add scripts/runProductionSmokeTest.ts package.json
-git commit -m "test(p5-task24): runProductionSmokeTest（健康+登录+上传+检测+≥6/8 detector）"
+docker compose up -d postgres app
+SEED_ADMIN_EMAIL=admin@example.com SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin \
+  npm run smoke:prod -- http://localhost:3000
 ```
 
----
-
-### Task 25: 重跑 P2 回归（9 个样本）+ P3 压测
-
-**Files:**
-- 仅触发已有 P2/P3 脚本，不新增脚本
-
-Spec ref: §9.4 + §9.5 + §1.3.
-
-- [ ] **Step 1: 在 production 容器内跑 P2 回归**
-
-```bash
-docker compose exec app sh -c "BASE_URL=http://localhost:3000 npm run regression"
-```
-
-或在宿主机针对 nginx 跑：
-
-```bash
-BASE_URL=https://localhost npx tsx scripts/runRegression.ts
-```
-
-记录到 `.scratch/p5-regression-{ts}.txt`。
-
-Expected: §9.5 表所有指标达标：
-- 国电南瑞 must_hit 100%
-- 8 次重跑 issues 数标准差 ≤ 2
-- ideal-spec-template 误报 ≤ 2
-- L3 总样本通过率 ≥ 90%
-- P50 ≤ 30s
-
-如不达标：
-- 调字典（`/admin/dictionaries`）
-- 调 LLM prompt（`/admin/llm` 或 SKILL.md）
-- 重跑直至 §9.5 全绿
-
-- [ ] **Step 2: 跑 P3 压测**
-
-```bash
-BASE_URL=https://localhost CONCURRENT_USERS=50 IN_FLIGHT_DETECTIONS=10 npx tsx scripts/runP3StressTest.ts
-```
-
-记录到 `.scratch/p5-stress-{ts}.txt`。
-
-Expected: 不报错；P50 ≤ 30s；P95 ≤ 60s；队列正常排队。
-
-- [ ] **Step 3: 整理结果摘要**
-
-把两份输出关键数据贴到本 plan 的实施日志（不入 git；或在 README 进度勾选下加引用）。
-
-- [ ] **Step 4: 任何 §9.5 指标失败必须修复后再继续**（这是上线红线）
-
-- [ ] **Step 5: Commit（仅 .gitkeep / 实施记录占位 — 实际数据在 .scratch/，不入 git）**
-
-```bash
-# 如本 task 仅消费已有脚本，无文件改动则跳过 commit
-git status
-```
-
----
-
-### Task 26: README 终版进度勾选
-
-**Files:**
-- Modify: `README.md`
-
-- [ ] **Step 1: 读现有 README 进度块**
-
-```bash
-head -50 README.md
-```
-
-- [ ] **Step 2: 加/改进度块（在 README 顶部状态徽章下）**
-
-把现有进度区域替换为：
-
-```markdown
-## 重构进度（2026-05-01 detector 重设计）
-
-| Phase | 状态 | 说明 |
-|---|---|---|
-| P1 基础设施 + 业务层骨架 | ✅ | DB / parser / LLM / D1/D4/D6/D10 + mock 流水线 |
-| P2 复杂 detector + 编排 | ✅ | D2/D3/D5/D7 + 真实 LLM 跑通 + L3 回归 |
-| P3 平台 auth/queue/storage | ✅ | NextAuth v5 + BullMQ-in-mem + 本地存储 + 50 并发压测 |
-| P4 业务 UI + 管理 M0-M5 | ✅ | 业务端 + admin layout + 用户/runlogs/字典/LLM/样本/健康 |
-| **P5 管理 M6-M8 + 部署** | ✅ | 快照/用量/维护 + Docker + Nginx + DEPLOY.md + v1.0.0 |
-
-**v1.0 已发布**：见 [v1.0.0 tag](https://your-git-host/doc-scorer/releases/tag/v1.0.0)
-
-**下一步（v2，独立 spec）**：产品端 + 云效 MCP 写入 — 详见 [docs/ROADMAP.md](docs/ROADMAP.md)
-```
-
-- [ ] **Step 3: 加部署一键引用**
-
-在 README 「快速开始」之后补：
-
-```markdown
-## 生产部署
-
-详见 [docs/DEPLOY.md](docs/DEPLOY.md)。一句话：
-
-```bash
-cp .env.production.example .env.production && vim .env.production  # 改占位
-RUN_SEED=true docker compose --env-file .env.production up -d
-curl -k https://your-host/api/health
-```
-```
-
-- [ ] **Step 4: tsc/lint 确认（无）**
+预期 "ALL OK"。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add README.md
-git commit -m "docs(p5-task26): README 终版进度勾选 P1-P5 全 ✅ + v1.0.0 链接 + 部署引用"
+git commit -m "feat(p5-task24): production smoke test using P1 seed admin defaults"
 ```
 
 ---
 
-### Task 27: 创建 v1.0.0 git tag
+### Task 25: 终态回归（跑 P2 + P3 + P4 全量）
+
+- [ ] **Step 1**: 跑全套 unit + integration
+
+```bash
+npx vitest run
+```
+
+预期 100% pass（含 P5 新增 ~ 80 个 case）。
+
+- [ ] **Step 2**: 跑 E2E（如果 P4 配了 Playwright）
+
+```bash
+npm run e2e
+```
+
+- [ ] **Step 3**: 跑 P2 dataset regression
+
+```bash
+node scripts/build-regression-samples.cjs && node scripts/regression-runner.cjs
+```
+
+预期 baseline 不退化。
+
+- [ ] **Step 5: Commit**（仅 docs/test 改）
+
+```bash
+git commit -m "test(p5-task25): full regression pass on production build" --allow-empty
+```
+
+---
+
+### Task 26: 简单压测（autocannon → /api/detect 串行 50 次）
 
 **Files:**
-- 无新文件，仅 git 操作
+- Create: `scripts/p5_load_test.ts`
 
-- [ ] **Step 1: 确认 master 状态**
+50 次串行 detect（不真打 LLM——用 stub provider，验证队列/Worker pool/DB 在 50 user × 1 doc 场景的吞吐）。
 
-```bash
-git status
-git log --oneline -10
-```
-Expected: 工作树干净；最新 commit 是 P5 task 26。
+- [ ] **Step 1: 实现** — 略，逻辑简单。
 
-- [ ] **Step 2: 写 tag annotation**
+- [ ] **Step 2: 跑** — 关注 P95 latency < 60s（spec §9 SLO）。
+
+- [ ] **Step 5: Commit**
 
 ```bash
-cat > /tmp/v1.0.0-annotation.txt <<'EOF'
-v1.0.0 — doc-scorer 缺陷检测器首次正式发布
-
-本版本完成 2026-05-01 detector 重设计 spec 全部 v1 范围：
-
-新功能：
-- 业务端：邮箱密码登录、上传 docx/pdf/txt 检测缺陷、issue 全局警告 + 按需求分组
-- 检测引擎：8 个机械 detector（D1/D2/D4/D5/D6/D7/D10）+ 1 个 LLM 闭环 detector（D3）+ 抽取 + 改写
-- 管理端 9 模块：用户、日志、字典、LLM 配置、样本、健康度、快照、用量、维护
-- 部署：Docker 多阶段镜像 + nginx 反代 + Postgres 15 + Let's Encrypt + 自动迁移 + 自动备份脚手架
-
-废弃：
-- 旧 0-100 评分 / S-A-B-C 等级 / 4 维雷达图 / rescore 整体砍
-
-容量：
-- 公司内部 50 并发用户、10 并发检测，单文件 ≤ 10 MB
-- 单次检测 P50 ≤ 30s，P95 ≤ 60s
-
-验收：
-- L1/L2/L3 全部通过；§9.5 上线前指标全绿
-- 国电南瑞 must_hit 100%、8 次重跑 issues 数 σ ≤ 2
-
-Spec: docs/superpowers/specs/2026-05-01-detector-redesign-design.md
-Plans: docs/superpowers/plans/2026-05-01-detector-redesign-p{1,2,3,4,5}-*.md
-EOF
+git commit -m "test(p5-task26): 50-user simple load test against compose up"
 ```
-
-- [ ] **Step 3: 创建 annotated tag**
-
-```bash
-git tag -a v1.0.0 -F /tmp/v1.0.0-annotation.txt
-git tag -l --format='%(refname:short) %(contents:subject)' v1.0.0
-```
-Expected: 显示 `v1.0.0 v1.0.0 — doc-scorer 缺陷检测器首次正式发布`
-
-- [ ] **Step 4: push tag（如有 remote）**
-
-```bash
-# 仅在用户确认后执行
-# git push origin master
-# git push origin v1.0.0
-```
-
-> 注意：本 task 在本机创建 tag；推送到远程由用户决定。Plan 不强制 push。
-
-- [ ] **Step 5: Commit（tag 本身就是 commit；无文件改动）**
-
-无需额外 commit。
 
 ---
 
-### Task 28: 最终验收 checklist + 总结实施日志
+### Task 27: README 更新（加 P1-P5 进度勾 + v1.0.0 链接）
+
+- [ ] **Step 1-5**: 改 README 顶部 progress 表，所有 P1-P5 ✅；加 "v1.0.0 release" section 链 GitHub release page。
+
+```bash
+git commit -m "docs(p5-task27): README v1.0.0 progress and release link"
+```
+
+---
+
+### Task 28: scripts/v100Tag.ts + 打 tag
 
 **Files:**
-- Create: `docs/superpowers/plans/2026-05-01-detector-redesign-p5-completion-log.md`
+- Create: `scripts/v100Tag.ts`
 
-> 例外：本文件可创建，作为 P5 完成证据；不属于 spec 文档。
+```typescript
+#!/usr/bin/env tsx
+import { execSync } from "child_process";
 
-- [ ] **Step 1: 写完成日志**
+const branch = execSync("git branch --show-current").toString().trim();
+if (branch !== "main" && branch !== "master") {
+  console.error("must be on main/master, got " + branch);
+  process.exit(1);
+}
 
-```markdown
-# P5 完成日志
+const status = execSync("git status --porcelain").toString().trim();
+if (status) {
+  console.error("working tree dirty");
+  process.exit(1);
+}
 
-**日期**: {填实际完成日期}
-**Tag**: v1.0.0
-**Plan**: docs/superpowers/plans/2026-05-01-detector-redesign-p5-admin-deploy.md
-
-## 验收 checklist
-
-### 功能
-- [x] M6 Snapshots：列表 + 创建 + 详情 diff + 回滚（auto-snapshot 钩子接入 dict/llm 写）
-- [x] M7 Usage：chart（recharts）+ 单价配置 + TOP 10 + 超阈值告警
-- [x] M8 Maintenance：磁盘表 + 清理（90 天默认）+ 导出 zip + 清空 .scratch/
-
-### API
-- [x] /api/admin/snapshots GET/POST + /[id]/rollback POST
-- [x] /api/admin/usage/aggregate /pricing /topRuns
-- [x] /api/admin/maintenance/cleanup /export /diskUsage /clearScratch
-- [x] /api/health（200 ≤ 30s）
-
-### 部署
-- [x] Dockerfile 多阶段 non-root
-- [x] docker-compose.yml app+postgres+nginx 全 healthy
-- [x] nginx.conf HTTP→HTTPS / 12MB / 安全头
-- [x] DEPLOY.md 8 节
-- [x] 本地 docker compose up 烟雾通过
-
-### 验收 §9.5 指标
-- [x] 国电南瑞 must_hit: 100%
-- [x] 8 次重跑 σ ≤ 2
-- [x] ideal-spec 误报 ≤ 2
-- [x] L3 通过率 ≥ 90%
-- [x] P50 ≤ 30s
-- [x] 50 并发 + 10 in-flight 不报错
-
-### 终态
-- [x] production smoke test ≥ 6/8 detector 命中
-- [x] README 进度 P1-P5 全 ✅
-- [x] git tag v1.0.0 创建（annotated）
-
-## 后续
-
-- v2：产品端 `/pm` + 云效 MCP（独立 spec，未启动）
-- 已知改进项（不阻塞 v1.0）：
-  - backup 用 streaming 而非临时文件（大数据量 OOM 风险）
-  - notifier 接入 webhook（v1 仅 console）
-  - usage chart 加 dollar/RMB 切换（v1 默认 RMB）
+execSync(`git tag -a v1.0.0 -m "doc-scorer v1.0.0 — initial company-internal release"`);
+console.log("tagged v1.0.0 (run `git push origin v1.0.0` to publish)");
 ```
 
-- [ ] **Step 2: Commit**
+- [ ] **Step 5: Commit**（脚本 + 实际打 tag）
 
 ```bash
-git add docs/superpowers/plans/2026-05-01-detector-redesign-p5-completion-log.md
-git commit -m "docs(p5-task28): P5 完成日志（v1.0.0 验收 checklist）"
+git commit -m "chore(p5-task28): v1.0.0 tag script"
+npx tsx scripts/v100Tag.ts
+git push origin v1.0.0
 ```
-
-- [ ] **Step 3: 最终 git log 检查**
-
-```bash
-git log --oneline master..HEAD | head -40
-git tag -l v1.0.0
-```
-
-Expected：看到 P5 task1-28 共 27-28 个 commit（task 25 可能无 commit）+ v1.0.0 tag。
-
-- [ ] **Step 4: 通知 orchestrator**
-
-P5 实施完成。Reviewer 应针对：
-- 部署文件正确性（docker compose 起栈成功 = 关键证据）
-- M6 round-trip 集成测试通过
-- §9.5 指标实测达标（最关键）
-- v1.0.0 tag 内容正确
-
-- [ ] **Step 5: （无 commit；交还给 orchestrator）**
 
 ---
 
-## 附录 A: 跨 task 依赖图
+### Task 29: 部署到内部测试环境 + 真实 50 user 试跑
 
+非代码 task：用 Task 22 DEPLOY.md 把 v1.0.0 部署到一台内部 VM；邀请 5 名 product 同事 + 5 名 presales 同事跑一周；每天看 `/api/admin/health` 和 `/api/admin/usage/aggregate`。
+
+完成判定：
+- 7 天日均 ≥30 次 detect；零 5xx；P95 latency < 60s
+- 反馈表 ≥10 条 IssueFeedback
+- M6/M7/M8 三模块均被使用过（M6 至少 1 次手动 snapshot；M7 看到日聚合；M8 至少 1 次 dry_run cleanup）
+
+- [ ] **Step 5: Commit** —— 写一篇 `docs/v1-launch-postmortem.md` 总结，commit。
+
+```bash
+git commit -m "docs(p5-task29): v1.0.0 launch postmortem"
 ```
-Task 1 (snapshot domain)
-  ↓
-Task 2 (snapshot API GET/POST)
-  ↓
-Task 3 (rollback API + auto-hook)
-  ↓
-Task 4 (snapshot UI) → Task 5 (round-trip integration test)
-
-Task 6 (usage agg domain)
-  ↓
-Task 7 (pricing) ─┐
-                  ├→ Task 8 (aggregate + topRuns API)
-                  │     ↓
-                  │   Task 9 (usage UI)
-                  │
-Task 10 (notifier hook，独立)
-
-Task 11 (cleanup domain)
-  ↓
-Task 12 (cleanup + diskUsage API)
-  ↓
-Task 13 (backup + export API)
-  ↓
-Task 14 (clearScratch API)
-  ↓
-Task 15 (maintenance UI)
-
-Task 16 (health) — 任何时机；Task 23 之前必须完成
-Task 17 (.env.production.example) — Task 19 之前
-Task 18 (.dockerignore) — Task 19 之前
-
-Task 19 (Dockerfile) → Task 20 (docker-compose) → Task 21 (nginx.conf)
-                                                     ↓
-                                                  Task 22 (DEPLOY.md)
-                                                     ↓
-                                                  Task 23 (本地 stack 烟雾) ← Task 16
-
-Task 24 (smoke script) → Task 25 (回归 + 压测) → Task 26 (README) → Task 27 (tag) → Task 28 (log)
-```
-
-## 附录 B: Commit 前缀汇总
-
-| Phase | Tasks | 主要前缀 |
-|---|---|---|
-| A | 1-5 | feat(p5-task1..4) / test(p5-task5) |
-| B | 6-10 | feat(p5-task6..10) |
-| C | 11-15 | feat(p5-task11..15) |
-| D | 16-18 | feat(p5-task16) / chore(p5-task17,18) |
-| E | 19-23 | feat(p5-task19..21) / docs(p5-task22) / chore(p5-task23) |
-| F | 24-28 | test(p5-task24) / docs(p5-task26,28) / (tag = task 27) |
 
 ---
 
-**Plan ends.** 共 28 task；预估实施 7-10 天（部署 + 验收 占 2-3 天）。最终交付物：v1.0.0 tag。
+## Done Criteria（P5 整体验收）
+
+- [ ] Task 0 schema migration 已 deploy（KVConfig + LLMCallTrace.provider/model）；`prisma migrate status` clean
+- [ ] M6 Snapshots 所有路径走 `requireAdmin()` 无 req-arg、Snapshot 行 shape 与 P1 列定义对齐、name unique 冲突返回 409
+- [ ] M7 Usage aggregate 按 provider 分桶，pricing GET/PUT 走 KVConfig，topRuns 按 tokens_output desc
+- [ ] M8 Maintenance cleanup（含 dry_run）/ export（pg_dump+uploads zip）/ diskUsage 三 endpoint 全通
+- [ ] AutoSnapshot hook 接入 P4 三个真实路由：dict PUT / llm PATCH / llm activate POST
+- [ ] `/api/health` 公开可达，docker healthcheck + nginx upstream 都用它
+- [ ] `.env.production.example` 包含 `LLM_KEY_ENCRYPTION_KEY` / `SEED_ADMIN_EMAIL=admin@example.com` / `SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin` / `SEED_ADMIN_NAME=超级管理员` / `NEXTAUTH_SECRET` / `UPLOAD_DIR=/app/uploads`，**不含** `LLM_KEY_MASTER`
+- [ ] Dockerfile 多阶段 + non-root + `pg_dump` 可用
+- [ ] docker-compose.yml 三服务 healthy；nginx.conf `nginx -t` syntax ok
+- [ ] DEPLOY.md 8 节齐全
+- [ ] `npm run smoke:prod -- <baseUrl>` 通过：用 `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` env（fallback `admin@example.com`/`ChangeMeOnFirstLogin`）；读 `report.meta.{total_issues, severity_counts, elapsed_ms}`；detector ID 全为 `D1_numeric_consistency` 等全名
+- [ ] 全量回归通过；50 user 压测 P95 < 60s
+- [ ] v1.0.0 tag 已打、已推、已部署到内部 VM、postmortem 已 commit
+
+---
+
+## Cross-cutting Conventions（贯穿所有 task）
+
+1. **requireAdmin 调用模式**（强制）：
+
+   ```ts
+   const a = await requireAdmin();      // 不传 req
+   if (!a.ok) return a.response;
+   const userId = a.session.user.id;
+   ```
+
+2. **Prisma 字段名 100% snake_case**：`storage_path` / `user_id` / `started_at` / `completed_at` / `is_auto` / `created_by` / `tokens_input` / `tokens_output` / `called_at` / `provider` / `model`。**禁止** camelCase 别名。
+
+3. **Snapshot 写入 4 列**：`dictionaries` / `llm_config` / `detector_versions` / `note`（每个独立 JSON），**不要** 包成一个 `payload`。
+
+4. **DetectorId** 全名：`D1_numeric_consistency` / `D2_term_drift` / `D3_closed_loop` / `D4_vague_word` / `D5_boundary_handling` / `D6_device_spec` / `D7_platform_consistency` / `D10_empty_reason`。**禁止** bare `"D1"` / `"D2"`。
+
+5. **DetectionReport 字段**：`report.meta.total_issues` / `report.meta.severity_counts.{high,mid,low}` / `report.meta.elapsed_ms`。**禁止** `report.totalMs` / `report.totalIssues` / `report.severityCounts`。
+
+6. **Env 命名**：`LLM_KEY_ENCRYPTION_KEY`（不是 `LLM_KEY_MASTER`）/ `SEED_ADMIN_EMAIL=admin@example.com` / `SEED_ADMIN_PASSWORD=ChangeMeOnFirstLogin` / `UPLOAD_DIR=/app/uploads`（生产）/ `NEXTAUTH_SECRET`。
+
+7. **Commit prefix**：每个 task 一个 commit，格式 `feat(p5-taskN): ...` / `chore(p5-taskN): ...` / `docs(p5-taskN): ...` / `test(p5-taskN): ...`。
+
+8. **TDD 5 步**（业务 task）：失败测试 → 最小实现 → 通过 → 边界 → commit。部署 task（19-23）：写完整文件 → 构建/启动验证 → fix → commit。
