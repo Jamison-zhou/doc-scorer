@@ -1,3 +1,6 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
+import { getConfig } from "./config";
+
 export interface LLMTraceContext {
   stage: string;
   seq?: number;
@@ -92,6 +95,33 @@ class NonRetryableHTTPError extends Error {
     this.name = "NonRetryableHTTPError";
   }
 }
+
+// ===== API Key AES 加密 =====
+
+export function encryptApiKey(plaintext: string, base64Key: string): string {
+  const key = Buffer.from(base64Key, "base64");
+  if (key.length !== 32) throw new Error(`Encryption key must be 32 bytes (got ${key.length})`);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return Buffer.concat([iv, authTag, ciphertext]).toString("base64");
+}
+
+export function decryptApiKey(encoded: string, base64Key: string): string {
+  const key = Buffer.from(base64Key, "base64");
+  if (key.length !== 32) throw new Error(`Encryption key must be 32 bytes`);
+  const buf = Buffer.from(encoded, "base64");
+  const iv = buf.subarray(0, 12);
+  const authTag = buf.subarray(12, 28);
+  const ciphertext = buf.subarray(28);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(authTag);
+  const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  return plaintext.toString("utf8");
+}
+
+// ===== Moonshot 实现 =====
 
 export class MoonshotLLMClient implements LLMClient {
   constructor(private cfg: MoonshotConfig) {}
@@ -189,4 +219,26 @@ export class MoonshotLLMClient implements LLMClient {
     }
     throw lastErr ?? new Error("Moonshot: unknown failure");
   }
+}
+
+// ===== Factory：从 DB 读 active LLMConfig 构造 client =====
+
+export async function createLLMFromActiveConfig(): Promise<LLMClient> {
+  const { db } = await import("./db");
+  const cfg = getConfig();
+  const active = await db.lLMConfig.findFirst({ where: { is_active: true } });
+  if (!active) {
+    throw new Error("No active LLMConfig in DB. Run `npm run db:seed` first.");
+  }
+  const apiKey = decryptApiKey(active.api_key_encrypted, cfg.llmEncryption.key);
+  if (active.provider === "moonshot") {
+    return new MoonshotLLMClient({
+      apiKey,
+      baseUrl: active.base_url ?? cfg.moonshot.baseUrl,
+      defaultModel: active.model,
+      defaultTemperature: active.temperature,
+      defaultTimeoutMs: active.timeout_ms,
+    });
+  }
+  throw new Error(`Unsupported provider: ${active.provider} (P1 only Moonshot; P2+ extend)`);
 }

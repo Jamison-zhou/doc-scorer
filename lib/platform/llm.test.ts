@@ -155,3 +155,25 @@ describe("platform/llm — MoonshotLLMClient", () => {
     expect(fetchMock).toHaveBeenCalledOnce(); // 不重试
   });
 });
+
+// ===== API Key AES 加解密测试 =====
+
+import { decryptApiKey, encryptApiKey } from "./llm";
+
+describe("platform/llm — encryptApiKey / decryptApiKey", () => {
+  it("encrypt then decrypt 还原原文", () => {
+    // 32 字节 base64：Buffer.alloc(32).fill('a').toString('base64')
+    const key = Buffer.alloc(32, "a").toString("base64");
+    const enc = encryptApiKey("sk-secret-12345", key);
+    const dec = decryptApiKey(enc, key);
+    expect(dec).toBe("sk-secret-12345");
+    expect(enc).not.toContain("sk-secret"); // 密文不含明文
+  });
+
+  it("不同 key 解密失败", () => {
+    const key1 = Buffer.alloc(32, "a").toString("base64");
+    const key2 = Buffer.alloc(32, "b").toString("base64");
+    const enc = encryptApiKey("sk-x", key1);
+    expect(() => decryptApiKey(enc, key2)).toThrow();
+  });
+});
