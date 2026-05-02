@@ -100,3 +100,25 @@ export async function extractText(
     `不支持的文件格式：.${ext}，请上传 PDF、Word(.docx) 或 TXT 文件`
   );
 }
+
+// === P1 task 11 新增：统一入口 + 格式标记 ===
+
+export interface ParsedDocument {
+  text: string;
+  format: "docx" | "doc" | "pdf" | "txt" | "md";
+}
+
+const SUPPORTED_FORMATS: ReadonlyArray<ParsedDocument["format"]> = ["docx", "doc", "pdf", "txt", "md"];
+
+export async function parseDocument(buf: Buffer, filename: string): Promise<ParsedDocument> {
+  if (buf.length === 0) {
+    throw new Error("Empty buffer");
+  }
+  const ext = (filename.toLowerCase().split(".").pop() ?? "") as ParsedDocument["format"];
+  if (!SUPPORTED_FORMATS.includes(ext)) {
+    throw new Error(`Unsupported format: ${ext}`);
+  }
+  // 复用现有 extractText（内部已按扩展名分派 docx/pdf/doc/txt）
+  const text = await extractText(buf, filename);
+  return { text, format: ext };
+}
