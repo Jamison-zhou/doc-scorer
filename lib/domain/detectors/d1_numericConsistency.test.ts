@@ -101,4 +101,43 @@ describe("D1 数值/量纲一致性", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].affected_seqs).toEqual([4]);
   });
+
+  it("Phase G ideal-template:同字段内不同时间窗口(15秒重试 / 30秒禁用) → 不报", () => {
+    // 这两个秒数描述的是不同业务概念(重试窗口 vs 禁用倒计时)，
+    // 同字段内同单位不同时间值不应触发"时间不一致"误报。
+    const req = baseReq({
+      seq: 1,
+      description: "允许用户在15秒内最多自动重试3次，超出后禁用按钮30秒",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("Phase G:跨字段时间不一致仍要报(name 30 秒 vs description 60 秒)", () => {
+    const req = baseReq({
+      name: "操作超时 30 秒",
+      description: "若超过 60 秒仍未响应则取消",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Phase G:同字段内不同单位时间(30 天 vs 1 月) → 仍报(精度差异)", () => {
+    const req = baseReq({
+      description: "数据保留 30 天，归档周期 1 月",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Phase G:同字段内同单位不同数值(非时间组,4个 vs 5个字段) → 仍报", () => {
+    // 非时间组(量),同字段同单位不同数值(4 vs 5)是 catering-CLIENT_B seq=4 的真缺陷
+    const req = baseReq({
+      seq: 4,
+      name: "增加四个字段",
+      description: "展示 4个 字段，列表显示 5个 字段",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues.length).toBeGreaterThanOrEqual(1);
+  });
 });

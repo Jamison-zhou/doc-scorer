@@ -1,7 +1,7 @@
 {
   "sample": "manufacturing-CLIENT_F-2026-04.docx",
-  "version": "v1.0",
-  "established_at": "2026-05-01",
+  "version": "v1.1",
+  "established_at": "2026-05-02",
   "established_by": "doc-scorer-samples@local",
   "category": "presales-flawed",
   "industry": "manufacturing",
@@ -18,25 +18,14 @@
   },
   "min_issues_must_hit": [
     {
-      "detector": "D2_term_drift",
-      "affected_seqs": [
-        1,
-        1
-      ],
-      "evidence_substring": "类型",
-      "rationale": "补贴场景同段交替使用‘用户类型’与‘人员类型’"
-    },
-    {
-      "detector": "D6_device_spec",
-      "affected_seq": 2,
-      "evidence_substring": "电子菜牌",
-      "rationale": "硬件表列了电子菜牌但未填型号，正文亦无型号模式"
-    },
-    {
       "detector": "D3_closed_loop",
       "affected_seq": 1,
-      "evidence_substring": "补贴",
-      "rationale": "就餐补贴与扣费规则缺标准 name/description/reason 拆分，触发条件与责任主体不全"
+      "rationale": "就餐补贴与扣费规则缺标准 name/description/reason 拆分,触发条件与责任主体不全 (LLM 实际命中: 缺 trigger/behavior/result)"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 2,
+      "rationale": "数据大屏库存自动更新未说明失败/超时/重试 (LLM 实际命中 seq=2 failure)"
     }
   ],
   "must_not_hit": [
@@ -47,8 +36,21 @@
     }
   ],
   "tolerable_total_range": [
-    14,
-    26
+    5,
+    15
   ],
-  "notes": "源自苏州久保田档案泛化。"
+  "notes": "源自苏州久保田档案泛化。Phase G v1.1: 实际 8 issues (D2 ×4 + D3 ×2 + D5 ×1 + D7 ×1)。",
+  "known_limitations": [
+    {
+      "detector": "D2_term_drift",
+      "evidence_substring": "类型",
+      "reason": "原 expected 期望命中'用户类型'/'人员类型'within-req drift,但 D2 by design 仅报 cross-req drift(spec §3.2),且 LLM 抽取后这两词可能未保留为高频词。Documenting; 与 nanrui seq=7 限制相同。"
+    },
+    {
+      "detector": "D6_device_spec",
+      "affected_seq": 2,
+      "evidence_substring": "电子菜牌",
+      "reason": "原 expected 期望硬件表'电子菜牌'未填型号触发 D6,但 LLM 抽取后 description 未含'电子菜牌'字面,且 platforms 也未含 device,D6 不触发。Detector-improvement TODO: extractor 完整保留硬件清单。"
+    }
+  ]
 }

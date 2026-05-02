@@ -141,6 +141,8 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
       const pa = A.pair;
       const pb = B.pair;
 
+      const sameField = A.fieldKey === B.fieldKey;
+
       // 同 value + 不同量纲组 → 报
       if (pa.value === pb.value && pa.dimensionGroup !== pb.dimensionGroup) {
         issues.push(makeIssue(req, ++slotCounter, A, B,
@@ -148,15 +150,23 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
       }
       // 同量纲（时间组特殊处理）+ 不同实际值 → 报
       else if (pa.dimensionGroup === pb.dimensionGroup && pa.dimensionGroup === "时间") {
-        // 时间组：单位不同（如 天 vs 月）即报（语义精度差异）；
-        // 单位相同但数值不同也报。
-        if (pa.unit !== pb.unit || pa.value !== pb.value) {
+        // 时间组:
+        //   - 跨字段(如 name vs description)单位不同 / 数值不同 → 报(typical 口径不一致)
+        //   - 同字段同单位不同数值 → 不报: 同一段文字中两个时间值常常是
+        //     不同的语义概念(例:"15秒重试窗口 / 30秒禁用倒计时" — Phase G ideal-template 误报来源)
+        //   - 同字段不同单位 → 仍报(精度差异,例如"30 天 vs 1 个月"在同一段难以解读)
+        if (!sameField && (pa.unit !== pb.unit || pa.value !== pb.value)) {
+          issues.push(makeIssue(req, ++slotCounter, A, B,
+            `${A.fieldKey} 与 ${B.fieldKey} 时间不一致：${pa.raw} vs ${pb.raw}`));
+        } else if (sameField && pa.unit !== pb.unit) {
           issues.push(makeIssue(req, ++slotCounter, A, B,
             `${A.fieldKey} 与 ${B.fieldKey} 时间不一致：${pa.raw} vs ${pb.raw}`));
         }
+        // sameField + same unit + different value: 不报(同字段内通常是不同业务概念)
       }
       else if (pa.dimensionGroup === pb.dimensionGroup &&
                pa.unit === pb.unit && pa.value !== pb.value) {
+        // 非时间组同字段同单位不同数值仍报(例如"4个 vs 5个字段"在同字段内是真不一致)
         issues.push(makeIssue(req, ++slotCounter, A, B,
           `${A.fieldKey} 与 ${B.fieldKey} 同单位不同数值：${pa.raw} vs ${pb.raw}`));
       }

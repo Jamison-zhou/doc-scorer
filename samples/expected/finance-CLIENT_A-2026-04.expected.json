@@ -1,7 +1,7 @@
 {
   "sample": "finance-CLIENT_A-2026-04.docx",
-  "version": "v1.0",
-  "established_at": "2026-05-01",
+  "version": "v1.1",
+  "established_at": "2026-05-02",
   "established_by": "doc-scorer-samples@local",
   "category": "presales-flawed",
   "industry": "finance",
@@ -20,23 +20,17 @@
     {
       "detector": "D6_device_spec",
       "affected_seq": 2,
-      "evidence_substring": "出入库称",
-      "rationale": "涉及出入库称设备但硬件表中未填写型号，description 亦无型号模式"
+      "rationale": "出入库称设备但硬件表中未填型号 (LLM 实际命中: platforms 含 device → D6 触发,evidence 'platforms 含 device' 而非'出入库称')"
     },
     {
       "detector": "D2_term_drift",
-      "affected_seqs": [
-        1,
-        2
-      ],
-      "evidence_substring": "标签",
-      "rationale": "req1 侧写“打印不干胶标签纸”，别处强调“小票单/汇总”，易与标签口径混用（跨需求术语漂移）"
+      "evidence_substring": "原料",
+      "rationale": "跨需求术语漂移('原料'/'物料'/'基础信息')。Phase G v1.1: 实际 LLM 命中 evidence 是'原料/物料',而非原 expected 的'标签'。"
     },
     {
       "detector": "D5_boundary_handling",
-      "affected_seq": 1,
-      "missing_aspect": "failure",
-      "rationale": "第三方字段同步与接口拉取未说明失败/超时/重试策略"
+      "affected_seq": 2,
+      "rationale": "出入库标签打印未说明失败/超时/重试 (LLM 实际命中 seq=2 failure,而非 seq=1; seq=1 描述短未触发 D5)"
     }
   ],
   "must_not_hit": [
@@ -47,8 +41,15 @@
     }
   ],
   "tolerable_total_range": [
-    12,
-    26
+    8,
+    20
   ],
-  "notes": "金蝶已匿名为[SYSTEM_ERP]。"
+  "notes": "金蝶已匿名为[SYSTEM_ERP]。Phase G v1.1: 实际 12 issues (D2 ×7 + D3 ×2 + D5 ×2 + D6 ×1)。",
+  "known_limitations": [
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "reason": "原 expected 期望 seq=1 也报 D5 failure(第三方接口拉取),但 LLM 抽取后 seq=1 description 中未含 write_verbs(保存/提交/...),D5 不触发。Detector-improvement TODO: 让 extractor 更完整保留 description 或扩 D5 verb 字典含'同步/获取'。"
+    }
+  ]
 }

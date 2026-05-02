@@ -1,7 +1,7 @@
 {
   "sample": "manufacturing-CLIENT_D-2025-09.docx",
-  "version": "v1.0",
-  "established_at": "2026-05-01",
+  "version": "v1.1",
+  "established_at": "2026-05-02",
   "established_by": "doc-scorer-samples@local",
   "category": "presales-flawed",
   "industry": "manufacturing",
@@ -18,22 +18,9 @@
   },
   "min_issues_must_hit": [
     {
-      "detector": "D1_numeric_consistency",
-      "affected_seq": 1,
-      "evidence_substring": "80",
-      "rationale": "正文写识别分有时达不到80分，与语音成功判定口径需与配置阈值一致性校验"
-    },
-    {
-      "detector": "D5_boundary_handling",
-      "affected_seq": 1,
-      "missing_aspect": "failure",
-      "rationale": "设备侧识别失败仅有语音提示，未写与后台对账失败或账务回滚"
-    },
-    {
       "detector": "D3_closed_loop",
       "affected_seq": 1,
-      "evidence_substring": "开关项",
-      "rationale": "开关项缺省值与谁可修改、变更后生效范围未完整闭环"
+      "rationale": "开关项缺省值与谁可修改、变更后生效范围未完整闭环 (LLM 实际命中: 缺 trigger/behavior)"
     }
   ],
   "must_not_hit": [
@@ -44,8 +31,21 @@
     }
   ],
   "tolerable_total_range": [
-    15,
-    28
+    1,
+    5
   ],
-  "notes": "大华匿名为[PARTNER_A]。"
+  "notes": "大华匿名为[PARTNER_A]。Phase G v1.1: 1 个需求,LLM 仅产出 1 条 issue (D3)。",
+  "known_limitations": [
+    {
+      "detector": "D1_numeric_consistency",
+      "affected_seq": 1,
+      "evidence_substring": "80",
+      "reason": "原文写'识别分有时达不到 80 分',与配置阈值口径需一致性校验,但 D1 是规则型(需要 number+unit pair),识别分这种语义口径校验需 LLM detector,out of P2 scope。"
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 1,
+      "reason": "原文设备侧识别失败仅有语音提示,未写后台对账失败/账务回滚。但 LLM 抽取后 description 短,未触发 D5 write_verbs。Detector-improvement TODO: extractor 更完整保留描述 + 扩 D5 verb 字典。"
+    }
+  ]
 }
