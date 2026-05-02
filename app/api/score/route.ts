@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
-import { extractText } from "@/lib/parseDoc";
+import { extractText } from "@/lib/platform/docParser";
 import { getSystemPrompt, buildUserMessage } from "@/lib/scorePrompt";
 import { makeRunId, hashPrompt, writeRunLog, type RunLog } from "@/lib/runLog";
 import { sanitizeProposals } from "@/lib/sanitize";
