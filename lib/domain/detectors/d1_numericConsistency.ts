@@ -117,38 +117,48 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
     { key: "reason",      text: req.reason,      pairs: extractPairs(req.reason) },
   ];
 
-  const fieldsWithPairs = fields.filter((f) => f.pairs.length > 0);
-  if (fieldsWithPairs.length < 2) return []; // 至少 2 个字段有数字才能比对
+  // Flatten all (field, pair) tuples — covers BOTH cross-field AND within-field comparisons.
+  type FieldPair = {
+    fieldKey: "name" | "description" | "reason";
+    fieldText: string;
+    pair: NumberPair;
+  };
+  const allFP: FieldPair[] = [];
+  for (const f of fields) {
+    for (const p of f.pairs) {
+      allFP.push({ fieldKey: f.key, fieldText: f.text, pair: p });
+    }
+  }
+  if (allFP.length < 2) return []; // 至少需要 2 个 number+unit pair 才能比对
 
   const issues: Issue[] = [];
   let slotCounter = 0;
 
-  for (let i = 0; i < fieldsWithPairs.length; i++) {
-    for (let j = i + 1; j < fieldsWithPairs.length; j++) {
-      const A = fieldsWithPairs[i];
-      const B = fieldsWithPairs[j];
-      for (const pa of A.pairs) {
-        for (const pb of B.pairs) {
-          // 同 value + 不同量纲组 → 报
-          if (pa.value === pb.value && pa.dimensionGroup !== pb.dimensionGroup) {
-            issues.push(makeIssue(req, ++slotCounter, A, B, pa, pb,
-              `${A.key} 与 ${B.key} 同数值不同量纲：${pa.raw} 量纲=${pa.dimensionGroup}，${pb.raw} 量纲=${pb.dimensionGroup}`));
-          }
-          // 同量纲（时间组特殊处理）+ 不同实际值 → 报
-          else if (pa.dimensionGroup === pb.dimensionGroup && pa.dimensionGroup === "时间") {
-            // 时间组：单位不同（如 天 vs 月）即报（语义精度差异）；
-            // 单位相同但数值不同也报。
-            if (pa.unit !== pb.unit || pa.value !== pb.value) {
-              issues.push(makeIssue(req, ++slotCounter, A, B, pa, pb,
-                `${A.key} 与 ${B.key} 时间不一致：${pa.raw} vs ${pb.raw}`));
-            }
-          }
-          else if (pa.dimensionGroup === pb.dimensionGroup &&
-                   pa.unit === pb.unit && pa.value !== pb.value) {
-            issues.push(makeIssue(req, ++slotCounter, A, B, pa, pb,
-              `${A.key} 与 ${B.key} 同单位不同数值：${pa.raw} vs ${pb.raw}`));
-          }
+  for (let i = 0; i < allFP.length; i++) {
+    for (let j = i + 1; j < allFP.length; j++) {
+      const A = allFP[i];
+      const B = allFP[j];
+      const pa = A.pair;
+      const pb = B.pair;
+
+      // 同 value + 不同量纲组 → 报
+      if (pa.value === pb.value && pa.dimensionGroup !== pb.dimensionGroup) {
+        issues.push(makeIssue(req, ++slotCounter, A, B,
+          `${A.fieldKey} 与 ${B.fieldKey} 同数值不同量纲：${pa.raw} 量纲=${pa.dimensionGroup}，${pb.raw} 量纲=${pb.dimensionGroup}`));
+      }
+      // 同量纲（时间组特殊处理）+ 不同实际值 → 报
+      else if (pa.dimensionGroup === pb.dimensionGroup && pa.dimensionGroup === "时间") {
+        // 时间组：单位不同（如 天 vs 月）即报（语义精度差异）；
+        // 单位相同但数值不同也报。
+        if (pa.unit !== pb.unit || pa.value !== pb.value) {
+          issues.push(makeIssue(req, ++slotCounter, A, B,
+            `${A.fieldKey} 与 ${B.fieldKey} 时间不一致：${pa.raw} vs ${pb.raw}`));
         }
+      }
+      else if (pa.dimensionGroup === pb.dimensionGroup &&
+               pa.unit === pb.unit && pa.value !== pb.value) {
+        issues.push(makeIssue(req, ++slotCounter, A, B,
+          `${A.fieldKey} 与 ${B.fieldKey} 同单位不同数值：${pa.raw} vs ${pb.raw}`));
       }
     }
   }
@@ -159,19 +169,19 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
 function makeIssue(
   req: Requirement,
   slot: number,
-  A: { key: string; text: string },
-  B: { key: string; text: string },
-  pa: NumberPair,
-  pb: NumberPair,
+  A: { fieldKey: string; fieldText: string; pair: NumberPair },
+  B: { fieldKey: string; fieldText: string; pair: NumberPair },
   message: string
 ): Issue {
+  const pa = A.pair;
+  const pb = B.pair;
   return {
     id: `D1_numeric_consistency_${req.seq}_${slot}`,
     detector: "D1_numeric_consistency",
     severity: "high",
     scope: "single",
     affected_seqs: [req.seq],
-    evidence: `${A.key}: "${evidenceSnippet(A.text, pa.raw)}" / ${B.key}: "${evidenceSnippet(B.text, pb.raw)}"`,
+    evidence: `${A.fieldKey}: "${evidenceSnippet(A.fieldText, pa.raw)}" / ${B.fieldKey}: "${evidenceSnippet(B.fieldText, pb.raw)}"`,
     message,
   };
 }

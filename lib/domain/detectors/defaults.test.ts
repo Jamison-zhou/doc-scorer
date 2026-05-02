@@ -34,9 +34,11 @@ describe("DEFAULT_DICTS shape (Task 20a — 与 prisma/seed.ts 同源)", () => {
     expect(DEFAULT_D5_DICT.multiuser_indicators.length).toBe(4);
   });
 
-  it("D6: ~19 设备词 + 2 model_patterns", () => {
-    expect(DEFAULT_D6_DICT.device_keywords.length).toBe(19);
+  it("D6: 21 设备词 + 2 model_patterns（Phase G 加 摄像机/网络摄像机）", () => {
+    expect(DEFAULT_D6_DICT.device_keywords.length).toBe(21);
     expect(DEFAULT_D6_DICT.model_patterns.length).toBe(2);
+    expect(DEFAULT_D6_DICT.device_keywords).toContain("摄像机");
+    expect(DEFAULT_D6_DICT.device_keywords).toContain("网络摄像机");
   });
 
   it("D7: 14 平台关键词", () => {

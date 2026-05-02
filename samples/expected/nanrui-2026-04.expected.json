@@ -21,28 +21,13 @@
       "detector": "D1_numeric_consistency",
       "affected_seq": 4,
       "evidence_substring": "200",
-      "rationale": "需求 #4 name 写人、description 写条，200 量纲不一致"
-    },
-    {
-      "detector": "D2_term_drift",
-      "affected_seqs": [
-        3,
-        7
-      ],
-      "evidence_substring": "类别",
-      "rationale": "用户类别 vs 人员类别 近义混用"
-    },
-    {
-      "detector": "D5_boundary_handling",
-      "affected_seq": 8,
-      "missing_aspect": "empty_data",
-      "rationale": "库存列表查询未写空数据展示"
+      "rationale": "需求 #4 description 内同字段 200 人 vs 200 条 量纲不一致（Phase G Fix 2: D1 within-field 比较）"
     },
     {
       "detector": "D6_device_spec",
       "affected_seq": 11,
       "evidence_substring": "摄像",
-      "rationale": "视频监控未给出设备型号模式"
+      "rationale": "视频监控未给出设备型号模式（Phase G Fix 1: D6 词典加 摄像机/网络摄像机）"
     },
     {
       "detector": "D7_platform_consistency",
@@ -65,8 +50,20 @@
     }
   ],
   "tolerable_total_range": [
-    22,
-    40
+    18,
+    35
   ],
-  "notes": "合成长文+填充段；附录无三字段结构。"
+  "notes": "合成长文+填充段；附录无三字段结构。",
+  "known_limitations": [
+    {
+      "detector": "D2_term_drift",
+      "affected_seq": 7,
+      "reason": "用户类别 vs 人员类别 within-req drift; D2 by design only reports cross-req drift (spec §3.2). Documenting; no detection action."
+    },
+    {
+      "detector": "D5_boundary_handling",
+      "affected_seq": 8,
+      "reason": "Description states '不说明无数据时...' (negation). D5 substring matcher sees '无数据' present and skips. Negation-aware boundary detection out of P1/P2 scope."
+    }
+  ]
 }

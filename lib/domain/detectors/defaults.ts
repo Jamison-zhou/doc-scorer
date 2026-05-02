@@ -55,7 +55,8 @@ export const DEFAULT_D5_DICT: D5BoundaryDict = {
 
 export const DEFAULT_D6_DICT: D6DeviceDict = {
   device_keywords: [
-    "摄像头", "打印机", "秤", "电子秤", "读卡器", "PDA", "扫码枪",
+    "摄像头", "网络摄像机", "摄像机",
+    "打印机", "秤", "电子秤", "读卡器", "PDA", "扫码枪",
     "扫描仪", "感应器", "传感器", "门禁", "闸机", "终端机", "POS",
     "显示屏", "广告机", "对讲机", "巡检仪", "标签机",
   ],
