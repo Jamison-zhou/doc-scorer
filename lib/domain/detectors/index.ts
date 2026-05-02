@@ -1,25 +1,26 @@
 // lib/domain/detectors/index.ts
 import type { Issue, Requirement } from "../types";
 import { detectD1NumericConsistency } from "./d1_numericConsistency";
+import { detectD2TermDrift } from "./d2_termDrift";
 import { detectD4VagueWord } from "./d4_vagueWord";
 import { detectD5Boundary } from "./d5_boundary";
 import { detectD6Device } from "./d6_device";
 import { detectD7Platform } from "./d7_platform";
 import { detectD10EmptyReason } from "./d10_emptyReason";
-import type { D4VagueWordDict, D5BoundaryDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
+import type { D2TermDriftDict, D4VagueWordDict, D5BoundaryDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
 
 export interface CodeDetectorDicts {
+  d2: D2TermDriftDict;
   d4: D4VagueWordDict;
   d5: D5BoundaryDict;
   d6: D6DeviceDict;
   d7: D7PlatformDict;
   d10: D10EmptyReasonDict;
-  // P2 加：d2
 }
 
 /**
- * 跑所有代码侧 detector（P2 含 D1/D4/D5/D6/D7/D10），按 seq 串行（耗时 < 50ms）。
- * D2 在 P2 后续加入。
+ * 跑所有代码侧 detector（P2 含 D1/D2/D4/D5/D6/D7/D10），按 seq 串行（耗时 < 50ms）。
+ * D2 是跨需求 detector,签名特殊:接收 Requirement[],在 per-req 循环外单独调用。
  * D3（LLM detector）由调用方单独编排，不在此处。
  */
 export async function runCodeDetectors(
@@ -27,6 +28,7 @@ export async function runCodeDetectors(
   dicts: CodeDetectorDicts
 ): Promise<Issue[]> {
   const all: Issue[] = [];
+  // per-req detectors
   for (const req of requirements) {
     all.push(...detectD1NumericConsistency(req));
     all.push(...detectD4VagueWord(req, dicts.d4));
@@ -35,6 +37,8 @@ export async function runCodeDetectors(
     all.push(...detectD7Platform(req, dicts.d7));
     all.push(...detectD10EmptyReason(req, dicts.d10));
   }
+  // 跨需求 detector(D2)
+  all.push(...detectD2TermDrift(requirements, dicts.d2));
   return all;
 }
 

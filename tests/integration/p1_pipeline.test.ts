@@ -55,6 +55,10 @@ describe("P1 端到端流水线（mock LLM）", () => {
     const start = Date.now();
     const doc = await extractDocument("一些原始文本", llm);
     const issues = await runCodeDetectors(doc.requirements, {
+      d2: {
+        synonym_pairs: [],
+        noise_blacklist: ["使用", "系统"],
+      },
       d4: { words: ["适当", "尽快", "相关"] },
       d5: {
         empty_data_keywords: ["为空"],
@@ -110,6 +114,10 @@ describe("P1 端到端流水线（mock LLM）", () => {
     ]);
 
     const dicts = {
+      d2: {
+        synonym_pairs: [],
+        noise_blacklist: ["使用", "系统"],
+      },
       d4: { words: ["适当"] },
       d5: {
         empty_data_keywords: ["为空"],

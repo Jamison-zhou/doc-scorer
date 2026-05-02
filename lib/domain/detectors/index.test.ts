@@ -2,9 +2,13 @@
 import { describe, it, expect } from "vitest";
 import { runCodeDetectors } from "./index";
 import type { Requirement } from "../types";
-import type { D4VagueWordDict, D5BoundaryDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
+import type { D2TermDriftDict, D4VagueWordDict, D5BoundaryDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
 
 const stubDicts = {
+  d2: {
+    synonym_pairs: [{ a: "用户", b: "人员", mode: "equivalent" }],
+    noise_blacklist: ["使用", "系统"],
+  } as D2TermDriftDict,
   d4: { words: ["适当", "尽快"] } as D4VagueWordDict,
   d5: {
     empty_data_keywords: ["为空", "占位"],
@@ -82,5 +86,18 @@ describe("detectors/index — runCodeDetectors", () => {
     const issues = await runCodeDetectors(reqs, stubDicts);
     const ids = issues.map((i) => i.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("D2 跨需求漂移触发,scope=cross", async () => {
+    const reqs: Requirement[] = [
+      baseReq({ seq: 1, description: "用户类别配置" }),
+      baseReq({ seq: 2, description: "用户类别新增" }),
+      baseReq({ seq: 3, description: "人员类别管理" }),
+      baseReq({ seq: 4, description: "人员类别审批" }),
+    ];
+    const issues = await runCodeDetectors(reqs, stubDicts);
+    const d2 = issues.filter((i) => i.detector === "D2_term_drift");
+    expect(d2.length).toBeGreaterThanOrEqual(1);
+    expect(d2[0].scope).toBe("cross");
   });
 });
