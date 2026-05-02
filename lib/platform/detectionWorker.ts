@@ -1,0 +1,198 @@
+/**
+ * lib/platform/detectionWorker.ts
+ *
+ * Detection job 处理函数(P3 Task 11 — plan 中的 Task 12 "Worker handler")。
+ *
+ * 职责
+ * ----
+ * 单 job 全流程编排:
+ *   1. DB.status: queued → running(更新 started_at)
+ *   2. storage.read 拿 docx/pdf/txt buffer
+ *   3. parseDocument 抽文本(P1)
+ *   4. createLLMFromActiveConfig / 测试 llmFactory 拿基础 LLM client
+ *   5. bindLLMToRun 包装 LLM client:
+ *      - 每次 call 前 await llmTokenBucket.consume(1) 全局限流(spec §1.3)
+ *      - call 完成后写一行 LLMCallTrace(spec §4.2),关联 run_id
+ *      - traceContext 自动注入 runId,避免业务层重复传
+ *   6. runDetectionPipeline(parsed.text, llm) 调 P2 流水线
+ *   7. 聚合 LLMCallTrace 拿 token 总用量
+ *   8. DB.status: running → completed,写报告 + 扁平 meta 字段(severity_counts /
+ *      total_issues / llm_calls / total_tokens_*)
+ *
+ * 失败路径(任意 step throw):
+ *   - 区分阶段(parse / pipeline)便于运维定位
+ *   - DB.status → failed + error_message + completed_at
+ *   - notifyAdmin('error', ...) 触发通知
+ *   - 不重新 throw — queue 框架的 onError 只是 fallback,handler 自己负责状态机闭环
+ *
+ * 设计要点
+ * --------
+ * - llmFactory option 是测试 seam:单测注入 MockLLMClient,生产走 createLLMFromActiveConfig
+ * - bindLLMToRun 通过 wrapper 模式集成 token bucket,**不修改 llm.ts**(P1 接口稳定)
+ * - LLMCallTrace 写入失败不影响主流程(运维 trace 不能反向阻断业务)
+ * - bucketSkip option:测试可以注入 noop bucket 跳过限流(MockLLMClient 不需要限流)
+ *
+ * 与 plan 的对应
+ * --------------
+ * Plan §Task 12 Step 2 蓝图为基底,补充:
+ *   - llmTokenBucket.consume() 集成(plan 标注在 rateLimit.ts 注释要求 worker 调,
+ *     最优放置点为 bindLLMToRun wrapper — 每次 LLM call 都过限流闸)
+ *   - tokenBucket option 为测试用 seam(等价 llmFactory 的设计)
+ */
+
+import { db } from "./db";
+import { getStorage } from "./storage";
+import { parseDocument } from "./docParser";
+import { runDetectionPipeline } from "@/lib/domain/pipeline";
+import {
+  createLLMFromActiveConfig,
+  type LLMClient,
+  type LLMCallOptions,
+  type LLMCallResult,
+} from "./llm";
+import type { DetectionJob } from "./queue";
+import { notifyAdmin } from "./notifier";
+import { llmTokenBucket, type TokenBucket } from "./rateLimit";
+
+export interface ProcessDetectionJobOptions {
+  /**
+   * 测试期注入:替代生产环境的 createLLMFromActiveConfig。
+   * 不传时走默认路径(从 DB active LLMConfig 读 key)。
+   * 单测应该总是传入 MockLLMClient 工厂避免打真 Moonshot API。
+   */
+  llmFactory?: () => Promise<LLMClient>;
+  /**
+   * 测试期注入:替代默认全局 llmTokenBucket。
+   * 不传走默认进程级单例(spec §1.3 RATE_LIMIT_LLM_PER_MIN)。
+   * 单测可注入 noop bucket 避免依赖 fake timer(MockLLMClient 不需要限流)。
+   */
+  tokenBucket?: TokenBucket;
+}
+
+/**
+ * 包装基础 LLM client:
+ *   - 每次 call 前先 await bucket.consume(1)(全局 LLM 限流)
+ *   - traceContext.runId 自动绑本 job
+ *   - call 完成后写 LLMCallTrace 行(spec §4.2)
+ */
+function bindLLMToRun(
+  base: LLMClient,
+  runId: string,
+  bucket: TokenBucket,
+): LLMClient {
+  return {
+    async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
+      // 1. 限流:LLM 调用前先消费一个 token
+      // 超时(>30s 拿不到)由 bucket throw RateLimitTimeoutError —— 让外层 catch 把整个 run 标 failed
+      await bucket.consume(1);
+
+      // 2. 实际调用,traceContext.runId 自动绑定
+      const result = await base.call<T>({
+        ...opts,
+        traceContext: { ...(opts.traceContext ?? { stage: "unknown" }), runId },
+      });
+
+      // 3. 写 LLMCallTrace(失败不影响主流程)
+      try {
+        await db.lLMCallTrace.create({
+          data: {
+            run_id: runId,
+            stage: opts.traceContext?.stage ?? "unknown",
+            seq: opts.traceContext?.seq ?? null,
+            system_prompt: opts.system,
+            user_prompt: opts.user,
+            response: result.text,
+            tokens_input: Math.round(result.usage.input),
+            tokens_output: Math.round(result.usage.output),
+            elapsed_ms: result.elapsed_ms,
+          },
+        });
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error(`[detectionWorker] LLMCallTrace write failed for run=${runId}:`, e);
+      }
+
+      return result;
+    },
+  };
+}
+
+export async function processDetectionJob(
+  job: DetectionJob,
+  options: ProcessDetectionJobOptions = {},
+): Promise<void> {
+  const storage = getStorage();
+  const bucket = options.tokenBucket ?? llmTokenBucket;
+
+  // Step 1:queued → running
+  await db.detectionRun.update({
+    where: { id: job.runId },
+    data: { status: "running", started_at: new Date() },
+  });
+
+  try {
+    // Step 2:读 file row 拿 storage_path
+    const file = await db.uploadedFile.findUnique({ where: { id: job.fileId } });
+    if (!file) throw new Error(`UploadedFile ${job.fileId} not found`);
+
+    // Step 3:storage.read
+    const buf = await storage.read(file.storage_path);
+
+    // Step 4:parseDocument(P1)
+    // P1 parseDocument 接受 filename(按扩展名分派),不是 mime type
+    const parsed = await parseDocument(buf, file.filename);
+
+    // Step 5:LLM client + token bucket + trace 包装
+    const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
+    const llm = bindLLMToRun(baseLlm, job.runId, bucket);
+
+    // Step 6:跑 P2 pipeline
+    const report = await runDetectionPipeline(parsed.text, llm);
+
+    // Step 7:聚合 token 用量(spec §4.2 LLMCallTrace 表)
+    const tokenAgg = await db.lLMCallTrace.aggregate({
+      where: { run_id: job.runId },
+      _sum: { tokens_input: true, tokens_output: true },
+    });
+
+    // Step 8:running → completed,写扁平 meta 字段
+    await db.detectionRun.update({
+      where: { id: job.runId },
+      data: {
+        status: "completed",
+        completed_at: new Date(),
+        // Prisma Json 列接受任意 serializable 对象
+        detection_report: report as unknown as object,
+        total_issues: report.meta.total_issues,
+        high_count: report.meta.severity_counts.high,
+        mid_count: report.meta.severity_counts.mid,
+        low_count: report.meta.severity_counts.low,
+        llm_calls: report.meta.llm_calls,
+        total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
+        total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
+      },
+    });
+  } catch (err) {
+    const msg = (err as Error)?.message ?? String(err);
+    // 区分阶段便于运维排查 — parse 错误来自 docParser
+    const stage =
+      msg.startsWith("Empty buffer") || msg.startsWith("Unsupported format") || msg.includes("文件解析失败") || msg.includes(".doc 文件解析失败")
+        ? "parse"
+        : "pipeline";
+    await db.detectionRun.update({
+      where: { id: job.runId },
+      data: {
+        status: "failed",
+        completed_at: new Date(),
+        error_message: `${stage}: ${msg}`,
+      },
+    });
+    await notifyAdmin("error", `detection run ${job.runId} failed (${stage})`, {
+      runId: job.runId,
+      userId: job.userId,
+      fileId: job.fileId,
+      error: msg,
+    });
+    // 不 re-throw — queue 框架不需要再处理(handler 自己已写 DB.status=failed)
+  }
+}
