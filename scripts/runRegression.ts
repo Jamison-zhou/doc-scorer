@@ -22,6 +22,11 @@ import { runDetectionPipeline } from "../lib/domain/pipeline";
 import { DEFAULT_DICTS } from "../lib/domain/detectors/defaults";
 import { matchExpected } from "./lib/regressionMatcher";
 import type { ExpectedSpec, MatchResult } from "./lib/regressionMatcher";
+import type { DetectionReport } from "../lib/domain/types";
+
+// Phase G Task 20b: 把 detection report 一并落盘,便于离线 calibration。
+// MatchResult + 全量 detection report(global_warnings + requirement_groups + meta)。
+type ResultWithReport = MatchResult & { report: DetectionReport };
 
 const SAMPLES_ROOT = path.resolve(__dirname, "..", "samples");
 const FLAWED_DIR = path.join(SAMPLES_ROOT, "presales-flawed");
@@ -58,7 +63,7 @@ async function runOne(
   docxPath: string,
   expectedPath: string,
   basename: string
-): Promise<MatchResult> {
+): Promise<ResultWithReport> {
   console.log(`\n--- Running ${basename} ---`);
   const buf = await fs.readFile(docxPath);
   // P1 parseDocument 返回 { text, format }；流水线接受 string
@@ -77,7 +82,7 @@ async function runOne(
   if (!result.passed) {
     for (const v of result.violations) console.log(`    - ${v}`);
   }
-  return result;
+  return { ...result, report };
 }
 
 async function main() {
@@ -103,7 +108,7 @@ async function main() {
     process.exit(0);
   }
 
-  const results: MatchResult[] = [];
+  const results: ResultWithReport[] = [];
   for (const s of targets) {
     try {
       results.push(await runOne(s.docxPath, s.expectedPath, s.basename));
@@ -116,6 +121,19 @@ async function main() {
         total_issues: 0,
         total_in_range: false,
         violations: [`exception: ${e instanceof Error ? e.message : String(e)}`],
+        // 异常路径下,report 用空骨架占位以便 dump 时类型一致
+        report: {
+          project_name: "",
+          global_warnings: [],
+          requirement_groups: [],
+          meta: {
+            total_issues: 0,
+            severity_counts: { high: 0, mid: 0, low: 0 },
+            elapsed_ms: 0,
+            llm_calls: 0,
+            detector_versions: {},
+          },
+        },
       });
     }
   }
