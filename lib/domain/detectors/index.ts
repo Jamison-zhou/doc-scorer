@@ -56,13 +56,47 @@ export async function runLLMDetectors(
   return runD3Batch(requirements, llm);
 }
 
-/** 从 configStore 加载所有字典（P2 版本，含 D1/D4/D5/D6/D7/D10）。
- *  Task 15 deferred for Docker — this function will fail at runtime until P3 Task 15 lands.
- *  Tests use stubDicts directly via runCodeDetectors, NOT this function.
+/** 从 configStore 加载所有字典（P3 Task 18 e2e 顺手补全）。
+ *
+ * 加载顺序(per detector):
+ *   1. 从 DB Dictionary 表按 detector_id 查最新一行 → content 当字典(JSON 列)
+ *   2. DB 没行 → fallback DEFAULT_*_DICT(代码常量,与 P2 regression 同源)
+ *
+ * 这样设计兼容三种部署形态:
+ *   - 全新 DB(刚 migrate,Dictionary 表空)→ 全部走 DEFAULT,业务可跑
+ *   - 部分 detector 已 admin 修改(seed 后 update 过)→ 修改的走 DB,其他走 DEFAULT
+ *   - 完全 seed 完毕 → 全部走 DB,生产路径
+ *
+ * detector_id 与 Dictionary.detector_id 字段约定:小写 d2/d4/d5/d6/d7/d10。
+ * Dictionary.@@unique([detector_id, name]) 允许同一 detector 多份字典(版本/AB),
+ * 当前 Slim 实现取 updated_at desc 第一行(最新);未来 admin 端再做 active 标记。
  */
 export async function loadDictsFromConfigStore(): Promise<CodeDetectorDicts> {
-  throw new Error(
-    "configStore not yet implemented (P3 will implement when Docker DB is set up). " +
-    "Tests must construct dicts manually."
-  );
+  const { db } = await import("@/lib/platform/db");
+  const {
+    DEFAULT_D2_DICT,
+    DEFAULT_D4_DICT,
+    DEFAULT_D5_DICT,
+    DEFAULT_D6_DICT,
+    DEFAULT_D7_DICT,
+    DEFAULT_D10_DICT,
+  } = await import("./defaults");
+
+  async function pick<T>(detectorId: string, fallback: T): Promise<T> {
+    const row = await db.dictionary.findFirst({
+      where: { detector_id: detectorId },
+      orderBy: { updated_at: "desc" },
+      select: { content: true },
+    });
+    return row ? (row.content as T) : fallback;
+  }
+
+  return {
+    d2: await pick("d2", DEFAULT_D2_DICT),
+    d4: await pick("d4", DEFAULT_D4_DICT),
+    d5: await pick("d5", DEFAULT_D5_DICT),
+    d6: await pick("d6", DEFAULT_D6_DICT),
+    d7: await pick("d7", DEFAULT_D7_DICT),
+    d10: await pick("d10", DEFAULT_D10_DICT),
+  };
 }
