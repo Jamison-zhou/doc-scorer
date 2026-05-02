@@ -43,13 +43,9 @@ next-env.d.ts
 .scratch/*
 !.scratch/.gitkeep
 *.log
-error.log
 
 # P1 增加：TS 增量缓存
 tsconfig.tsbuildinfo
 
 # P1 增加：上传文件（P3 引入但提前预留）
 uploads/
-
-# P1 增加：环境
-.env.local
