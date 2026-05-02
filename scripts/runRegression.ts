@@ -11,6 +11,9 @@
 //
 // Phase G(P2 Task 20):Docker/DB 未装时,字典与 LLM 都从代码常量/env 读取,
 // 不依赖 DB。等 P3 Docker 装好+seed 完成,再切回 createLLMFromActiveConfig + configStore。
+import { config as loadDotenv } from "dotenv";
+loadDotenv({ path: ".env.local" });
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseDocument } from "../lib/platform/docParser";
