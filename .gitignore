@@ -54,3 +54,6 @@ uploads/
 
 # Claude Code session lock (auto-generated, machine-local)
 .claude/scheduled_tasks.lock
+
+# Claude Code agent worktrees (本地隔离工作区)
+.claude/worktrees/
