@@ -3174,13 +3174,30 @@ git commit -m "fix(p2-task21): 调整 <detector>/<expected> 使 L3 9 样本全�
 # 前置：Task 20 必须 PASS
 git log --oneline -1 | grep -q "p2-task20" && echo "Task 20 already in history" || echo "Task 20 not yet committed — abort"
 
-# 列出对要删模块/类型的所有引用
-grep -rln "@/lib/auditTable\|@/lib/validateIssue" app/ lib/ components/ 2>/dev/null
+# 列出对要删模块/类型的所有引用（含一并要删的 dead-code 文件触及的类型）
+grep -rln "@/lib/auditTable\|@/lib/validateIssue\|@/lib/resolveFinal\|@/lib/sanitize\|@/lib/sessionStore\|@/lib/synthesizeDoc" app/ lib/ components/ 2>/dev/null
 grep -rln "FullResult\|Dimension\|Grade\|AuditEntry\|AuditVerdict\|total_score\|audit_table" app/ lib/ components/ 2>/dev/null
 grep -rln "ReviewWorkbench\|ProposalCard\|ReviewProgress\|Suggestion\|ScoreCircle" app/ components/ 2>/dev/null
+grep -rln "RequirementProposal\|ProposalReview\|Extraction\b" app/ lib/ components/ 2>/dev/null
 ```
 
-预期残余引用全部落在 `app/page.tsx`、`app/api/export/route.ts`、5 个评分 components；不应在 `lib/domain/`、`lib/platform/`、`app/api/detect/`、`app/api/runlogs/` 中出现。
+预期残余引用全部落在：
+- `app/page.tsx`、`app/api/export/route.ts`（Step 4 删）
+- 5 个评分 components（Step 2 删）
+- 6 个 lib 文件（Step 5 删——见下表，因 Step 6 移除 RequirementProposal/ProposalReview/Extraction 类型后即变 orphan，且它们的消费者已在 Step 2/5 删完）
+
+**Step 5 一并要删的 dead-code 文件（reviewer iter 2 发现）**：
+
+| 文件 | 引用了 lib/types 的类型 | 当前消费者 | 删除原因 |
+|---|---|---|---|
+| `lib/resolveFinal.ts` | `RequirementProposal`, `ProposalReview` | `components/ReviewWorkbench.tsx`（Step 2 删） | 唯一消费者删后变 orphan |
+| `lib/resolveFinal.test.ts` | 同上 | 测试本身 | 跟随源文件 |
+| `lib/sanitize.ts` | `RequirementProposal` | `app/api/score/route.ts`（Task 17 改 410） | orphan |
+| `lib/sessionStore.ts` | `ProposalReview` | `components/ReviewWorkbench.tsx`（Step 2 删） | orphan |
+| `lib/sessionStore.test.ts` | 同上 | 测试本身 | 跟随源文件 |
+| `lib/synthesizeDoc.ts` | `Extraction`, `Requirement`（旧形态） | `app/api/rescore/route.ts`（Step 5 删） | orphan |
+
+不应在 `lib/domain/`、`lib/platform/`、`app/api/detect/`、`app/api/runlogs/`（v2）中出现任何残余引用。
 
 - [ ] **Step 2: 删 5 个评分 components**
 
@@ -3221,13 +3238,28 @@ git rm app/api/export/route.ts
 # 顺手 grep 确认无人 import 这个 route 路径
 ```
 
-- [ ] **Step 5: 删 4 个 lib 文件 + rescore 路由**
+- [ ] **Step 5: 删 lib 文件 + rescore 路由 + 6 个 orphan dead-code 文件**
 
 ```bash
+# 评分核心模块
 git rm lib/auditTable.ts lib/auditTable.test.ts
 git rm lib/validateIssue.ts lib/validateIssue.test.ts
-git rm -r app/api/rescore/        # 若存在
+
+# rescore 路由（Step 2 已删 ReviewWorkbench，此处删 API 端）
+git rm -r app/api/rescore/        # 若不存在则跳过
+
+# 6 个 orphan dead-code 文件（旧"提案-审核"流程的产物，消费者已在 Step 2/5 删）
+# - resolveFinal: 把多个 proposal 解析为最终内容，唯一消费者 ReviewWorkbench 已删
+# - sanitize: proposal 文本清洗，唯一消费者 score route 已在 Task 17 改 410
+# - sessionStore: proposal review 状态机，唯一消费者 ReviewWorkbench 已删
+# - synthesizeDoc: proposal 合成完整 doc，唯一消费者 rescore route 上一行已删
+git rm lib/resolveFinal.ts lib/resolveFinal.test.ts
+git rm lib/sanitize.ts
+git rm lib/sessionStore.ts lib/sessionStore.test.ts
+git rm lib/synthesizeDoc.ts
 ```
+
+> **注**：reviewer iter 2 发现这 6 个文件 import `lib/types.ts` 中即将被 Step 6 移除的旧类型（`RequirementProposal` / `ProposalReview` / 旧 `Extraction`），不一并删会让 Step 7 的 tsc 失败。这些都是"提案-审核"旧流程留下的孤儿，新架构（detector-driven）完全不需要。
 
 - [ ] **Step 6: 精简 `lib/types.ts`**
 

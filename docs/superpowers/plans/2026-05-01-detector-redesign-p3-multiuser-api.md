@@ -1394,14 +1394,57 @@ git commit -m "feat(p3-task11): in-memory DetectionQueue + worker pool (max 10 c
 - [ ] **Step 1: 写测试（端到端用 mock LLM）**
 
 ```ts
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { prisma } from './db';
 import { processDetectionJob } from './detectionWorker';
-import { LocalDiskStorage } from './storage';
+import { MockLLMClient, type LLMClient } from './llm';
 
 const ROOT = path.join(process.cwd(), '.scratch', 'worker-test');
+
+/**
+ * 测试用 LLM 工厂：返回 MockLLMClient，覆盖 P2 流水线全部 3 个 stage
+ * （extract / d3 / rewrite）。worker 不通过 createLLMFromActiveConfig 创建
+ * 真 client，而是接受 llmFactory 参数注入——本测试就靠这个 seam。
+ */
+function makeTestLLMFactory(): () => Promise<LLMClient> {
+  return async () =>
+    new MockLLMClient([
+      // Stage 1: extract
+      {
+        match: (o) => o.traceContext?.stage === 'extract',
+        respond: () => ({
+          text: '{}',
+          json: {
+            project_name: '测试',
+            requirements: [
+              {
+                seq: 1,
+                name: '用户管理',
+                platforms: ['web'],
+                description: '系统支持登录',
+                reason: '权限管控需求',
+              },
+            ],
+          },
+        }),
+      },
+      // Stage 3: d3 (closed-loop check) — accept all as closed
+      {
+        match: (o) => o.traceContext?.stage === 'd3',
+        respond: () => ({
+          text: '{}',
+          json: { closed_loop: true, missing_aspects: [], evidence: '完整' },
+        }),
+      },
+      // Stage 5: rewrite — empty (no issues to rewrite for closed-loop=true case)
+      {
+        match: (o) => o.traceContext?.stage === 'rewrite',
+        respond: () => ({ text: '{}', json: { suggestions: [] } }),
+      },
+    ]);
+}
 
 describe('processDetectionJob (mock LLM)', () => {
   let userId: string;
@@ -1439,7 +1482,8 @@ describe('processDetectionJob (mock LLM)', () => {
 
   it('moves run through queued → running → completed and writes report', async () => {
     process.env.UPLOAD_DIR = ROOT;
-    await processDetectionJob({ runId, userId, fileId });
+    // 注入 MockLLMClient，避免打真 Moonshot API
+    await processDetectionJob({ runId, userId, fileId }, { llmFactory: makeTestLLMFactory() });
     const run = await prisma.detectionRun.findUnique({ where: { id: runId } });
     expect(run?.status).toBe('completed');
     expect(run?.detection_report).toBeTruthy();
@@ -1451,17 +1495,20 @@ describe('processDetectionJob (mock LLM)', () => {
     expect(run?.mid_count).not.toBeNull();
     expect(run?.low_count).not.toBeNull();
     expect(run?.llm_calls).not.toBeNull();
+    // 验证 LLMCallTrace 行已写入并关联 run_id
+    const traces = await prisma.lLMCallTrace.findMany({ where: { run_id: runId } });
+    expect(traces.length).toBeGreaterThan(0);
   });
 
   it('on parser error → status=failed with error_message', async () => {
-    // 写损坏文件
+    // 写空文件（P1 parseDocument 对 empty buffer 抛 "Empty buffer"）
     await fs.writeFile(path.join(ROOT, 'u-w', 'f-w.txt'), Buffer.from(''));
     await prisma.detectionRun.update({ where: { id: runId }, data: { status: 'queued' } });
     process.env.UPLOAD_DIR = ROOT;
-    await processDetectionJob({ runId, userId, fileId });
+    await processDetectionJob({ runId, userId, fileId }, { llmFactory: makeTestLLMFactory() });
     const run = await prisma.detectionRun.findUnique({ where: { id: runId } });
     expect(run?.status).toBe('failed');
-    expect(run?.error_message).toBeTruthy();
+    expect(run?.error_message).toMatch(/^parse:/); // 阶段标识应为 parse
   });
 });
 ```
@@ -1473,9 +1520,23 @@ import { prisma } from './db';
 import { getStorage } from './storage';
 import { parseDocument } from './docParser';                        // P1
 import { runDetectionPipeline } from '@/lib/domain/pipeline';       // P2 task 15 实际导出名
-import { createLLMFromActiveConfig, type LLMClient } from './llm';  // P1
+import {
+  createLLMFromActiveConfig,
+  type LLMClient,
+  type LLMCallOptions,
+  type LLMCallResult,
+} from './llm';                                                     // P1
 import type { DetectionJob } from './queue';
 import { notifyAdmin } from './notifier';
+
+export interface ProcessDetectionJobOptions {
+  /**
+   * 测试期注入：替代生产环境的 createLLMFromActiveConfig。
+   * 不传时走默认路径（从 DB active LLMConfig 读 key）。
+   * 单测应该总是传入 MockLLMClient 工厂避免打真 Moonshot API。
+   */
+  llmFactory?: () => Promise<LLMClient>;
+}
 
 /**
  * 包装 P1 LLMClient，使其每次 call 的 traceContext.runId 自动绑定本 job，
@@ -1484,8 +1545,8 @@ import { notifyAdmin } from './notifier';
  */
 function bindLLMToRun(base: LLMClient, runId: string): LLMClient {
   return {
-    async call(opts) {
-      const result = await base.call({
+    async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
+      const result = await base.call<T>({
         ...opts,
         traceContext: { ...(opts.traceContext ?? { stage: 'unknown' }), runId },
       });
@@ -1513,7 +1574,10 @@ function bindLLMToRun(base: LLMClient, runId: string): LLMClient {
   };
 }
 
-export async function processDetectionJob(job: DetectionJob): Promise<void> {
+export async function processDetectionJob(
+  job: DetectionJob,
+  options: ProcessDetectionJobOptions = {}
+): Promise<void> {
   const storage = getStorage();
   await prisma.detectionRun.update({
     where: { id: job.runId },
@@ -1527,7 +1591,8 @@ export async function processDetectionJob(job: DetectionJob): Promise<void> {
     // P1 parseDocument 接受 filename（按扩展名分派），不是 mime type
     // 返回 ParsedDocument = { text, format }，pipeline 只消费 text 字段
     const parsed = await parseDocument(buf, file.filename);
-    const baseLlm = await createLLMFromActiveConfig();
+    // 测试期通过 options.llmFactory 注入 MockLLMClient；生产期默认从 DB active LLMConfig 创建
+    const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
     const llm = bindLLMToRun(baseLlm, job.runId);
     const report = await runDetectionPipeline(parsed.text, llm);
 
@@ -1573,8 +1638,8 @@ export async function processDetectionJob(job: DetectionJob): Promise<void> {
 > **关键字段映射**（spec §4.1 是契约）：
 > - `report.meta.total_issues` / `report.meta.severity_counts.{high,mid,low}` / `report.meta.llm_calls` —— 直接来自 DetectionReport.meta
 > - `total_tokens_input` / `total_tokens_output` —— spec 没把 token 总量放进 DetectionReport，而是放在 `LLMCallTrace` 表（spec §4.2）；worker 落库前用 `prisma.lLMCallTrace.aggregate({ _sum })` 聚合得到
-> - **注意**：worker 必须在调 `runFullPipeline` 时把 `runId` 传入，使其内部 LLM 调用 trace 关联到本次 run，否则 token 聚合得到 0
-> - `runFullPipeline` 是 P2 task 15 落地的导出函数，签名以 P2 plan 为准
+> - **注意**：worker 必须用 `bindLLMToRun(baseLlm, job.runId)` 包装基础 LLM 客户端，使每次 LLM 调用的 trace 关联到本次 run（写入 LLMCallTrace 表），否则 token 聚合得到 0
+> - `runDetectionPipeline` 是 P2 task 15 落地的导出函数，签名为 `(rawText: string, llm: LLMClient) => Promise<DetectionReport>`，本 task 直接复用，不修改 P2 签名
 
 - [ ] **Step 3: 跑测试（绿）**
 
