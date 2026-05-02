@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { MockLLMClient, isLLMResultJson } from "./llm";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MockLLMClient, MoonshotLLMClient, isLLMResultJson } from "./llm";
 
 describe("platform/llm — MockLLMClient", () => {
   it("按预设响应返回文本", async () => {
@@ -43,5 +43,115 @@ describe("platform/llm — MockLLMClient", () => {
     });
     expect(r.trace?.stage).toBe("extract");
     expect(r.trace?.runId).toBe("r1");
+  });
+});
+
+// ===== Moonshot 实现测试 =====
+
+describe("platform/llm — MoonshotLLMClient", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("成功调用返回 text 与 token 用量", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: "hello world" } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      }),
+    });
+    global.fetch = fetchMock as any;
+
+    const client = new MoonshotLLMClient({
+      apiKey: "sk-test",
+      baseUrl: "https://api.moonshot.cn/v1",
+      defaultModel: "moonshot-v1-8k",
+    });
+    const r = await client.call({ system: "sys", user: "hi" });
+    expect(r.text).toBe("hello world");
+    expect(r.usage).toEqual({ input: 10, output: 5 });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("jsonSchema 提供时自动 parse JSON", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '{"a":1,"b":"x"}' } }],
+        usage: { prompt_tokens: 1, completion_tokens: 1 },
+      }),
+    }) as any;
+
+    const client = new MoonshotLLMClient({
+      apiKey: "sk-test",
+      baseUrl: "https://api.moonshot.cn/v1",
+      defaultModel: "moonshot-v1-8k",
+    });
+    const r = await client.call<{ a: number; b: string }>({
+      system: "",
+      user: "x",
+      jsonSchema: { type: "object" },
+    });
+    expect(r.json).toEqual({ a: 1, b: "x" });
+  });
+
+  it("429 自动重试，第 3 次成功", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 429, text: async () => "rate limit" })
+      .mockResolvedValueOnce({ ok: false, status: 429, text: async () => "rate limit" })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: "ok" } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1 },
+        }),
+      });
+    global.fetch = fetchMock as any;
+
+    const client = new MoonshotLLMClient({
+      apiKey: "sk-test",
+      baseUrl: "https://api.moonshot.cn/v1",
+      defaultModel: "moonshot-v1-8k",
+    });
+    const r = await client.call({ system: "", user: "x", retries: 2 });
+    expect(r.text).toBe("ok");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("超过重试次数仍失败抛错", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: async () => "boom",
+    }) as any;
+
+    const client = new MoonshotLLMClient({
+      apiKey: "sk-test",
+      baseUrl: "https://api.moonshot.cn/v1",
+      defaultModel: "moonshot-v1-8k",
+    });
+    await expect(client.call({ system: "", user: "x", retries: 1 })).rejects.toThrow(/500/);
+  });
+
+  it("400 不重试", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: async () => "bad request",
+    });
+    global.fetch = fetchMock as any;
+
+    const client = new MoonshotLLMClient({
+      apiKey: "sk-test",
+      baseUrl: "https://api.moonshot.cn/v1",
+      defaultModel: "moonshot-v1-8k",
+    });
+    await expect(client.call({ system: "", user: "x", retries: 3 })).rejects.toThrow(/400/);
+    expect(fetchMock).toHaveBeenCalledOnce(); // 不重试
   });
 });
