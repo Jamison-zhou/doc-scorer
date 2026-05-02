@@ -1,7 +1,9 @@
 // lib/domain/detectors/index.ts
 import type { Issue, Requirement } from "../types";
+import type { LLMClient } from "@/lib/platform/llm";
 import { detectD1NumericConsistency } from "./d1_numericConsistency";
 import { detectD2TermDrift } from "./d2_termDrift";
+import { runD3Batch } from "./d3_closedLoop";
 import { detectD4VagueWord } from "./d4_vagueWord";
 import { detectD5Boundary } from "./d5_boundary";
 import { detectD6Device } from "./d6_device";
@@ -40,6 +42,18 @@ export async function runCodeDetectors(
   // 跨需求 detector(D2)
   all.push(...detectD2TermDrift(requirements, dicts.d2));
   return all;
+}
+
+/**
+ * 跑所有 LLM 侧 detector（P2 仅 D3）。与 runCodeDetectors 平行,
+ * 调用方负责合并两侧的 issues。空 reqs 不调 LLM。
+ */
+export async function runLLMDetectors(
+  requirements: Requirement[],
+  llm: LLMClient
+): Promise<Issue[]> {
+  if (requirements.length === 0) return [];
+  return runD3Batch(requirements, llm);
 }
 
 /** 从 configStore 加载所有字典（P2 版本，含 D1/D4/D5/D6/D7/D10）。

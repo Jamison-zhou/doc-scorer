@@ -101,3 +101,33 @@ describe("detectors/index — runCodeDetectors", () => {
     expect(d2[0].scope).toBe("cross");
   });
 });
+
+import { runLLMDetectors } from "./index";
+import { MockLLMClient } from "@/lib/platform/llm";
+
+describe("runLLMDetectors(D3 编排)", () => {
+  it("空 reqs → 空 issues,不调 LLM", async () => {
+    const llm = new MockLLMClient([]);
+    const issues = await runLLMDetectors([], llm);
+    expect(issues).toEqual([]);
+  });
+
+  it("跑 D3 over N 条需求", async () => {
+    const llm = new MockLLMClient([
+      { match: (o) => o.traceContext?.stage === "d3",
+        respond: (o) => ({
+          text: "{}",
+          json: o.user.includes("seq=2")
+            ? { closed_loop: false, missing_aspects: ["actor"], evidence: "" }
+            : { closed_loop: true, missing_aspects: [], evidence: "" },
+        }) },
+    ]);
+    const reqs: Requirement[] = [
+      baseReq({ seq: 1, description: "..." }),
+      baseReq({ seq: 2, description: "..." }),
+    ];
+    const issues = await runLLMDetectors(reqs, llm);
+    expect(issues.length).toBe(1);
+    expect(issues[0].detector).toBe("D3_closed_loop");
+  });
+});
