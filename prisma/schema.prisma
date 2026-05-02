@@ -1,0 +1,181 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  presales
+  product
+  admin
+}
+
+enum DetectionStatus {
+  queued
+  running
+  completed
+  failed
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  role          Role
+  password_hash String
+  is_active     Boolean   @default(true)
+  daily_quota   Int       @default(100)
+  created_at    DateTime  @default(now())
+  last_login_at DateTime?
+  org_id        String?
+
+  uploaded_files UploadedFile[]
+  detection_runs DetectionRun[]
+  feedbacks      IssueFeedback[]
+}
+
+model Session {
+  id         String   @id
+  user_id    String
+  expires_at DateTime
+}
+
+model UploadedFile {
+  id           String    @id @default(cuid())
+  user_id      String
+  filename     String
+  size         Int
+  mime_type    String
+  storage_path String
+  uploaded_at  DateTime  @default(now())
+  deleted_at   DateTime?
+
+  user           User           @relation(fields: [user_id], references: [id])
+  detection_runs DetectionRun[]
+}
+
+model DetectionRun {
+  id                  String          @id @default(cuid())
+  user_id             String
+  file_id             String
+  status              DetectionStatus @default(queued)
+  started_at          DateTime?
+  completed_at        DateTime?
+  total_issues        Int?
+  high_count          Int?
+  mid_count           Int?
+  low_count           Int?
+  llm_calls           Int?
+  total_tokens_input  Int?
+  total_tokens_output Int?
+  detection_report    Json?
+  error_message       String?
+
+  user       User            @relation(fields: [user_id], references: [id])
+  file       UploadedFile    @relation(fields: [file_id], references: [id])
+  llm_traces LLMCallTrace[]
+  feedbacks  IssueFeedback[]
+
+  @@index([user_id, completed_at])
+}
+
+model LLMCallTrace {
+  id            String   @id @default(cuid())
+  run_id        String
+  stage         String
+  seq           Int?
+  system_prompt String
+  user_prompt   String
+  response      String
+  tokens_input  Int
+  tokens_output Int
+  elapsed_ms    Int
+  error         String?
+  called_at     DateTime @default(now())
+
+  run DetectionRun @relation(fields: [run_id], references: [id])
+}
+
+model Dictionary {
+  id          String   @id @default(cuid())
+  detector_id String
+  name        String
+  content     Json
+  version     Int      @default(1)
+  updated_by  String
+  updated_at  DateTime @updatedAt
+
+  history DictionaryHistory[]
+
+  @@unique([detector_id, name])
+}
+
+model DictionaryHistory {
+  id            String   @id @default(cuid())
+  dictionary_id String
+  version       Int
+  content       Json
+  diff          Json
+  changed_by    String
+  changed_at    DateTime @default(now())
+
+  dictionary Dictionary @relation(fields: [dictionary_id], references: [id])
+}
+
+model LLMConfig {
+  id                String   @id @default(cuid())
+  name              String   @unique
+  provider          String
+  base_url          String?
+  api_key_encrypted String
+  model             String
+  temperature       Float    @default(0)
+  timeout_ms        Int      @default(30000)
+  retries           Int      @default(2)
+  is_active         Boolean  @default(false)
+  // is_active 唯一性：应用层 (M3 路由) 用 transaction 保证全表至多一行 is_active=true
+  updated_by        String
+  updated_at        DateTime @updatedAt
+}
+
+model Snapshot {
+  id                String   @id @default(cuid())
+  name              String   @unique
+  dictionaries      Json
+  llm_config        Json
+  detector_versions Json
+  note              String?
+  is_auto           Boolean  @default(false)
+  created_by        String
+  created_at        DateTime @default(now())
+}
+
+model Sample {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  category        String
+  storage_path    String
+  expected_issues Json
+  uploaded_by     String
+  uploaded_at     DateTime @default(now())
+}
+
+model IssueFeedback {
+  id                String   @id @default(cuid())
+  run_id            String
+  issue_id          String
+  user_id           String
+  is_false_positive Boolean
+  note              String?
+  created_at        DateTime @default(now())
+
+  run  DetectionRun @relation(fields: [run_id], references: [id])
+  user User         @relation(fields: [user_id], references: [id])
+
+  @@unique([run_id, issue_id, user_id])
+}

@@ -49,3 +49,5 @@ tsconfig.tsbuildinfo
 
 # P1 增加：上传文件（P3 引入但提前预留）
 uploads/
+
+/lib/generated/prisma
