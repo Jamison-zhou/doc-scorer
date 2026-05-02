@@ -87,4 +87,56 @@ describe("P2 8 detector 端到端(mock LLM)", () => {
     expect(report.global_warnings.length).toBeGreaterThanOrEqual(1);
     expect(report.requirement_groups.length).toBe(3);
   });
+
+  it("rewriter 写入所有 issue 的 suggestion", async () => {
+    const reqs: Requirement[] = [
+      {
+        seq: 1,
+        name: "X",
+        platforms: [],
+        description: "适当处理",
+        reason: "客户要求",
+      },
+    ];
+
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d3",
+        respond: () => ({ text: "{}", json: { closed_loop: true, missing_aspects: [], evidence: "" } }),
+      },
+      {
+        match: (o) => o.traceContext?.stage === "rewrite",
+        respond: (o) => {
+          const ids = (o.user.match(/"id":\s*"([^"]+)"/g) ?? []).map((m) =>
+            m.match(/"([^"]+)"$/)![1]
+          );
+          return {
+            text: "{}",
+            json: { suggestions: ids.map((id) => ({ id, suggestion: `请补充:${id}` })) },
+          };
+        },
+      },
+    ]);
+
+    const codeIssues = await runCodeDetectors(reqs, dicts);
+    const llmIssues = await runLLMDetectors(reqs, llm);
+    const allIssues = [...codeIssues, ...llmIssues];
+
+    const report = aggregateReport(
+      { project_name: "test", requirements: reqs },
+      allIssues,
+      { llm_calls: 0, elapsed_ms: 0 }
+    );
+    const { applyRewrites } = await import("@/lib/domain/rewriter");
+    await applyRewrites(report, llm);
+
+    const total = report.global_warnings.length +
+      report.requirement_groups.reduce((s, g) => s + g.issues.length, 0);
+    expect(total).toBeGreaterThan(0);
+    // 每个 issue 都该有 suggestion
+    for (const i of report.global_warnings) expect(i.suggestion).toBeTruthy();
+    for (const g of report.requirement_groups) {
+      for (const i of g.issues) expect(i.suggestion).toBeTruthy();
+    }
+  });
 });
