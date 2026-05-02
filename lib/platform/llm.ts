@@ -221,7 +221,35 @@ export class MoonshotLLMClient implements LLMClient {
   }
 }
 
-// ===== Factory：从 DB 读 active LLMConfig 构造 client =====
+// ===== Factory：从 env 直接构造 client（Phase G 回归 + 单脚本调用用，无 DB 依赖）=====
+
+/**
+ * 从 env 构造 LLM client。读 LLM_PROVIDER（"xiaomi" | "moonshot"），
+ * 然后用对应的 *_API_KEY / *_BASE_URL / *_DEFAULT_MODEL 三件套构造。
+ * MoonshotLLMClient 实际是 OpenAI-compatible client，对 Xiaomi MiMo 同样适用。
+ */
+export function createLLMFromEnv(): LLMClient {
+  const cfg = getConfig();
+  if (cfg.defaultProvider === "xiaomi") {
+    if (!cfg.xiaomi) throw new Error("XIAOMI_API_KEY not set");
+    return new MoonshotLLMClient({
+      apiKey: cfg.xiaomi.apiKey,
+      baseUrl: cfg.xiaomi.baseUrl,
+      defaultModel: cfg.xiaomi.defaultModel,
+    });
+  }
+  if (cfg.defaultProvider === "moonshot") {
+    if (!cfg.moonshot) throw new Error("MOONSHOT_API_KEY not set");
+    return new MoonshotLLMClient({
+      apiKey: cfg.moonshot.apiKey,
+      baseUrl: cfg.moonshot.baseUrl,
+      defaultModel: cfg.moonshot.defaultModel,
+    });
+  }
+  throw new Error(`Unknown provider: ${cfg.defaultProvider}`);
+}
+
+// ===== Factory：从 DB 读 active LLMConfig 构造 client（运行时主路径，需 DB）=====
 
 export async function createLLMFromActiveConfig(): Promise<LLMClient> {
   const { db } = await import("./db");
@@ -231,14 +259,25 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
     throw new Error("No active LLMConfig in DB. Run `npm run db:seed` first.");
   }
   const apiKey = decryptApiKey(active.api_key_encrypted, cfg.llmEncryption.key);
+
+  // OpenAI-compatible providers：moonshot / xiaomi 共用同一 client class（仅 base URL 不同）
   if (active.provider === "moonshot") {
     return new MoonshotLLMClient({
       apiKey,
-      baseUrl: active.base_url ?? cfg.moonshot.baseUrl,
+      baseUrl: active.base_url ?? cfg.moonshot?.baseUrl ?? "https://api.moonshot.cn/v1",
       defaultModel: active.model,
       defaultTemperature: active.temperature,
       defaultTimeoutMs: active.timeout_ms,
     });
   }
-  throw new Error(`Unsupported provider: ${active.provider} (P1 only Moonshot; P2+ extend)`);
+  if (active.provider === "xiaomi") {
+    return new MoonshotLLMClient({
+      apiKey,
+      baseUrl: active.base_url ?? cfg.xiaomi?.baseUrl ?? "https://api.xiaomimimo.com/v1",
+      defaultModel: active.model,
+      defaultTemperature: active.temperature,
+      defaultTimeoutMs: active.timeout_ms,
+    });
+  }
+  throw new Error(`Unsupported provider: ${active.provider} (supported: moonshot, xiaomi)`);
 }
