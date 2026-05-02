@@ -90,3 +90,16 @@ describe("D5 边界处理缺失", () => {
     expect(issues.every((i) => i.scope === "single")).toBe(true);
   });
 });
+
+describe("D5 真实样本 fixture", () => {
+  it("nanrui-2026-04 seq=1(新增用户)应同时报 empty_data/failure/concurrency", () => {
+    const req = baseReq({
+      seq: 1,
+      name: "新增用户",
+      description: "管理员新增用户信息,提交后保存到数据库,多用户并行操作",
+      reason: "为系统初始化用户库",
+    });
+    const issues = detectD5Boundary(req, dict);
+    expect(issues.length).toBeGreaterThanOrEqual(2);
+  });
+});
