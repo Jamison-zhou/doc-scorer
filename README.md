@@ -1,43 +1,60 @@
-# 售前需求确认单评分系统
+# 售前需求确认单缺陷检测器
 
-## 启动步骤
+> v1 重构进行中。Spec：[detector-redesign](docs/superpowers/specs/2026-05-01-detector-redesign-design.md)。Roadmap：[ROADMAP.md](docs/ROADMAP.md)。
 
-**1. 安装依赖**
+## 快速启动（开发模式）
+
+### 1. 安装依赖
+
 ```bash
-cd D:\project\doc-scorer
 npm install
 ```
 
-**2. 配置 API Key**
-```bash
-# 复制示例文件
-copy .env.local.example .env.local
+### 2. 启动本地 PostgreSQL
 
-# 用记事本打开 .env.local，把 sk-你的Key粘贴在这里 替换成真实 Key
-# Key 从 https://platform.moonshot.cn 申请
+```bash
+npm run db:up
 ```
 
-**3. 启动开发服务器**
+容器名 `doc-scorer-postgres-dev` 在 5432 端口。
+
+### 3. 配置环境变量
+
+```bash
+cp .env.local.example .env.local
+# 编辑 .env.local：
+#   - MOONSHOT_API_KEY: 从 https://platform.moonshot.cn 申请
+#   - DATABASE_URL: 本地默认值即可
+#   - LLM_KEY_ENCRYPTION_KEY: 用 `openssl rand -base64 32` 生成
+```
+
+### 4. 数据库迁移与 seed (Docker 装好后)
+
+```bash
+npm run db:migrate     # 应用 schema
+npm run db:seed        # 创建首个 admin + 14 条默认字典 + 默认 LLM 配置
+```
+
+⚠️ **当前状态**：Docker Desktop 未安装，Postgres 服务无法启动。Tasks 6 migrate / 15 configStore / 16 seed / 28 acceptance check 待 Docker 装好后补跑。其他 P1 task 已完成（详见 git log）。
+
+### 5. 跑测试
+
+```bash
+npm test                          # 全部单测 + 集成测试（mock LLM，目前 P1 17 个 test files / 136+ tests）
+# npm run p1:check               # 待 Docker 装好后启用，需真实 LLM
+```
+
+### 6. 启动开发服务器（v1 P1 阶段还无 UI，启动只为编译验证）
+
 ```bash
 npm run dev
+# http://localhost:3000
 ```
 
-打开浏览器访问 http://localhost:3000
+## 当前实施进度
 
-## 使用方法
-
-1. 上传需求确认单（支持 PDF / Word / TXT）
-2. 点击「开始 AI 评审」
-3. 等待 15-30 秒，查看评分报告和修改建议
-
-## 评分维度
-
-| 维度 | 满分 |
-|------|------|
-| 基础信息完整性 | 20 |
-| 需求描述清晰度 | 30 |
-| 无歧义与具体性 | 30 |
-| 可操作性 | 20 |
-
-S级（90+）= 可直接转研发  
-C级（<60）= 退回重填
+- [x] **P1 大部分**：基础设施 + 业务层算法骨架（DB schema / LLM / 4 简单 detector / 端到端流水线）。Docker 相关 4 个 task（migrate / configStore / seed / acceptance）待 Docker 装好后补跑。
+- [ ] **P2**: 复杂 detector（D2/D3/D5/D7）+ rewriter + L3 回归 runner
+- [ ] **P3**: 多用户支撑（auth / storage / queue）+ 业务端 API
+- [ ] **P4**: 业务端 UI + 管理端 M0-M5
+- [ ] **P5**: 管理端 M6-M8 + 部署上线
