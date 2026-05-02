@@ -2,11 +2,16 @@
 import { describe, it, expect } from "vitest";
 import { runCodeDetectors } from "./index";
 import type { Requirement } from "../types";
-import type { D4VagueWordDict, D6DeviceDict, D10EmptyReasonDict } from "./types";
+import type { D4VagueWordDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
 
 const stubDicts = {
   d4: { words: ["适当", "尽快"] } as D4VagueWordDict,
   d6: { device_keywords: ["摄像头"], model_patterns: ["[A-Z]{2,}\\-?\\d{3,}"] } as D6DeviceDict,
+  d7: {
+    keyword_to_platform: [
+      { keyword: "后台", expected_platform: "web" as const },
+    ],
+  } as D7PlatformDict,
   d10: { blacklist_phrases: ["客户要求"], thresholds: { min_reason_length: 8, min_residual_length: 5 } } as D10EmptyReasonDict,
 };
 
@@ -21,7 +26,7 @@ describe("detectors/index — runCodeDetectors", () => {
     expect(issues).toEqual([]);
   });
 
-  it("4 个 detector 同时跑，issues 合并", async () => {
+  it("5 个 detector 同时跑，issues 合并", async () => {
     const reqs: Requirement[] = [
       baseReq({
         seq: 1,
@@ -40,12 +45,18 @@ describe("detectors/index — runCodeDetectors", () => {
         description: "适当优化响应",              // D4 触发
         reason: "为减少财务核账时间",
       }),
+      baseReq({
+        seq: 4,
+        description: "在后台管理用户",            // D7 触发
+        platforms: [],
+      }),
     ];
     const issues = await runCodeDetectors(reqs, stubDicts);
     const detectorTypes = new Set(issues.map((i) => i.detector));
     expect(detectorTypes.has("D1_numeric_consistency")).toBe(true);
     expect(detectorTypes.has("D4_vague_word")).toBe(true);
     expect(detectorTypes.has("D6_device_spec")).toBe(true);
+    expect(detectorTypes.has("D7_platform_consistency")).toBe(true);
     expect(detectorTypes.has("D10_empty_reason")).toBe(true);
   });
 
