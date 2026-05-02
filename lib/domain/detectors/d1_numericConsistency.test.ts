@@ -1,0 +1,104 @@
+// lib/domain/detectors/d1_numericConsistency.test.ts
+import { describe, it, expect } from "vitest";
+import { detectD1NumericConsistency } from "./d1_numericConsistency";
+import type { Requirement } from "../types";
+
+const baseReq = (over: Partial<Requirement>): Requirement => ({
+  seq: 1,
+  name: "",
+  platforms: ["web"],
+  description: "",
+  reason: "",
+  ...over,
+});
+
+describe("D1 数值/量纲一致性", () => {
+  it("name 200 人 vs description 200 条 → 报高", () => {
+    const req = baseReq({
+      name: "支持 200 人同时在线",
+      description: "系统支持 200 条订单并行处理",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].severity).toBe("high");
+    expect(issues[0].detector).toBe("D1_numeric_consistency");
+    expect(issues[0].evidence).toContain("200");
+  });
+
+  it("name 与 description 同量纲（200 人 vs 200 名用户）→ 不报", () => {
+    const req = baseReq({
+      name: "支持 200 人在线",
+      description: "200 名用户可登录",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("name 30 天 vs description 1 个月 → 报高（同量纲不同数字）", () => {
+    const req = baseReq({
+      name: "保留 30 天数据",
+      description: "存储 1 个月数据",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("reason 的数字与 name 不一致 → 报高", () => {
+    const req = baseReq({
+      name: "支持 200 人在线",
+      description: "支持 200 人",
+      reason: "为支持千人并发场景",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("中文数字归一化（两百人 → 200 人）", () => {
+    const req = baseReq({
+      name: "支持两百人在线",
+      description: "200 条订单处理",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(1);
+  });
+
+  it("全角数字归一化（２００人 → 200 人）", () => {
+    const req = baseReq({
+      name: "支持２００人",
+      description: "200 条订单",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(1);
+  });
+
+  it("无任何数字 → 不报", () => {
+    const req = baseReq({
+      name: "用户登录",
+      description: "管理员可登录后台",
+      reason: "权限管控",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("仅一个字段有数字 → 不报（D3 处理）", () => {
+    const req = baseReq({
+      name: "支持 200 人",
+      description: "用户可登录",
+      reason: "权限管控",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("国电南瑞经典 case：200 个人 vs 200 条", () => {
+    const req = baseReq({
+      seq: 4,
+      name: "支持 200 个人同时在线",
+      description: "挂单数量增加到 200 条",
+    });
+    const issues = detectD1NumericConsistency(req);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].affected_seqs).toEqual([4]);
+  });
+});
