@@ -51,3 +51,6 @@ tsconfig.tsbuildinfo
 uploads/
 
 /lib/generated/prisma
+
+# Claude Code session lock (auto-generated, machine-local)
+.claude/scheduled_tasks.lock
