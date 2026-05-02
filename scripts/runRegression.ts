@@ -9,12 +9,14 @@
 //   npm run regression -- nanrui        # 只跑 basename 含 "nanrui" 的样本
 //   npm run regression -- --dry-run     # 仅枚举样本+读 expected,不调 LLM(用于离线烟雾测试)
 //
-// 依赖:db 中存在 active LLMConfig (`npm run db:seed`)。
+// Phase G(P2 Task 20):Docker/DB 未装时,字典与 LLM 都从代码常量/env 读取,
+// 不依赖 DB。等 P3 Docker 装好+seed 完成,再切回 createLLMFromActiveConfig + configStore。
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseDocument } from "../lib/platform/docParser";
-import { createLLMFromActiveConfig } from "../lib/platform/llm";
+import { createLLMFromEnv } from "../lib/platform/llm";
 import { runDetectionPipeline } from "../lib/domain/pipeline";
+import { DEFAULT_DICTS } from "../lib/domain/detectors/defaults";
 import { matchExpected } from "./lib/regressionMatcher";
 import type { ExpectedSpec, MatchResult } from "./lib/regressionMatcher";
 
@@ -60,8 +62,8 @@ async function runOne(
   const parsed = await parseDocument(buf, basename + ".docx");
   const rawText = parsed.text;
 
-  const llm = await createLLMFromActiveConfig();
-  const report = await runDetectionPipeline(rawText, llm);
+  const llm = createLLMFromEnv();
+  const report = await runDetectionPipeline(rawText, llm, DEFAULT_DICTS);
 
   const expRaw = JSON.parse(await fs.readFile(expectedPath, "utf-8")) as ExpectedSpec;
   const result = matchExpected(report, expRaw);
