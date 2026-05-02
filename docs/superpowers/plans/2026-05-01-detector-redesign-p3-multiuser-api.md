@@ -125,14 +125,15 @@ Expected: 工作区干净（P2 已合并），HEAD 是 P2 最末 commit。
 - [ ] **Step 2: 安装运行时依赖**
 
 ```bash
-npm install next-auth@beta @auth/prisma-adapter bcryptjs
-npm install -D @types/bcryptjs supertest @types/supertest
+npm install next-auth@beta @auth/prisma-adapter bcryptjs zod
+npm install -D @types/bcryptjs supertest @types/supertest tough-cookie @types/tough-cookie
 ```
 Expected: `package.json` 出现：
 - `next-auth: ^5.0.0-beta.x`
 - `@auth/prisma-adapter: ^2.x`
 - `bcryptjs: ^2.4.3`
-- devDeps: `@types/bcryptjs`、`supertest`、`@types/supertest`
+- `zod: ^3.22.x`（Task 17 feedback API 用，提前装好避免 Task 17 时被 tsc 编译错误打断）
+- devDeps: `@types/bcryptjs`、`supertest`、`@types/supertest`、`tough-cookie`、`@types/tough-cookie`（Task 23 e2e cookie jar 用）
 
 - [ ] **Step 3: 写 ESLint 业务层禁用**
 
@@ -1039,6 +1040,15 @@ describe('user daily quota', () => {
         role: 'presales', password_hash: 'x', daily_quota: 3,
       },
     });
+    // 提前建好一条 UploadedFile 作为后续 detectionRun.file_id FK 目标，
+    // 否则下方 create 会因外键违反失败。
+    await prisma.uploadedFile.create({
+      data: {
+        id: 'quota-file', user_id: 'quota-u', filename: 'x.docx',
+        size: 1, mime_type: 'application/octet-stream',
+        storage_path: 'quota-u/quota-file.docx',
+      },
+    });
   });
 
   it('allows up to quota', async () => {
@@ -1046,7 +1056,7 @@ describe('user daily quota', () => {
       const ok = await checkAndIncrementUserQuota('quota-u');
       expect(ok).toBe(true);
       await prisma.detectionRun.create({
-        data: { user_id: 'quota-u', file_id: 'fake', status: 'queued' as any },
+        data: { user_id: 'quota-u', file_id: 'quota-file', status: 'queued' as any },
       });
     }
   });
@@ -1055,7 +1065,7 @@ describe('user daily quota', () => {
     for (let i = 0; i < 3; i++) {
       await checkAndIncrementUserQuota('quota-u');
       await prisma.detectionRun.create({
-        data: { user_id: 'quota-u', file_id: 'fake', status: 'queued' as any },
+        data: { user_id: 'quota-u', file_id: 'quota-file', status: 'queued' as any },
       });
     }
     expect(await checkAndIncrementUserQuota('quota-u')).toBe(false);
@@ -1107,12 +1117,8 @@ export async function checkAndIncrementUserQuota(userId: string): Promise<boolea
   if (!user) return false;
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
-  const used = await prisma.detectionRun.count({
-    where: { user_id: userId, started_at: undefined, // 不限 status
-      // 兼容字段：detectionRun 有 started_at 与 completed_at；用一个统一字段
-    },
-  });
-  // 使用更严格的"今日 created（隐式经 file 的 uploaded_at）"约束：
+  // 今日已用量 = 今日上传过文件且产生 detectionRun 的次数
+  // （依赖 file.uploaded_at；DetectionRun 没有自己的 created_at 字段）
   const usedToday = await prisma.detectionRun.count({
     where: {
       user_id: userId,
@@ -1130,18 +1136,7 @@ export async function checkAndIncrementUserQuota(userId: string): Promise<boolea
 ```bash
 npx vitest run lib/platform/rateLimit.test.ts
 ```
-Expected: PASS（注意 quota 测试用 file_id="fake" 会被外键拒，先在 beforeEach 建一条 UploadedFile，详见下方 fix）。
-
-修正测试 beforeEach：
-
-```ts
-await prisma.uploadedFile.create({
-  data: { id: 'fake', user_id: 'quota-u', filename: 'x.docx', size: 1,
-    mime_type: 'application/octet-stream', storage_path: 'q/fake.docx' },
-});
-```
-
-重跑直至全绿。
+Expected: PASS。`beforeEach` 已经预建好 `UploadedFile(id="quota-file")` 作为 FK 目标，避免外键违反。
 
 - [ ] **Step 4: 提交**
 
@@ -1442,6 +1437,13 @@ describe('processDetectionJob (mock LLM)', () => {
     expect(run?.status).toBe('completed');
     expect(run?.detection_report).toBeTruthy();
     expect(run?.completed_at).toBeTruthy();
+    // 验证 denormalized 字段已写入（防止 field 名映射错把 null 存进去）
+    expect(run?.total_issues).not.toBeNull();
+    expect(run?.total_issues).toBeGreaterThanOrEqual(0);
+    expect(run?.high_count).not.toBeNull();
+    expect(run?.mid_count).not.toBeNull();
+    expect(run?.low_count).not.toBeNull();
+    expect(run?.llm_calls).not.toBeNull();
   });
 
   it('on parser error → status=failed with error_message', async () => {
@@ -1481,37 +1483,50 @@ export async function processDetectionJob(job: DetectionJob): Promise<void> {
     const text = await parseDocument(buf, file.mime_type);
     const report = await runFullPipeline(text, { runId: job.runId });
 
+    // 从 LLMCallTrace 聚合 token 用量（spec §4.2 LLMCallTrace 表）
+    const tokenAgg = await prisma.lLMCallTrace.aggregate({
+      where: { run_id: job.runId },
+      _sum: { tokens_input: true, tokens_output: true },
+    });
+
     await prisma.detectionRun.update({
       where: { id: job.runId },
       data: {
         status: 'completed',
         completed_at: new Date(),
         detection_report: report as any,
-        total_issues: report.totalIssues,
-        high_count: report.severityCounts.high,
-        mid_count: report.severityCounts.mid,
-        low_count: report.severityCounts.low,
-        llm_calls: report.llmStats?.calls ?? 0,
-        total_tokens_input: report.llmStats?.tokensInput ?? 0,
-        total_tokens_output: report.llmStats?.tokensOutput ?? 0,
+        // 字段名严格对齐 spec §4.1 DetectionReport.meta 结构（snake_case）
+        total_issues: report.meta.total_issues,
+        high_count: report.meta.severity_counts.high,
+        mid_count: report.meta.severity_counts.mid,
+        low_count: report.meta.severity_counts.low,
+        llm_calls: report.meta.llm_calls,
+        total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
+        total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
       },
     });
   } catch (err) {
     const msg = (err as Error)?.message ?? String(err);
+    // 区分阶段便于运维排查
+    const stage = msg.startsWith('Empty buffer') || msg.startsWith('Unsupported format') ? 'parse' : 'pipeline';
     await prisma.detectionRun.update({
       where: { id: job.runId },
       data: {
         status: 'failed',
         completed_at: new Date(),
-        error_message: msg,
+        error_message: `${stage}: ${msg}`,
       },
     });
-    await notifyAdmin('error', `detection run ${job.runId} failed`, { error: msg });
+    await notifyAdmin('error', `detection run ${job.runId} failed (${stage})`, { error: msg });
   }
 }
 ```
 
-注：`runFullPipeline` 是 P2 已落地的导出函数，本 task 仅引用。如 P2 接口签名不同，按 P2 实际签名调整（不在本 plan 修改 P2 代码）。
+> **关键字段映射**（spec §4.1 是契约）：
+> - `report.meta.total_issues` / `report.meta.severity_counts.{high,mid,low}` / `report.meta.llm_calls` —— 直接来自 DetectionReport.meta
+> - `total_tokens_input` / `total_tokens_output` —— spec 没把 token 总量放进 DetectionReport，而是放在 `LLMCallTrace` 表（spec §4.2）；worker 落库前用 `prisma.lLMCallTrace.aggregate({ _sum })` 聚合得到
+> - **注意**：worker 必须在调 `runFullPipeline` 时把 `runId` 传入，使其内部 LLM 调用 trace 关联到本次 run，否则 token 聚合得到 0
+> - `runFullPipeline` 是 P2 task 15 落地的导出函数，签名以 P2 plan 为准
 
 - [ ] **Step 3: 跑测试（绿）**
 
@@ -2127,31 +2142,54 @@ export async function startDevServer(port = 3010): Promise<{ url: string; close:
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { CookieJar } from 'tough-cookie';
 import { startDevServer } from '../helpers/devServer';
 import { prisma } from '@/lib/platform/db';
 import { hashPassword } from '@/lib/platform/auth';
 
 let url: string;
 let close: () => Promise<void>;
-let cookie: string;
+let jar: CookieJar;
 
-async function login(email: string, password: string): Promise<string> {
-  // CSRF token
-  const csrfRes = await fetch(`${url}/api/auth/csrf`);
+/**
+ * 用 tough-cookie jar 替代手工 set-cookie 字符串拼接。
+ * 原因：NextAuth Credentials login 流程在 csrf + callback 两步会下发多个
+ * Set-Cookie（next-auth.csrf-token + next-auth.session-token），undici/Node
+ * fetch 在不同版本下对 multi-Set-Cookie 处理不一致（`headers.get` 可能只返回首条
+ * 或逗号拼接，后者作为 Cookie 头无效），手工捕获非常脆弱。jar 自动解析、
+ * 按 domain/path 存储、回放时合成符合规范的 Cookie 头。
+ */
+async function jarFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const cookieHeader = await jar.getCookieString(input);
+  const headers = new Headers(init.headers);
+  if (cookieHeader) headers.set('cookie', cookieHeader);
+  const res = await fetch(input, { ...init, headers });
+  // 把响应里的所有 Set-Cookie 写回 jar（headers.getSetCookie() 是 Node 18+ 标准 API）
+  const setCookies = (res.headers as any).getSetCookie?.() ?? [];
+  for (const sc of setCookies) {
+    await jar.setCookie(sc, input);
+  }
+  return res;
+}
+
+async function login(email: string, password: string): Promise<void> {
+  // 1) 拿 csrfToken（同时把 next-auth.csrf-token cookie 存进 jar）
+  const csrfRes = await jarFetch(`${url}/api/auth/csrf`);
   const { csrfToken } = await csrfRes.json();
-  const setCookie1 = csrfRes.headers.get('set-cookie') ?? '';
-  const res = await fetch(`${url}/api/auth/callback/credentials`, {
+  // 2) 提交凭证（jar 自动带上 csrf cookie，并把 session-token 写回 jar）
+  const res = await jarFetch(`${url}/api/auth/callback/credentials`, {
     method: 'POST',
     redirect: 'manual',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: setCookie1 },
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ email, password, csrfToken, callbackUrl: '/' }),
   });
-  return res.headers.get('set-cookie') ?? '';
+  if (res.status >= 400) throw new Error(`login failed: ${res.status}`);
 }
 
 describe('P3 API end-to-end', () => {
   beforeAll(async () => {
     ({ url, close } = await startDevServer(3010));
+    jar = new CookieJar();
     await prisma.detectionRun.deleteMany();
     await prisma.uploadedFile.deleteMany();
     await prisma.user.deleteMany({ where: { email: 'e2e@x.com' } });
@@ -2159,13 +2197,16 @@ describe('P3 API end-to-end', () => {
       data: { email: 'e2e@x.com', name: 'E', role: 'presales',
               password_hash: await hashPassword('e2e-pw'), is_active: true },
     });
-    cookie = await login('e2e@x.com', 'e2e-pw');
+    await login('e2e@x.com', 'e2e-pw');
   }, 90_000);
 
   afterAll(async () => { await close(); });
 
   it('unauth GET / redirects to /login', async () => {
-    const res = await fetch(`${url}/`, { redirect: 'manual' });
+    // 用空 jar 模拟未登录
+    const emptyJar = new CookieJar();
+    const cookieHeader = await emptyJar.getCookieString(`${url}/`);
+    const res = await fetch(`${url}/`, { redirect: 'manual', headers: cookieHeader ? { cookie: cookieHeader } : {} });
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toContain('/login');
   });
@@ -2175,7 +2216,7 @@ describe('P3 API end-to-end', () => {
     const fd = new FormData();
     fd.set('file', new Blob([sample], { type: 'text/plain' }), 'sample.txt');
 
-    const upload = await fetch(`${url}/api/detect`, { method: 'POST', headers: { cookie }, body: fd });
+    const upload = await jarFetch(`${url}/api/detect`, { method: 'POST', body: fd });
     expect(upload.status).toBe(202);
     const { runId } = await upload.json();
     expect(runId).toBeTruthy();
@@ -2186,20 +2227,20 @@ describe('P3 API end-to-end', () => {
     while (status !== 'completed' && status !== 'failed') {
       if (Date.now() - t0 > 120_000) throw new Error('poll timeout');
       await new Promise((r) => setTimeout(r, 2000));
-      const r = await fetch(`${url}/api/detect/${runId}`, { headers: { cookie } });
+      const r = await jarFetch(`${url}/api/detect/${runId}`);
       ({ status } = await r.json());
     }
     expect(status).toBe('completed');
 
     // download
-    const dl = await fetch(`${url}/api/detect/${runId}/download`, { headers: { cookie } });
+    const dl = await jarFetch(`${url}/api/detect/${runId}/download`);
     expect(dl.status).toBe(200);
     const text = await dl.text();
     expect(() => JSON.parse(text)).not.toThrow();
   }, 180_000);
 
   it('admin route 403 for presales', async () => {
-    const r = await fetch(`${url}/api/admin/runlogs`, { headers: { cookie } });
+    const r = await jarFetch(`${url}/api/admin/runlogs`);
     expect(r.status).toBe(403);
   });
 });
@@ -2237,25 +2278,41 @@ import { startDevServer } from '../tests/helpers/devServer';
 const N_USERS = 50;
 const PASSWORD = 'stress-pw';
 
+import { CookieJar } from 'tough-cookie';
+
+async function jarFetch(jar: CookieJar, input: string, init: RequestInit = {}): Promise<Response> {
+  const cookieHeader = await jar.getCookieString(input);
+  const headers = new Headers(init.headers);
+  if (cookieHeader) headers.set('cookie', cookieHeader);
+  const res = await fetch(input, { ...init, headers });
+  const setCookies = (res.headers as any).getSetCookie?.() ?? [];
+  for (const sc of setCookies) await jar.setCookie(sc, input);
+  return res;
+}
+
 async function loginAndUpload(url: string, email: string): Promise<string> {
-  const csrf = await fetch(`${url}/api/auth/csrf`).then((r) => r.json());
-  const cookieJar = (await fetch(`${url}/api/auth/csrf`)).headers.get('set-cookie') ?? '';
-  const loginRes = await fetch(`${url}/api/auth/callback/credentials`, {
+  const jar = new CookieJar();
+  const csrf = await jarFetch(jar, `${url}/api/auth/csrf`).then((r) => r.json());
+  await jarFetch(jar, `${url}/api/auth/callback/credentials`, {
     method: 'POST',
     redirect: 'manual',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookieJar },
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ email, password: PASSWORD, csrfToken: csrf.csrfToken, callbackUrl: '/' }),
   });
-  const cookie = loginRes.headers.get('set-cookie') ?? '';
 
   const fd = new FormData();
   fd.set('file', new Blob([Buffer.from('需求 N：占位。')], { type: 'text/plain' }), 's.txt');
-  const res = await fetch(`${url}/api/detect`, { method: 'POST', headers: { cookie }, body: fd });
+  const res = await jarFetch(jar, `${url}/api/detect`, { method: 'POST', body: fd });
   const { runId } = await res.json();
   return runId;
 }
 
 async function main() {
+  // CI 友好：无真 LLM key 时直接跳过（不算失败）
+  if (!process.env.MOONSHOT_API_KEY) {
+    console.log('[stress] MOONSHOT_API_KEY not set, skipping (not a failure)');
+    process.exit(0);
+  }
   const { url, close } = await startDevServer(3011);
   try {
     // seed users
