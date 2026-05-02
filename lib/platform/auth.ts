@@ -43,6 +43,28 @@ import { db } from "./db";
 import { getLockoutMs, recordAttempt } from "./auth-lockout";
 import type { Role } from "@/lib/generated/prisma";
 
+/**
+ * 启动校验：NextAuth v5 必须有 NEXTAUTH_SECRET (或 AUTH_SECRET) 才能加密 JWT session。
+ * - production：缺则 throw,拒绝启动（避免裸奔上线）
+ * - development：缺则 warn,NextAuth 会回落到内置临时 secret（每次重启失效,可用但不稳）
+ *
+ * 校验提到 module 顶层,Phase A Task 7 implementer 报的 Phase A 遗留 ③ 在此清理。
+ */
+const __authSecret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
+if (!__authSecret) {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "[auth] NEXTAUTH_SECRET (or AUTH_SECRET) must be set in production. " +
+        "Generate one with: node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\""
+    );
+  }
+  // dev：warn 但继续（vitest 单测有 vi.mock(\"next-auth\") 的环境会跳过此 warn 的副作用）
+  console.warn(
+    "[auth] NEXTAUTH_SECRET not set; NextAuth will use an unstable fallback (DEV ONLY). " +
+      "Add NEXTAUTH_SECRET to .env.local before going to production."
+  );
+}
+
 export interface AuthorizedUser {
   id: string;
   email: string;

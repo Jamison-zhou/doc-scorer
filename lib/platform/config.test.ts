@@ -22,7 +22,8 @@ describe("platform/config", () => {
 
     const cfg = loadConfig();
     expect(cfg.database.url).toMatch(/^postgresql:/);
-    expect(cfg.moonshot.apiKey).toBe("sk-xxx");
+    expect(cfg.moonshot).toBeDefined();
+    expect(cfg.moonshot!.apiKey).toBe("sk-xxx");
     expect(cfg.llmEncryption.key).toHaveLength(44);
     expect(cfg.seedAdmin.email).toBe("a@b.com");
   });

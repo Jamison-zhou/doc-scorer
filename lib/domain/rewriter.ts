@@ -90,7 +90,7 @@ export async function applyRewrites(
     const batch = allIssues.slice(i, i + BATCH_SIZE);
     const m = await callRewriteBatch(batch, llm);
     if (m.size > 0) succeededBatches += 1;
-    for (const [id, sug] of m) merged.set(id, sug);
+    m.forEach((sug, id) => merged.set(id, sug));
   }
 
   // in-place 写回
