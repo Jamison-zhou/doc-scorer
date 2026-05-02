@@ -32,6 +32,10 @@ Thumbs.db
 # 本地评审运行日志（含完整文档与 AI 输出，可能含敏感信息）
 logs/
 
+# 样本集匿名化对照（仅本地 admin）
+samples/.anonymization-map.md
+
 # 其他
 *.tsbuildinfo
 next-env.d.ts
+
