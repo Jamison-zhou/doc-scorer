@@ -2,10 +2,18 @@
 import { describe, it, expect } from "vitest";
 import { runCodeDetectors } from "./index";
 import type { Requirement } from "../types";
-import type { D4VagueWordDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
+import type { D4VagueWordDict, D5BoundaryDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
 
 const stubDicts = {
   d4: { words: ["适当", "尽快"] } as D4VagueWordDict,
+  d5: {
+    empty_data_keywords: ["为空", "占位"],
+    failure_keywords: ["失败", "重试"],
+    concurrency_keywords: ["并发", "幂等"],
+    read_verbs: ["查询"],
+    write_verbs: ["保存"],
+    multiuser_indicators: ["多用户"],
+  } as D5BoundaryDict,
   d6: { device_keywords: ["摄像头"], model_patterns: ["[A-Z]{2,}\\-?\\d{3,}"] } as D6DeviceDict,
   d7: {
     keyword_to_platform: [
@@ -58,6 +66,12 @@ describe("detectors/index — runCodeDetectors", () => {
     expect(detectorTypes.has("D6_device_spec")).toBe(true);
     expect(detectorTypes.has("D7_platform_consistency")).toBe(true);
     expect(detectorTypes.has("D10_empty_reason")).toBe(true);
+  });
+
+  it("D5 wire:查询无空数据处理 → 触发 D5", async () => {
+    const reqs: Requirement[] = [baseReq({ seq: 1, description: "查询用户列表" })];
+    const issues = await runCodeDetectors(reqs, stubDicts);
+    expect(issues.some((i) => i.detector === "D5_boundary_handling")).toBe(true);
   });
 
   it("issue id 全局唯一", async () => {

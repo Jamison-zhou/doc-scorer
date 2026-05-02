@@ -56,6 +56,14 @@ describe("P1 端到端流水线（mock LLM）", () => {
     const doc = await extractDocument("一些原始文本", llm);
     const issues = await runCodeDetectors(doc.requirements, {
       d4: { words: ["适当", "尽快", "相关"] },
+      d5: {
+        empty_data_keywords: ["为空"],
+        failure_keywords: ["失败"],
+        concurrency_keywords: ["幂等"],
+        read_verbs: ["查询"],
+        write_verbs: ["保存"],
+        multiuser_indicators: ["多用户"],
+      },
       d6: {
         device_keywords: ["摄像头", "电子秤", "扫码枪"],
         model_patterns: ["[A-Z]{2,}\\-?\\d{3,}", "v?\\d+\\.\\d+"],
@@ -103,6 +111,14 @@ describe("P1 端到端流水线（mock LLM）", () => {
 
     const dicts = {
       d4: { words: ["适当"] },
+      d5: {
+        empty_data_keywords: ["为空"],
+        failure_keywords: ["失败"],
+        concurrency_keywords: ["幂等"],
+        read_verbs: ["查询"],
+        write_verbs: ["保存"],
+        multiuser_indicators: ["多用户"],
+      },
       d6: { device_keywords: ["摄像头"], model_patterns: ["[A-Z]{2,}\\-?\\d{3,}"] },
       d7: { keyword_to_platform: [{ keyword: "后台", expected_platform: "web" as const }] },
       d10: { blacklist_phrases: ["客户要求"], thresholds: { min_reason_length: 8, min_residual_length: 5 } },

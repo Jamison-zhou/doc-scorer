@@ -2,22 +2,24 @@
 import type { Issue, Requirement } from "../types";
 import { detectD1NumericConsistency } from "./d1_numericConsistency";
 import { detectD4VagueWord } from "./d4_vagueWord";
+import { detectD5Boundary } from "./d5_boundary";
 import { detectD6Device } from "./d6_device";
 import { detectD7Platform } from "./d7_platform";
 import { detectD10EmptyReason } from "./d10_emptyReason";
-import type { D4VagueWordDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
+import type { D4VagueWordDict, D5BoundaryDict, D6DeviceDict, D7PlatformDict, D10EmptyReasonDict } from "./types";
 
 export interface CodeDetectorDicts {
   d4: D4VagueWordDict;
+  d5: D5BoundaryDict;
   d6: D6DeviceDict;
   d7: D7PlatformDict;
   d10: D10EmptyReasonDict;
-  // P2 加：d2, d5
+  // P2 加：d2
 }
 
 /**
- * 跑所有代码侧 detector（P2 含 D1/D4/D6/D7/D10），按 seq 串行（耗时 < 50ms）。
- * D2 / D5 在 P2 后续加入。
+ * 跑所有代码侧 detector（P2 含 D1/D4/D5/D6/D7/D10），按 seq 串行（耗时 < 50ms）。
+ * D2 在 P2 后续加入。
  * D3（LLM detector）由调用方单独编排，不在此处。
  */
 export async function runCodeDetectors(
@@ -28,6 +30,7 @@ export async function runCodeDetectors(
   for (const req of requirements) {
     all.push(...detectD1NumericConsistency(req));
     all.push(...detectD4VagueWord(req, dicts.d4));
+    all.push(...detectD5Boundary(req, dicts.d5));
     all.push(...detectD6Device(req, dicts.d6));
     all.push(...detectD7Platform(req, dicts.d7));
     all.push(...detectD10EmptyReason(req, dicts.d10));
@@ -35,7 +38,7 @@ export async function runCodeDetectors(
   return all;
 }
 
-/** 从 configStore 加载所有字典（P2 版本，含 D1/D4/D6/D7/D10）。
+/** 从 configStore 加载所有字典（P2 版本，含 D1/D4/D5/D6/D7/D10）。
  *  Task 15 deferred for Docker — this function will fail at runtime until P3 Task 15 lands.
  *  Tests use stubDicts directly via runCodeDetectors, NOT this function.
  */
