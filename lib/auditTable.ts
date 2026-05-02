@@ -1,14 +1,10 @@
 /**
- * audit_table 处理模块——纯函数，无 I/O。
+ * @deprecated 2026-05-01 detector 重设计已废弃此模块。
+ * 评分逻辑（scoreFromAudit / synthesizeVerdict / validateAuditCompleteness）将在 P2 删除。
+ * 当前文件保留是因为 app/api/score/route.ts 还引用，P2 重写 score → detect 时一并清理。
+ * 不要新增使用此模块的代码。
  *
- * 设计目标（spec §3-§7）：
- * - validateAuditCompleteness：校验 N×13+5 行覆盖率
- * - scoreFromAudit：从 audit 算 total_score / grade / dimensions
- * - synthesizeVerdict：合成 "总分 X 分，{label}。{qualitative}"
- * - deriveIssuesFromAudit：兜底用，从 audit.fail 派生最小 issue
- * - reconcileAuditAndIssues：双向 diff audit ↔ issues
- * - syncAuditAfterIssueDrop：剔除 issue 后把对应 audit 行翻 pass
- * - padMissingAuditRowsAsFail：降级路径，把 AI 漏填行补 fail
+ * Spec: docs/superpowers/specs/2026-05-01-detector-redesign-design.md §6.1
  */
 
 import type { AuditEntry, AuditVerdict, Issue } from "./types";

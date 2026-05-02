@@ -1,16 +1,11 @@
 /**
- * Issue 后置校验：让 AI 自由扣分的违规 issue 在代码侧被剔除。
+ * @deprecated 2026-05-01 detector 重设计已废弃此模块。
+ * 字典常量（EMPTY_DATA_KEYWORDS / FAILURE_KEYWORDS / CONCURRENCY_KEYWORDS / DEVICE_MODEL_PATTERNS）
+ * 在 P1/P2 detector 实现中以默认 seed 形式重新出现，最终单源真实数据移到 DB Dictionary 表。
+ * validateIssues 函数本身（"减分剔除"逻辑）整体废弃，新架构由代码 detector 主动产出 issue。
+ * 当前文件保留是因为 score/rescore 路由还引用，P2 一并清理。
  *
- * 背景：SKILL.md 的"清单是闭集"等约束 AI 偶发违反，导致评分偏严。
- * 通过强制 issue 带 checklist_item 字段 + 代码侧规则校验，把"主观扣分"过滤掉。
- *
- * 校验规则（按 checklist_item）：
- *   #5 模糊词：issue.quote 必须命中 24 词闭集，否则剔除
- *   #7 数据空处理：description/reason 已含关键词则剔除（AI 漏看）
- *   #8 失败处理：同上
- *   #9 并发处理：同上
- *   #11 设备型号：description 已含具体型号则剔除
- *   其他清单项：保留（无法机械校验）
+ * Spec: docs/superpowers/specs/2026-05-01-detector-redesign-design.md §6.1
  */
 
 import type { Issue, Requirement } from "./types";
