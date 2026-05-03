@@ -506,25 +506,25 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
   // 各角色 mouse-tracking 锚点(face)
   const purpleFace = { x: 45 + purple.faceX, y: 40 + purple.faceY + focusY };
   const blackFace = { x: 26 + black.faceX, y: 32 + black.faceY + focusY };
-  const yellowFace = { x: 35 + yellow.faceX, y: 70 + yellow.faceY + focusY };
+  const yellowFace = { x: 52 + yellow.faceX, y: 40 + yellow.faceY + focusY };
 
   const transitionAll = "all 700ms cubic-bezier(0.34, 1.56, 0.64, 1)";
   const transitionFailed = "all 600ms cubic-bezier(0.25, 1, 0.5, 1)";
   const trans = isFailed ? transitionFailed : transitionAll;
 
   return (
-    <div className="relative" style={{ width: 520, height: 440 }}>
-      {/* 紫色 ④ 矩形(最后,可倾斜) */}
+    <div className="relative" style={{ width: 550, height: 400 }}>
+      {/* 紫色 ④ 矩形(marker964/careercompass 精确尺寸) */}
       <div
         ref={purpleRef}
         className={`absolute ${introCls}`}
         style={{
           bottom: 0,
-          left: 90,
+          left: 70,
           width: 180,
-          height: 380,
-          backgroundColor: "#7B5CF5",
-          borderRadius: "12px 12px 0 0",
+          height: 400,
+          backgroundColor: "#6C3FF5",
+          borderRadius: "10px 10px 0 0",
           zIndex: 1,
           transformOrigin: "bottom center",
           transition: trans,
@@ -541,8 +541,8 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
             transition: trans,
           }}
         >
-          <Eye size={20} pupilSize={8} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("purple")} />
-          <Eye size={20} pupilSize={8} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("purple")} />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("purple")} />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("purple")} />
         </div>
       </div>
 
@@ -552,11 +552,11 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
         className={`absolute ${introCls}`}
         style={{
           bottom: 0,
-          left: 250,
-          width: 110,
-          height: 320,
+          left: 240,
+          width: 120,
+          height: 310,
           backgroundColor: "#2D2D2D",
-          borderRadius: "10px 10px 0 0",
+          borderRadius: "8px 8px 0 0",
           zIndex: 2,
           transformOrigin: "bottom center",
           transition: trans,
@@ -567,7 +567,7 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
         <div
           className="absolute flex"
           style={{
-            gap: 22,
+            gap: 24,
             left: blackFace.x,
             top: blackFace.y,
             transition: trans,
@@ -578,62 +578,61 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
         </div>
       </div>
 
-      {/* 黄色 ② 鸟形/水滴竖向 */}
-      <div
-        ref={yellowRef}
-        className={`absolute ${introCls}`}
-        style={{
-          bottom: 0,
-          left: 340,
-          width: 130,
-          height: 240,
-          zIndex: 3,
-          transformOrigin: "bottom center",
-          transition: trans,
-          animationDelay: introDelays.yellow,
-          ...yellowStyle,
-        }}
-      >
-        <YellowDropShape />
-        {/* 眼睛(线条样式)— spec 黄色"线条眼睛" */}
-        <div
-          className="absolute flex"
-          style={{
-            gap: 18,
-            left: yellowFace.x,
-            top: yellowFace.y,
-            transition: trans,
-          }}
-        >
-          <YellowEye expression={eyeExpr("yellow")} mouseX={mouseX} mouseY={mouseY} />
-          <YellowEye expression={eyeExpr("yellow")} mouseX={mouseX} mouseY={mouseY} />
-        </div>
-        {/* 嘴 */}
-        <YellowMouth
-          left={35 + yellow.faceX}
-          top={120 + yellow.faceY + focusY}
-          mood={isSuccess ? "open" : isFailed ? "sad" : "neutral"}
-        />
-      </div>
-
-      {/* 橙色 ① 大半圆 — 最前最大,无表情(spec §二) */}
+      {/* 橙色 ① 大半圆 — 最前最大,无表情(marker964/careercompass) */}
       <div
         ref={orangeRef}
         className={`absolute ${introCls}`}
         style={{
           bottom: 0,
           left: 0,
-          width: 280,
-          height: 220,
+          width: 240,
+          height: 200,
           backgroundColor: "#FF9B6B",
-          borderRadius: "140px 140px 0 0",
-          zIndex: 4,
+          borderRadius: "120px 120px 0 0",
+          zIndex: 3,
           transformOrigin: "bottom center",
           transition: trans,
           animationDelay: introDelays.orange,
           ...orangeStyle,
         }}
       />
+
+      {/* 黄色 ② 半圆(marker964/careercompass 原版,非水滴 SVG) */}
+      <div
+        ref={yellowRef}
+        className={`absolute ${introCls}`}
+        style={{
+          bottom: 0,
+          left: 310,
+          width: 140,
+          height: 230,
+          backgroundColor: "#E8D754",
+          borderRadius: "70px 70px 0 0",
+          zIndex: 4,
+          transformOrigin: "bottom center",
+          transition: trans,
+          animationDelay: introDelays.yellow,
+          ...yellowStyle,
+        }}
+      >
+        <div
+          className="absolute flex"
+          style={{
+            gap: 24,
+            left: yellowFace.x,
+            top: yellowFace.y,
+            transition: trans,
+          }}
+        >
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={eyeExpr("yellow")} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={eyeExpr("yellow")} />
+        </div>
+        <YellowMouth
+          left={40 + yellow.faceX}
+          top={88 + yellow.faceY + focusY}
+          mood={isSuccess ? "open" : isFailed ? "sad" : "neutral"}
+        />
+      </div>
 
       {/* 入场动画 keyframes(行内 style 注入,免动 tailwind config) */}
       <style jsx>{`
@@ -648,27 +647,7 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
 }
 
 /* ====================================================================== *
- * YellowDropShape —— 黄色"鸟形/水滴竖向"(SVG)
- * ====================================================================== */
-
-function YellowDropShape() {
-  return (
-    <svg
-      viewBox="0 0 130 240"
-      style={{ width: "100%", height: "100%", display: "block" }}
-      preserveAspectRatio="none"
-    >
-      {/* 水滴竖向:顶部窄圆 + 底部宽 */}
-      <path
-        d="M 65 0 C 95 40, 130 100, 130 180 C 130 215, 100 240, 65 240 C 30 240, 0 215, 0 180 C 0 100, 35 40, 65 0 Z"
-        fill="#E8D754"
-      />
-    </svg>
-  );
-}
-
-/* ====================================================================== *
- * Eye / YellowEye / YellowMouth(同 v4,加 sad expression)
+ * Eye / YellowMouth(同 v4,加 sad expression)
  * ====================================================================== */
 
 type EyeExpression = "normal" | "closed" | "sad";
@@ -790,57 +769,6 @@ function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, expressi
       style={{
         width: pupilSize,
         height: pupilSize,
-        borderRadius: "50%",
-        backgroundColor: "#2D2D2D",
-        transform: `translate(${pos.x}px, ${pos.y}px)`,
-        transition: "transform 200ms ease-out",
-      }}
-    />
-  );
-}
-
-/** 黄色"线条眼睛"(spec §二)— 用细线 SVG */
-function YellowEye({ expression, mouseX, mouseY }: { expression: EyeExpression; mouseX: number; mouseY: number }) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const [pos, setPos] = React.useState({ x: 0, y: 0 });
-
-  React.useLayoutEffect(() => {
-    if (expression !== "normal") return;
-    if (!ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = mouseX - cx;
-    const dy = mouseY - cy;
-    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), 3);
-    const angle = Math.atan2(dy, dx);
-    setPos({
-      x: dist === 0 ? 0 : Math.cos(angle) * dist,
-      y: dist === 0 ? 0 : Math.sin(angle) * dist,
-    });
-  }, [mouseX, mouseY, expression]);
-
-  if (expression === "closed") {
-    return (
-      <svg width="14" height="6" viewBox="0 0 14 6">
-        <path d="M 1 3 L 13 3" stroke="#2D2D2D" strokeWidth="1.8" fill="none" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (expression === "sad") {
-    return (
-      <svg width="14" height="6" viewBox="0 0 14 6">
-        <path d="M 1 1 Q 7 6 13 1" stroke="#2D2D2D" strokeWidth="1.8" fill="none" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  // normal:小黑点跟随鼠标
-  return (
-    <div
-      ref={ref}
-      style={{
-        width: 8,
-        height: 8,
         borderRadius: "50%",
         backgroundColor: "#2D2D2D",
         transform: `translate(${pos.x}px, ${pos.y}px)`,
