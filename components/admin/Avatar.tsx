@@ -1,0 +1,33 @@
+"use client";
+
+/**
+ * Avatar —— 团队成员头像 (圆形,2 字符,mascot 配色)
+ *
+ * 配色直接对齐登录页 mascot (purple / orange / yellow / black),
+ * hash(name) → 4 选 1,无渐变,贴 PRODUCT 调性。
+ *
+ * 仅展示;无交互。
+ */
+
+const MASCOT = [
+  { bg: "oklch(0.52 0.22 295)", fg: "oklch(1 0 0)" },        // purple
+  { bg: "oklch(0.66 0.18 50)", fg: "oklch(1 0 0)" },         // orange
+  { bg: "oklch(0.82 0.16 95)", fg: "oklch(0.20 0.012 70)" }, // yellow
+  { bg: "oklch(0.22 0.012 70)", fg: "oklch(1 0 0)" },        // black
+];
+
+function hashIdx(s: string, n: number): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h) % n;
+}
+
+export function Avatar({ name }: { name: string }) {
+  const ch = (name || "?").slice(-2);
+  const m = MASCOT[hashIdx(name || "?", MASCOT.length)];
+  return (
+    <span className="av" style={{ background: m.bg, color: m.fg }}>
+      {ch}
+    </span>
+  );
+}

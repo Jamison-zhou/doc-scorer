@@ -1,30 +1,54 @@
 /**
- * /admin 路由共享 layout (Server Component) — P4 Task 13
+ * /admin 路由共享 layout (Server Component) — P4 Task 13/Phase 1 重写
  *
- * Gate 策略:middleware (lib/platform/middleware) 已对 ADMIN_PREFIXES 做过
- * role==="admin" 校验,这里在 server component 里再调一次 auth() 作为防御性双保险
- * (middleware 失效 / runtime 误配时不至于把数据漏到非 admin 用户)。
+ * 设计基线:Claude design handoff (docscore-admin.css token 系)
+ * grid:
+ *   ┌─────────┬──────────────┐
+ *   │  brand  │   top bar    │   48px
+ *   ├─────────┼──────────────┤
+ *   │         │              │
+ *   │ sidebar │   main       │   1fr
+ *   │  240px  │              │
+ *   └─────────┴──────────────┘
  *
- * 失败 redirect 而不是 throw:
- *   - 未登录 → /login (理论上 middleware 已重定向,这里兜底)
- *   - 已登录但非 admin → / (返回首页)
+ * Gate:middleware 已守 admin role,layout 内 auth() 双保险,顺手取 user 信息推到
+ * AdminTopBar (头像 + 邮箱)。
  */
 
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
-import { AdminTopNav } from "@/components/admin/AdminTopNav";
+import type { Session } from "next-auth";
+import { db } from "@/lib/platform/db";
+import { AdminBrand } from "@/components/admin/AdminBrand";
+import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { AdminTopBar } from "@/components/admin/AdminTopBar";
+import "./admin.css";
+
+export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const session = await auth();
+  const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
   if (session.user.role !== "admin") redirect("/");
 
+  // 顺手聚合 sidebar 角标计数 (用户数 / 30 天 run 数),让 sidebar 不空着
+  const since = new Date(Date.now() - 30 * 86_400_000);
+  const [userCount, runCount30d] = await Promise.all([
+    db.user.count({ where: { is_active: true } }),
+    db.detectionRun.count({ where: { started_at: { gte: since } } }),
+  ]);
+
   const userName = session.user.name ?? session.user.email ?? "admin";
+  const userEmail = session.user.email ?? "";
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <AdminTopNav userName={userName} />
-      <main className="flex-1 bg-slate-50">{children}</main>
+    <div className="app">
+      <AdminBrand />
+      <AdminTopBar userName={userName} userEmail={userEmail} />
+      <AdminSidebar
+        counts={{ users: userCount, runs: runCount30d }}
+      />
+      <main className="main">{children}</main>
     </div>
   );
 }

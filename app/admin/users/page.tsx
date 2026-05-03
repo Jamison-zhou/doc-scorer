@@ -1,11 +1,9 @@
 /**
- * /admin/users —— M0 用户管理列表 (P4 Task 15, Server Component)
+ * /admin/users —— M0 用户管理列表 (P4 Phase 1 重写, Server Component)
  *
- * 职责:SSR 拉初始用户列表,把 currentUserId 一并下发 (UserTable 用于 SELF_GUARD UI)。
- *
- * 鉴权:admin/layout.tsx 已守 role==admin,这里再 await auth() 仅取 session.user.id。
- *
- * 列表无分页 (M0 简化,< 200 用户场景充足);UserTable 用 SWR 重拉,initial 来自 SSR。
+ * SSR 拉初始 users + currentUserId 给 UserTable。
+ * counter 等动态信息全在 UserTable 内部 SWR mutate 后实时更新,
+ * 这里不再写顶部"X 个账号"(避免 SSR vs SWR 两端不同步)。
  */
 
 import { auth } from "@/lib/platform/auth";
@@ -17,7 +15,6 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
   const session = (await auth()) as Session | null;
-  // layout 已守鉴权,这里只为拿 currentUserId
   const currentUserId = session?.user?.id ?? "";
 
   const users = await db.user.findMany({
@@ -35,13 +32,5 @@ export default async function AdminUsersPage() {
     orderBy: { created_at: "desc" },
   });
 
-  return (
-    <div className="max-w-7xl mx-auto p-6">
-      <div className="flex items-baseline justify-between mb-4">
-        <h1 className="text-lg font-medium">用户管理</h1>
-        <span className="text-xs text-slate-500">{users.length} 个账号</span>
-      </div>
-      <UserTable initial={users} currentUserId={currentUserId} />
-    </div>
-  );
+  return <UserTable initial={users} currentUserId={currentUserId} />;
 }

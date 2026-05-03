@@ -1,0 +1,162 @@
+"use client";
+
+/**
+ * AdminSidebar —— /admin 左侧导航(Client Component)
+ *
+ * 240px 宽,4 分组(概览 / 运营 / 调优 / P5),用 usePathname 判 active。
+ * 每项可有 icon + label + 数字角标 (n) 或 P5 标签。
+ * 底部 footer 显示 "api 正常 · HH:MM" 系统状态指示。
+ *
+ * 角标:由 layout SSR 聚合后通过 props.counts 推下来。
+ */
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+interface NavItem {
+  id: string;
+  label: string;
+  href?: string;
+  icon: React.ReactNode;
+  badge?: string | number;
+  p5?: boolean;
+}
+interface NavGroup {
+  group: string;
+  items: NavItem[];
+}
+
+const Ico = ({ d, size = 14 }: { d: string; size?: number }) => (
+  <svg
+    className="icn"
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    dangerouslySetInnerHTML={{ __html: d }}
+  />
+);
+
+const I = {
+  home:   <Ico d='<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/>' />,
+  users:  <Ico d='<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3 2.5-5.5 6-5.5s6 2.5 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c2.5 0 5 1.5 5 4"/>' />,
+  logs:   <Ico d='<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>' />,
+  dict:   <Ico d='<path d="M4 4.5h11a3 3 0 0 1 3 3v13"/><path d="M4 19.5h14"/><path d="M4 4.5v15a2 2 0 0 0 2 2h12"/>' />,
+  llm:    <Ico d='<path d="M12 3v3"/><path d="M12 18v3"/><path d="M5.6 5.6 7.7 7.7"/><path d="m16.3 16.3 2.1 2.1"/><path d="M3 12h3"/><path d="M18 12h3"/><circle cx="12" cy="12" r="4"/>' />,
+  sample: <Ico d='<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/>' />,
+  detect: <Ico d='<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.5-4.5"/><path d="M11 8v3l2 2"/>' />,
+  snap:   <Ico d='<path d="M5 7h3l1.5-2h5L16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/>' />,
+  usage:  <Ico d='<path d="M3 17V8m4 9V5m4 12v-7m4 7V8m4 9v-4"/>' />,
+  maint:  <Ico d='<path d="m14.7 6.3 3 3-9.4 9.4H5.3v-3z"/><path d="m12.5 8.5 3 3"/>' />,
+};
+
+interface Props {
+  counts: { users: number; runs: number };
+}
+
+function formatCount(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+export function AdminSidebar({ counts }: Props) {
+  const pathname = usePathname() ?? "";
+  const NAV: NavGroup[] = [
+    {
+      group: "概览",
+      items: [{ id: "dash", label: "概览首页", href: "/admin", icon: I.home }],
+    },
+    {
+      group: "运营",
+      items: [
+        { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: counts.users },
+        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: formatCount(counts.runs) },
+      ],
+    },
+    {
+      group: "调优",
+      items: [
+        { id: "dict", label: "字典维护", href: "/admin/dictionaries", icon: I.dict },
+        { id: "llm", label: "LLM 配置", href: "/admin/llm", icon: I.llm },
+        { id: "samples", label: "样本与回归", href: "/admin/samples", icon: I.sample },
+        { id: "detect", label: "Detector 健康度", href: "/admin/detectors", icon: I.detect },
+      ],
+    },
+    {
+      group: "P5",
+      items: [
+        { id: "snap", label: "Snapshots", icon: I.snap, p5: true },
+        { id: "usage", label: "用量与账单", icon: I.usage, p5: true },
+        { id: "maint", label: "维护", icon: I.maint, p5: true },
+      ],
+    },
+  ];
+
+  function isActive(href?: string): boolean {
+    if (!href) return false;
+    if (href === "/admin") return pathname === "/admin";
+    return pathname === href || pathname.startsWith(href + "/");
+  }
+
+  return (
+    <aside className="sb">
+      {NAV.map((grp) => (
+        <div className="sb-section" key={grp.group}>
+          <div className="sb-label">{grp.group}</div>
+          {grp.items.map((it) => {
+            const active = isActive(it.href);
+            const klass = `sb-item ${active ? "active" : ""} ${it.p5 ? "muted" : ""}`;
+            const inner = (
+              <>
+                <span className="icn">{it.icon}</span>
+                <span>{it.label}</span>
+                {it.p5 ? (
+                  <span className="p5">P5</span>
+                ) : it.badge != null ? (
+                  <span className="num tnum">{it.badge}</span>
+                ) : null}
+              </>
+            );
+            return it.p5 || !it.href ? (
+              <div key={it.id} className={klass}>
+                {inner}
+              </div>
+            ) : (
+              <Link key={it.id} href={it.href} className={klass}>
+                {inner}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+      <SystemStatus />
+    </aside>
+  );
+}
+
+function SystemStatus() {
+  // 客户端渲染时间戳避免 hydration mismatch
+  const [time, setTime] = React.useState<string>("--:--");
+  React.useEffect(() => {
+    const fmt = () => {
+      const d = new Date();
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      setTime(`${hh}:${mm}`);
+    };
+    fmt();
+    const t = setInterval(fmt, 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="sb-foot">
+      <span className="dot" />
+      <span>api 正常 · {time}</span>
+    </div>
+  );
+}

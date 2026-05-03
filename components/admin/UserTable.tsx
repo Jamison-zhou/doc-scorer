@@ -1,30 +1,27 @@
 "use client";
 
 /**
- * UserTable —— /admin/users 列表 + 操作 (P4 Task 15)
+ * UserTable —— /admin/users 列表 + 操作 (P4 Phase 1 重写)
  *
- * 操作矩阵
- * --------
- * - 改角色:select (presales|product|admin) 即时 PATCH
- * - 改配额:input number,onBlur 触发 PATCH
- * - 启用/停用:toggle button → PATCH is_active
- * - 重置密码:button → POST → modal 显示临时密码 (一次性,带"复制")
- * - 删除:button → confirm → DELETE (软删 is_active=false,等价于停用)
- * - 添加用户:顶部按钮 → modal 表单 → POST
- * - 批量导入:顶部按钮 → modal 上传 .csv → POST → result modal
+ * 设计基线:Claude design handoff 的 P-2 用户管理。
+ *   - 顶部 page-head:标题 + 副标题统计 + 右侧 [批量导入 CSV] [+ 添加用户]
+ *   - filter-bar:搜索 input + 角色 4 chip + 状态 3 chip,每 chip 带 mono 计数
+ *   - table:6 列(姓名+账号合并 / 角色 select / 配额 input / 状态 toggle / 最近登录 / 操作 icon)
+ *   - SELF GUARD:isMe row 高亮 .self,select/toggle/删除 按钮 disabled,显示"自己"chip
+ *   - selected row:点行高亮 .selected,row-acts 强制可见
+ *   - 内置 3 modal(AddUser / CsvImport / ResetPw),用 design 的 modal token,无重复"取消"按钮
+ *   - 底部 footnote:3 行帮助文字
  *
- * SELF_GUARD UI 层:对 currentUserId 行禁用 (改角色 / 停用 / 删除 / 重置密码),
- * 显示 "(自己)" 灰色标记。
- *
- * 数据流
- * ------
- * SWR `/api/admin/users` + initial 来自 SSR;每次成功操作后 mutate() 重拉。
+ * 数据流:
+ *   - SWR `/api/admin/users` + initial = SSR 数据
+ *   - 每次操作后 mutate() 重拉
+ *   - SELF_GUARD 服务端二次校验,前端只是 UX
  */
 
 import * as React from "react";
 import useSWR from "swr";
-import { swrFetcher, FetchError } from "@/lib/platform/swrFetcher";
-import { Modal, useToast } from "@/components/ui";
+import { swrFetcher } from "@/lib/platform/swrFetcher";
+import { Avatar } from "./Avatar";
 
 type Role = "presales" | "product" | "admin";
 
@@ -49,27 +46,92 @@ interface Props {
   currentUserId: string;
 }
 
-const ROLES: Role[] = ["presales", "product", "admin"];
 const ROLE_LABEL: Record<Role, string> = {
-  presales: "售前",
-  product: "产品",
   admin: "管理员",
+  product: "产品",
+  presales: "售前",
 };
 
+/* ============ icons (inline svg) ============ */
+const Ico = ({ d, size = 14 }: { d: string; size?: number }) => (
+  <svg
+    className="icn"
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    dangerouslySetInnerHTML={{ __html: d }}
+  />
+);
+const I = {
+  upload: <Ico d='<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/>' />,
+  plus:   <Ico d='<path d="M12 5v14M5 12h14"/>' />,
+  key:    <Ico d='<circle cx="7.5" cy="14.5" r="3"/><path d="m10 12 9-9 2 2-2 2 1 1-1 1-1-1-1 1-1-1-1 1"/>' />,
+  trash:  <Ico d='<path d="M4 7h16"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7"/><path d="M10 11v6M14 11v6"/>' />,
+  more:   <Ico d='<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>' />,
+  copy:   <Ico d='<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>' />,
+  x:      <Ico d='<path d="M6 6l12 12M6 18 18 6"/>' />,
+};
+
+/* ============ tiny toast ============ */
+function useFlash(): [string | null, (msg: string) => void] {
+  const [msg, setMsg] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => setMsg(null), 2200);
+    return () => clearTimeout(t);
+  }, [msg]);
+  return [msg, setMsg];
+}
+
+/* ============================================================
+   Main UserTable
+   ============================================================ */
 export function UserTable({ initial, currentUserId }: Props) {
-  const { data, mutate, isValidating } = useSWR<UsersResp>("/api/admin/users", swrFetcher, {
+  const { data, mutate } = useSWR<UsersResp>("/api/admin/users", swrFetcher, {
     fallbackData: { users: initial },
     revalidateOnFocus: false,
   });
   const users = data?.users ?? initial;
-  const toast = useToast();
 
-  // ---- 弹窗状态 ----
-  const [newOpen, setNewOpen] = React.useState(false);
-  const [importOpen, setImportOpen] = React.useState(false);
-  const [tempPwd, setTempPwd] = React.useState<{ email: string; password: string } | null>(null);
+  const [q, setQ] = React.useState("");
+  const [roleFilter, setRoleFilter] = React.useState<"all" | Role>("all");
+  const [statusFilter, setStatusFilter] = React.useState<"all" | "active" | "disabled">("all");
+  const [selected, setSelected] = React.useState<string | null>(null);
 
-  // ---- API 包装 ----
+  const [showAdd, setShowAdd] = React.useState(false);
+  const [showCsv, setShowCsv] = React.useState(false);
+  const [resetUser, setResetUser] = React.useState<UserRow | null>(null);
+  const [flash, setFlash] = useFlash();
+
+  const counts = React.useMemo(() => {
+    const c = { all: users.length, admin: 0, product: 0, presales: 0, active: 0, disabled: 0 };
+    users.forEach((u) => {
+      c[u.role]++;
+      if (u.is_active) c.active++;
+      else c.disabled++;
+    });
+    return c;
+  }, [users]);
+
+  const filtered = users.filter((u) => {
+    if (roleFilter !== "all" && u.role !== roleFilter) return false;
+    if (statusFilter === "active" && !u.is_active) return false;
+    if (statusFilter === "disabled" && u.is_active) return false;
+    if (q) {
+      const k = q.toLowerCase();
+      const inName = u.name.toLowerCase().includes(k);
+      const inEmail = (u.email ?? "").toLowerCase().includes(k);
+      if (!inName && !inEmail) return false;
+    }
+    return true;
+  });
+
+  /* ---- API helpers ---- */
   async function patchUser(id: string, patch: Partial<UserRow>): Promise<void> {
     try {
       const res = await fetch(`/api/admin/users/${id}`, {
@@ -82,14 +144,12 @@ export function UserTable({ initial, currentUserId }: Props) {
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
       await mutate();
-      toast.show("已更新", "success");
     } catch (e) {
-      toast.show(e instanceof Error ? e.message : "更新失败", "error");
+      setFlash(e instanceof Error ? e.message : "更新失败");
     }
   }
-
   async function deleteUser(u: UserRow): Promise<void> {
-    if (!confirm(`确定停用 ${u.name} (${u.email}) ?\n用户将无法登录,数据不会被删除。`)) return;
+    if (!confirm(`确定停用 ${u.name} (${u.email}) ?\n用户将无法登录,数据保留。`)) return;
     try {
       const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
       if (!res.ok) {
@@ -97,320 +157,427 @@ export function UserTable({ initial, currentUserId }: Props) {
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
       await mutate();
-      toast.show("已停用", "success");
+      setFlash("已停用");
     } catch (e) {
-      toast.show(e instanceof Error ? e.message : "操作失败", "error");
-    }
-  }
-
-  async function resetPassword(u: UserRow): Promise<void> {
-    if (!confirm(`生成 ${u.name} 的临时密码?\n生成后请尽快当面 / 钉钉告知用户。`)) return;
-    try {
-      const res = await fetch(`/api/admin/users/${u.id}/reset-password`, { method: "POST" });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(j.message ?? `HTTP ${res.status}`);
-      }
-      const j = (await res.json()) as { temp_password: string };
-      setTempPwd({ email: u.email ?? u.phone ?? u.name, password: j.temp_password });
-    } catch (e) {
-      toast.show(e instanceof Error ? e.message : "重置失败", "error");
+      setFlash(e instanceof Error ? e.message : "操作失败");
     }
   }
 
   return (
-    <div>
-      <div className="mb-3 flex gap-2">
-        <button
-          type="button"
-          onClick={() => setNewOpen(true)}
-          className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded hover:bg-slate-700"
-        >
-          + 添加用户
-        </button>
-        <button
-          type="button"
-          onClick={() => setImportOpen(true)}
-          className="text-sm bg-white border border-slate-300 px-3 py-1.5 rounded hover:bg-slate-50"
-        >
-          批量导入 CSV
-        </button>
-        <span className="flex-1" />
-        {isValidating && <span className="text-xs text-slate-400 self-center">同步中…</span>}
+    <div className="page">
+      {/* page-head */}
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">用户管理</h1>
+          <p className="page-sub">
+            管理员、产品、售前账号 · 共 {counts.all} 人,{counts.active} 个启用中
+          </p>
+        </div>
+        <div className="flex gap8">
+          <button className="btn" type="button" onClick={() => setShowCsv(true)}>
+            <span className="icn">{I.upload}</span>
+            批量导入 CSV
+          </button>
+          <button className="btn primary" type="button" onClick={() => setShowAdd(true)}>
+            <span className="icn">{I.plus}</span>
+            添加用户
+          </button>
+        </div>
       </div>
 
-      <div className="overflow-x-auto bg-white border border-slate-200 rounded">
-        <table className="min-w-full text-sm">
-          <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
+      {/* filter-bar */}
+      <div className="filter-bar">
+        <input
+          className="input search"
+          placeholder="按姓名 / email 搜索"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <span style={{ width: 1, height: 18, background: "var(--line)" }} />
+        <span className="muted" style={{ fontSize: 11.5 }}>角色</span>
+        <ChipRow>
+          <Chip on={roleFilter === "all"} onClick={() => setRoleFilter("all")} label="全部" n={counts.all} />
+          <Chip on={roleFilter === "admin"} onClick={() => setRoleFilter("admin")} label="管理员" n={counts.admin} />
+          <Chip on={roleFilter === "product"} onClick={() => setRoleFilter("product")} label="产品" n={counts.product} />
+          <Chip on={roleFilter === "presales"} onClick={() => setRoleFilter("presales")} label="售前" n={counts.presales} />
+        </ChipRow>
+        <span className="muted" style={{ fontSize: 11.5, marginLeft: 8 }}>状态</span>
+        <ChipRow>
+          <Chip on={statusFilter === "all"} onClick={() => setStatusFilter("all")} label="全部" n={counts.all} />
+          <Chip on={statusFilter === "active"} onClick={() => setStatusFilter("active")} label="启用" n={counts.active} />
+          <Chip on={statusFilter === "disabled"} onClick={() => setStatusFilter("disabled")} label="停用" n={counts.disabled} />
+        </ChipRow>
+        <span className="spacer" />
+        <span className="muted" style={{ fontSize: 11.5 }}>{filtered.length} / {counts.all}</span>
+      </div>
+
+      {/* table */}
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
             <tr>
-              <th className="text-left px-3 py-2 font-medium">姓名</th>
-              <th className="text-left px-3 py-2 font-medium">账号</th>
-              <th className="text-left px-3 py-2 font-medium">角色</th>
-              <th className="text-right px-3 py-2 font-medium">日配额</th>
-              <th className="text-left px-3 py-2 font-medium">状态</th>
-              <th className="text-left px-3 py-2 font-medium">最近登录</th>
-              <th className="text-right px-3 py-2 font-medium">操作</th>
+              <th style={{ width: "26%" }}>姓名 · 账号</th>
+              <th style={{ width: "14%" }}>角色</th>
+              <th style={{ width: "14%" }}>日检测配额</th>
+              <th style={{ width: "16%" }}>状态</th>
+              <th style={{ width: "16%" }} className="sortable sorted">最近登录<span className="s">↓</span></th>
+              <th style={{ width: "14%", textAlign: "right" }}> </th>
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => (
+            {filtered.map((u) => (
               <UserRowView
                 key={u.id}
                 user={u}
-                isSelf={u.id === currentUserId}
-                onPatch={(patch) => patchUser(u.id, patch)}
-                onResetPassword={() => resetPassword(u)}
+                isMe={u.id === currentUserId}
+                isSelected={selected === u.id}
+                onSelect={() => setSelected(u.id)}
+                onPatch={(p) => patchUser(u.id, p)}
+                onResetPassword={() => setResetUser(u)}
                 onDelete={() => deleteUser(u)}
               />
             ))}
-            {users.length === 0 && (
+            {filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="text-center text-slate-400 py-8">
-                  暂无用户。点击「添加用户」开始。
+                <td colSpan={6} style={{ textAlign: "center", color: "var(--ink-3)", padding: "32px 8px" }}>
+                  没有符合筛选条件的用户。
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+
+        <div className="tbl-foot">
+          <span>共 <b className="tnum">{filtered.length}</b> 人 · 当前选中 <b className="tnum">{selected ? 1 : 0}</b> 行</span>
+          <span className="right">
+            <button className="pg x" type="button">‹</button>
+            <button className="pg on" type="button">1</button>
+            <button className="pg x" type="button">›</button>
+          </span>
+        </div>
       </div>
 
-      <NewUserModal
-        open={newOpen}
-        onClose={() => setNewOpen(false)}
-        onCreated={() => mutate()}
-        onShowTempPassword={(email, pw) => setTempPwd({ email, password: pw })}
-      />
-      <ImportCsvModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onDone={() => mutate()}
-      />
-      <TempPasswordModal pwd={tempPwd} onClose={() => setTempPwd(null)} />
+      {/* footnote */}
+      <div className="muted" style={{ fontSize: 11.5, marginTop: 14, lineHeight: 1.7 }}>
+        · 角色 / 配额改动即时生效。<br />
+        · 删除为软删 = 设为停用;用户无法登录但历史日志保留。<br />
+        · 当前登录账号自身的 角色 / 状态 / 删除 已锁定,避免误把自己锁出后台。
+      </div>
+
+      {showAdd && (
+        <AddUserModal
+          onClose={() => setShowAdd(false)}
+          onCreated={() => {
+            void mutate();
+          }}
+        />
+      )}
+      {showCsv && (
+        <CsvImportModal
+          onClose={() => setShowCsv(false)}
+          onDone={() => void mutate()}
+        />
+      )}
+      {resetUser && (
+        <ResetPwModal user={resetUser} onClose={() => setResetUser(null)} />
+      )}
+
+      {flash && <FlashToast msg={flash} />}
     </div>
   );
 }
 
-/* =========================================================== */
-/*  Row                                                        */
-/* =========================================================== */
-
+/* ============================================================
+   Row
+   ============================================================ */
 interface RowProps {
   user: UserRow;
-  isSelf: boolean;
+  isMe: boolean;
+  isSelected: boolean;
+  onSelect: () => void;
   onPatch: (patch: Partial<UserRow>) => void;
   onResetPassword: () => void;
   onDelete: () => void;
 }
 
-function UserRowView({ user, isSelf, onPatch, onResetPassword, onDelete }: RowProps) {
+function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPassword, onDelete }: RowProps) {
   const [quotaLocal, setQuotaLocal] = React.useState(user.daily_quota);
   React.useEffect(() => setQuotaLocal(user.daily_quota), [user.daily_quota]);
 
   return (
-    <tr className={`border-t border-slate-100 ${!user.is_active ? "bg-slate-50/50" : ""}`}>
-      <td className="px-3 py-2">
-        {user.name}
-        {isSelf && <span className="ml-1 text-xs text-slate-400">(自己)</span>}
+    <tr
+      className={`${isSelected ? "selected" : ""} ${isMe ? "self" : ""}`}
+      onClick={onSelect}
+    >
+      <td>
+        <div className="cell-name">
+          <Avatar name={user.name} />
+          <div className="nm">
+            <b>
+              {user.name}
+              {isMe && <span className="self-tag">自己</span>}
+            </b>
+            <small>{user.email ?? user.phone ?? "—"}</small>
+          </div>
+        </div>
       </td>
-      <td className="px-3 py-2 text-slate-600">{user.email ?? user.phone ?? "—"}</td>
-      <td className="px-3 py-2">
+      <td>
         <select
+          className="role-sel"
           value={user.role}
-          disabled={isSelf}
+          disabled={isMe}
+          onClick={(e) => e.stopPropagation()}
           onChange={(e) => onPatch({ role: e.target.value as Role })}
-          className="text-sm border border-slate-200 rounded px-1.5 py-0.5 disabled:bg-slate-100 disabled:text-slate-400"
         >
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {ROLE_LABEL[r]}
-            </option>
-          ))}
+          <option value="admin">管理员</option>
+          <option value="product">产品</option>
+          <option value="presales">售前</option>
         </select>
       </td>
-      <td className="px-3 py-2 text-right">
+      <td>
         <input
           type="number"
-          min={0}
+          className="qn mono"
           value={quotaLocal}
+          step={50}
+          min={0}
+          onClick={(e) => e.stopPropagation()}
           onChange={(e) => setQuotaLocal(Number(e.target.value))}
           onBlur={() => {
             if (quotaLocal !== user.daily_quota && Number.isFinite(quotaLocal)) {
               onPatch({ daily_quota: quotaLocal });
             }
           }}
-          className="w-20 text-sm text-right border border-slate-200 rounded px-1.5 py-0.5 tabular-nums"
         />
+        <span className="muted-2 mono" style={{ fontSize: 11, marginLeft: 4 }}>/日</span>
       </td>
-      <td className="px-3 py-2">
-        <button
-          type="button"
-          disabled={isSelf}
-          onClick={() => onPatch({ is_active: !user.is_active })}
-          className={`text-xs px-2 py-0.5 rounded ${
-            user.is_active
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-slate-100 text-slate-500"
-          } disabled:opacity-40 disabled:cursor-not-allowed`}
-        >
-          {user.is_active ? "启用" : "已停用"}
-        </button>
+      <td>
+        <div className="status-cell" onClick={(e) => e.stopPropagation()}>
+          <button
+            className={`toggle ${user.is_active ? "on" : ""} ${isMe ? "disabled" : ""}`}
+            disabled={isMe}
+            onClick={() => !isMe && onPatch({ is_active: !user.is_active })}
+            aria-label={user.is_active ? "已启用" : "已停用"}
+            type="button"
+          />
+          <span className={`lbl ${user.is_active ? "on" : "off"}`}>
+            {user.is_active ? "启用" : "停用"}
+          </span>
+        </div>
       </td>
-      <td className="px-3 py-2 text-slate-600 text-xs">
-        {user.last_login_at ? new Date(user.last_login_at).toLocaleString("zh-CN") : "—"}
+      <td className="mono-cell">
+        {user.last_login_at ? (
+          formatRelative(user.last_login_at)
+        ) : (
+          <span className="muted-2">从未登录</span>
+        )}
       </td>
-      <td className="px-3 py-2 text-right whitespace-nowrap">
-        <button
-          type="button"
-          onClick={onResetPassword}
-          disabled={isSelf}
-          className="text-xs text-slate-600 hover:text-slate-900 disabled:opacity-40 mr-3"
-        >
-          重置密码
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={isSelf || !user.is_active}
-          className="text-xs text-red-600 hover:text-red-800 disabled:opacity-40"
-        >
-          停用
-        </button>
+      <td>
+        <div className="row-acts" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="ic"
+            type="button"
+            title="重置密码"
+            onClick={onResetPassword}
+            disabled={isMe}
+            style={isMe ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
+          >
+            {I.key}
+          </button>
+          <button
+            className="ic danger"
+            type="button"
+            title={isMe ? "不能删除自己" : "删除(软删 = 停用)"}
+            disabled={isMe || !user.is_active}
+            onClick={onDelete}
+            style={isMe || !user.is_active ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
+          >
+            {I.trash}
+          </button>
+          <button className="ic" type="button" title="更多">
+            {I.more}
+          </button>
+        </div>
       </td>
     </tr>
   );
 }
 
-/* =========================================================== */
-/*  添加用户 Modal                                              */
-/* =========================================================== */
-
-interface NewModalProps {
-  open: boolean;
-  onClose: () => void;
-  onCreated: () => void;
-  onShowTempPassword: (email: string, pw: string) => void;
+function formatRelative(when: Date | string): string {
+  const d = typeof when === "string" ? new Date(when) : when;
+  const now = Date.now();
+  const diff = (now - d.getTime()) / 1000;
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  const today = new Date();
+  const isToday = d.toDateString() === today.toDateString();
+  const yest = new Date(today.getTime() - 86400000);
+  const isYest = d.toDateString() === yest.toDateString();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  if (isToday) return `今天 ${hh}:${mm}`;
+  if (isYest) return `昨天 ${hh}:${mm}`;
+  if (diff < 30 * 86400) return `${Math.floor(diff / 86400)} 天前`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function NewUserModal({ open, onClose, onCreated, onShowTempPassword }: NewModalProps) {
-  const toast = useToast();
-  const [email, setEmail] = React.useState("");
+/* ============================================================
+   Chip + ChipRow
+   ============================================================ */
+function ChipRow({ children }: { children: React.ReactNode }) {
+  return <div className="chip-row">{children}</div>;
+}
+function Chip({ on, label, n, onClick }: { on: boolean; label: string; n: number; onClick: () => void }) {
+  return (
+    <button type="button" className={`chip ${on ? "on" : ""}`} onClick={onClick}>
+      {label}
+      <span className="n tnum">{n}</span>
+    </button>
+  );
+}
+
+/* ============================================================
+   Modal shell (与设计 docscore-admin.css 对齐,无 components/ui/Modal 的多余 cancel footer 问题)
+   ============================================================ */
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  React.useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+  return (
+    <div
+      className="modal-mask"
+      onClick={onClose}
+      style={{ position: "fixed", inset: 0, zIndex: 100 }}
+    >
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button className="x" type="button" onClick={onClose}>
+            {I.x}
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   AddUserModal — 两 stage:表单 → 临时密码
+   ============================================================ */
+function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [name, setName] = React.useState("");
+  const [email, setEmail] = React.useState("");
   const [role, setRole] = React.useState<Role>("presales");
   const [quota, setQuota] = React.useState(100);
+  const [pw, setPw] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!open) {
-      setEmail("");
-      setName("");
-      setRole("presales");
-      setQuota(100);
-      setSubmitting(false);
-    }
-  }, [open]);
+  const [err, setErr] = React.useState<string | null>(null);
 
   async function submit(): Promise<void> {
+    setErr(null);
+    if (!name.trim() || !email.includes("@")) {
+      setErr("请填写有效的姓名和 email");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, name, role, daily_quota: quota }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim(), role, daily_quota: quota }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new FetchError(res.status, j.message ?? `HTTP ${res.status}`, j);
+        throw new Error(j.message ?? `HTTP ${res.status}`);
       }
       const j = (await res.json()) as { initial_password?: string };
       onCreated();
-      onClose();
-      if (j.initial_password) {
-        onShowTempPassword(email, j.initial_password);
-      } else {
-        toast.show("用户已创建", "success");
-      }
+      setPw(j.initial_password ?? "(管理员自填密码)");
     } catch (e) {
-      toast.show(e instanceof Error ? e.message : "创建失败", "error");
+      setErr(e instanceof Error ? e.message : "创建失败");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="添加用户"
-      description="email + 姓名 + 角色,系统会生成 8 位临时密码,创建后弹出供你告知用户。"
-    >
-      <div className="space-y-3">
-        <Field label="Email">
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full border border-slate-200 rounded px-2 py-1 text-sm"
-            placeholder="user@example.com"
-          />
-        </Field>
-        <Field label="姓名">
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full border border-slate-200 rounded px-2 py-1 text-sm"
-          />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="角色">
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as Role)}
-              className="w-full border border-slate-200 rounded px-2 py-1 text-sm"
-            >
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="日配额">
-            <input
-              type="number"
-              min={0}
-              value={quota}
-              onChange={(e) => setQuota(Number(e.target.value))}
-              className="w-full border border-slate-200 rounded px-2 py-1 text-sm tabular-nums"
-            />
-          </Field>
-        </div>
-        <div className="pt-2 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-sm px-3 py-1.5 border border-slate-300 rounded hover:bg-slate-50"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            disabled={submitting || !email || !name}
-            onClick={submit}
-            className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded hover:bg-slate-700 disabled:opacity-50"
-          >
-            {submitting ? "提交中…" : "创建"}
-          </button>
-        </div>
-      </div>
+    <Modal title={pw ? "用户已创建" : "添加用户"} onClose={onClose}>
+      {!pw ? (
+        <>
+          <div className="modal-body">
+            <div className="field-row">
+              <div className="field">
+                <label>姓名</label>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 王栎安" />
+              </div>
+              <div className="field">
+                <label>角色</label>
+                <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                  <option value="admin">管理员</option>
+                  <option value="product">产品</option>
+                  <option value="presales">售前</option>
+                </select>
+              </div>
+            </div>
+            <div className="field">
+              <label>账号 · email</label>
+              <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="someone@example.com" />
+            </div>
+            <div className="field">
+              <label>日检测配额</label>
+              <input type="number" value={quota} onChange={(e) => setQuota(Number(e.target.value))} min={0} step={50} />
+              <span className="hint">单日可发起检测的次数上限。售前默认 100 / 产品 200 / 管理员 500。</span>
+            </div>
+            {err && (
+              <div className="banner warn" style={{ marginTop: 8 }}>
+                {err}
+              </div>
+            )}
+          </div>
+          <div className="modal-foot">
+            <span className="hint muted-2">系统会生成一次性临时密码,关闭后无法再看。</span>
+            <span className="spacer" />
+            <button className="btn ghost" type="button" onClick={onClose}>取消</button>
+            <button className="btn primary" type="button" disabled={submitting} onClick={submit}>
+              {submitting ? "提交中…" : "创建并生成密码"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="modal-body">
+            <div className="pw-card">
+              <div>
+                <div className="warn">一次性临时密码 · 关闭后无法再看</div>
+                <div className="pw mono">{pw}</div>
+              </div>
+              <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
+                {I.copy}
+                复制
+              </button>
+            </div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              请把账号 <b className="mono">{email}</b> 与该密码一并发送给用户。用户首次登录后必须修改密码。
+            </div>
+          </div>
+          <div className="modal-foot">
+            <span className="spacer" />
+            <button className="btn primary" type="button" onClick={onClose}>知道了</button>
+          </div>
+        </>
+      )}
     </Modal>
   );
 }
 
-/* =========================================================== */
-/*  批量导入 Modal                                              */
-/* =========================================================== */
-
+/* ============================================================
+   CsvImportModal — pick → result
+   ============================================================ */
 interface ImportResult {
   created: number;
   updated: number;
@@ -418,30 +585,15 @@ interface ImportResult {
   errors: { line: number; message: string }[];
 }
 
-function ImportCsvModal({
-  open,
-  onClose,
-  onDone,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const toast = useToast();
+function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [file, setFile] = React.useState<File | null>(null);
-  const [submitting, setSubmitting] = React.useState(false);
   const [result, setResult] = React.useState<ImportResult | null>(null);
-
-  React.useEffect(() => {
-    if (!open) {
-      setFile(null);
-      setSubmitting(false);
-      setResult(null);
-    }
-  }, [open]);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
 
   async function submit(): Promise<void> {
     if (!file) return;
+    setErr(null);
     setSubmitting(true);
     try {
       const form = new FormData();
@@ -455,146 +607,198 @@ function ImportCsvModal({
       setResult(j);
       onDone();
     } catch (e) {
-      toast.show(e instanceof Error ? e.message : "导入失败", "error");
+      setErr(e instanceof Error ? e.message : "导入失败");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="批量导入用户"
-      description="CSV header: email, name, role[, daily_quota]。role 为 presales / product / admin。"
-    >
+    <Modal title="批量导入 · CSV" onClose={onClose}>
       {!result ? (
-        <div className="space-y-3">
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm"
-          />
-          <div className="pt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-sm px-3 py-1.5 border border-slate-300 rounded hover:bg-slate-50"
+        <>
+          <div className="modal-body">
+            <div className="banner info" style={{ marginBottom: 14, alignItems: "flex-start" }}>
+              <div>
+                <b>表头格式</b>
+                <div className="mono" style={{ marginTop: 4, fontSize: 11.5 }}>
+                  email, name, role[, daily_quota]
+                </div>
+              </div>
+            </div>
+            <div
+              style={{
+                border: "1.5px dashed var(--line-strong)",
+                borderRadius: "var(--r-md)",
+                padding: "28px 16px",
+                textAlign: "center",
+                color: "var(--ink-3)",
+                background: "var(--panel-2)",
+              }}
             >
-              取消
-            </button>
-            <button
-              type="button"
-              disabled={!file || submitting}
-              onClick={submit}
-              className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded hover:bg-slate-700 disabled:opacity-50"
-            >
+              <div style={{ marginBottom: 8 }}>
+                <span className="icn" style={{ width: 22, height: 22 }}>{I.upload}</span>
+              </div>
+              {file ? (
+                <div style={{ fontSize: 13, color: "var(--ink-2)" }}>
+                  已选:<b className="mono">{file.name}</b>(<span className="mono">{(file.size / 1024).toFixed(1)} KB</span>)
+                </div>
+              ) : (
+                <>
+                  <div style={{ fontSize: 13, color: "var(--ink-2)" }}>
+                    把 .csv 拖到这里 或{" "}
+                    <label style={{ color: "var(--ink)", textDecoration: "underline", cursor: "pointer" }}>
+                      选择文件
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        style={{ display: "none" }}
+                        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                  </div>
+                  <div style={{ fontSize: 11.5, marginTop: 4 }}>UTF-8,最大 1MB</div>
+                </>
+              )}
+            </div>
+            {err && (
+              <div className="banner warn" style={{ marginTop: 8 }}>
+                {err}
+              </div>
+            )}
+          </div>
+          <div className="modal-foot">
+            <span className="hint muted-2">同 email 会更新已有用户的 name/role/quota。</span>
+            <span className="spacer" />
+            <button className="btn ghost" type="button" onClick={onClose}>取消</button>
+            <button className="btn primary" type="button" disabled={!file || submitting} onClick={submit}>
               {submitting ? "导入中…" : "开始导入"}
             </button>
           </div>
-        </div>
+        </>
       ) : (
-        <div className="space-y-3 text-sm">
-          <ul className="space-y-1">
-            <li>
-              新建:<b>{result.created}</b>
-            </li>
-            <li>
-              更新:<b>{result.updated}</b>
-            </li>
-            <li>
-              跳过:<b>{result.skipped}</b>
-            </li>
-          </ul>
-          {result.errors.length > 0 && (
-            <div>
-              <div className="font-medium text-red-700 mb-1">
-                {result.errors.length} 行错误:
+        <>
+          <div className="modal-body">
+            <div className="csv-stats">
+              <div className="csv-stat"><div className="n tnum">{result.created}</div><div className="l">新增 created</div></div>
+              <div className="csv-stat"><div className="n tnum">{result.updated}</div><div className="l">更新 updated</div></div>
+              <div className="csv-stat"><div className="n tnum">{result.skipped}</div><div className="l">跳过 skipped</div></div>
+              <div className={`csv-stat ${result.errors.length > 0 ? "err" : ""}`}>
+                <div className="n tnum">{result.errors.length}</div>
+                <div className="l">失败 errors</div>
               </div>
-              <ul className="text-xs text-red-700 space-y-0.5 max-h-40 overflow-y-auto bg-red-50 p-2 rounded">
-                {result.errors.map((e, i) => (
-                  <li key={i}>
-                    {e.line > 0 ? `行 ${e.line}` : "—"}: {e.message}
-                  </li>
-                ))}
-              </ul>
             </div>
-          )}
-          <div className="pt-2 flex justify-end">
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded hover:bg-slate-700"
-            >
-              完成
-            </button>
+            {result.errors.length > 0 && (
+              <>
+                <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 6 }}>
+                  错误明细 · 已忽略,其他行已写入
+                </div>
+                <div className="csv-errors">
+                  {result.errors.slice(0, 20).map((e, i) => (
+                    <div key={i}>
+                      <span className="ln">L{e.line > 0 ? e.line : "?"}</span>
+                      <span className="e">{e.message}</span>
+                    </div>
+                  ))}
+                  {result.errors.length > 20 && (
+                    <div className="ln" style={{ marginTop: 4 }}>… 还有 {result.errors.length - 20} 条</div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        </div>
+          <div className="modal-foot">
+            <span className="spacer" />
+            <button className="btn primary" type="button" onClick={onClose}>完成</button>
+          </div>
+        </>
       )}
     </Modal>
   );
 }
 
-/* =========================================================== */
-/*  临时密码展示 Modal                                           */
-/* =========================================================== */
+/* ============================================================
+   ResetPwModal — POST → 显示临时密码
+   ============================================================ */
+function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void }) {
+  const [pw, setPw] = React.useState<string | null>(null);
+  const [err, setErr] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
 
-function TempPasswordModal({
-  pwd,
-  onClose,
-}: {
-  pwd: { email: string; password: string } | null;
-  onClose: () => void;
-}) {
-  const toast = useToast();
-  if (!pwd) return null;
+  React.useEffect(() => {
+    let aborted = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/admin/users/${user.id}/reset-password`, { method: "POST" });
+        if (!res.ok) {
+          const j = (await res.json().catch(() => ({}))) as { message?: string };
+          throw new Error(j.message ?? `HTTP ${res.status}`);
+        }
+        const j = (await res.json()) as { temp_password: string };
+        if (!aborted) setPw(j.temp_password);
+      } catch (e) {
+        if (!aborted) setErr(e instanceof Error ? e.message : "重置失败");
+      } finally {
+        if (!aborted) setLoading(false);
+      }
+    })();
+    return () => {
+      aborted = true;
+    };
+  }, [user.id]);
+
   return (
-    <Modal
-      open={!!pwd}
-      onClose={onClose}
-      title="临时密码 (一次性显示)"
-      description={`请尽快当面 / 钉钉告知 ${pwd.email}。关闭弹窗后无法再次查看。`}
-    >
-      <div className="space-y-3">
-        <div className="bg-slate-50 border border-slate-200 rounded px-3 py-2 font-mono text-base tabular-nums select-all">
-          {pwd.password}
-        </div>
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard.writeText(pwd.password).then(
-                () => toast.show("已复制", "success"),
-                () => toast.show("复制失败,请手动选择", "error"),
-              );
-            }}
-            className="text-sm px-3 py-1.5 border border-slate-300 rounded hover:bg-slate-50"
-          >
-            复制
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded hover:bg-slate-700"
-          >
-            我已记下,关闭
-          </button>
-        </div>
+    <Modal title={`重置密码 · ${user.name}`} onClose={onClose}>
+      <div className="modal-body">
+        {loading && <div className="muted">生成中…</div>}
+        {err && <div className="banner warn">{err}</div>}
+        {pw && (
+          <>
+            <div className="pw-card">
+              <div>
+                <div className="warn">一次性临时密码 · 关闭后无法再看</div>
+                <div className="pw mono">{pw}</div>
+              </div>
+              <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
+                {I.copy}
+                复制
+              </button>
+            </div>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              旧密码已立即失效。请把该密码发给 <b className="mono">{user.email}</b>,用户登录后将被强制修改。
+            </div>
+          </>
+        )}
+      </div>
+      <div className="modal-foot">
+        <span className="spacer" />
+        <button className="btn primary" type="button" onClick={onClose}>知道了</button>
       </div>
     </Modal>
   );
 }
 
-/* =========================================================== */
-/*  小工具                                                       */
-/* =========================================================== */
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/* ============================================================
+   Tiny flash toast (临时反馈,不弹大 modal)
+   ============================================================ */
+function FlashToast({ msg }: { msg: string }) {
   return (
-    <label className="block">
-      <span className="text-xs text-slate-500 mb-1 block">{label}</span>
-      {children}
-    </label>
+    <div
+      style={{
+        position: "fixed",
+        bottom: 24,
+        left: "50%",
+        transform: "translateX(-50%)",
+        background: "var(--ink)",
+        color: "oklch(1 0 0)",
+        padding: "8px 14px",
+        borderRadius: "var(--r-md)",
+        fontSize: 12.5,
+        zIndex: 200,
+        boxShadow: "var(--shadow-pop)",
+      }}
+    >
+      {msg}
+    </div>
   );
 }
