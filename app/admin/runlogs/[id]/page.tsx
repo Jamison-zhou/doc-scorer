@@ -22,11 +22,10 @@ import { RunDetailTraces } from "@/components/admin/RunDetailTraces";
 
 export const dynamic = "force-dynamic";
 
-type RouteCtx = { params: Promise<{ id: string }> };
+interface PageProps { params: Promise<{ id: string }> }
 
-export default async function RunDetailPage(_p: unknown, ctx: RouteCtx) {
-  // params 解构兼容 Next 14 RouteCtx 形态
-  const { id } = await (ctx as RouteCtx).params;
+export default async function RunDetailPage({ params }: PageProps) {
+  const { id } = await params;
 
   // 双重 admin 校验(layout 已守,这里防御)
   const session = (await auth()) as Session | null;

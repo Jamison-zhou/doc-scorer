@@ -22,10 +22,10 @@ export const dynamic = "force-dynamic";
 
 const SINCE_30D_MS = 30 * 86_400_000;
 
-type RouteCtx = { params: Promise<{ id: string }> };
+interface PageProps { params: Promise<{ id: string }> }
 
-export default async function UserDetailPage(_p: unknown, ctx: RouteCtx) {
-  const { id } = await (ctx as RouteCtx).params;
+export default async function UserDetailPage({ params }: PageProps) {
+  const { id } = await params;
 
   const session = (await auth()) as Session | null;
   if (session?.user?.role !== "admin") notFound();
