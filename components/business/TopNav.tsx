@@ -173,6 +173,38 @@ export function TopNav({ userName, userEmail, userRole }: Props) {
                 </div>
               </div>
 
+              <Link
+                href="/me"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                style={{
+                  display: "block",
+                  padding: "9px 14px",
+                  fontSize: 12.5,
+                  color: "var(--ink)",
+                  textDecoration: "none",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              >
+                账号设置
+              </Link>
+              <Link
+                href="/history"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                style={{
+                  display: "block",
+                  padding: "9px 14px",
+                  fontSize: 12.5,
+                  color: "var(--ink)",
+                  textDecoration: "none",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              >
+                我的历史
+              </Link>
               {userRole === "admin" && (
                 <Link
                   href="/admin"
@@ -184,6 +216,7 @@ export function TopNav({ userName, userEmail, userRole }: Props) {
                     fontSize: 12.5,
                     color: "var(--ink)",
                     textDecoration: "none",
+                    borderTop: "1px solid var(--line)",
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
                   onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
