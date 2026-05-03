@@ -448,6 +448,7 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
 
   const purple = calc(purpleRef);
   const black = calc(blackRef);
+  const orange = calc(orangeRef);
   const yellow = calc(yellowRef);
 
   const isFocused = focused !== null; // 状态 3 / 4
@@ -578,7 +579,8 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
         </div>
       </div>
 
-      {/* 橙色 ① 大半圆 — 最前最大,无表情(marker964/careercompass) */}
+      {/* 橙色 ① 大半圆 — 有眼睛跟随鼠标(marker964/careercompass 原版),
+          不参与 phase 行为(撇头/闭眼/羞愧),只 idle 跟随 */}
       <div
         ref={orangeRef}
         className={`absolute ${introCls}`}
@@ -595,7 +597,20 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
           animationDelay: introDelays.orange,
           ...orangeStyle,
         }}
-      />
+      >
+        <div
+          className="absolute flex"
+          style={{
+            gap: 32,
+            left: 82 + orange.faceX,
+            top: 90 + orange.faceY + focusY,
+            transition: trans,
+          }}
+        >
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+        </div>
+      </div>
 
       {/* 黄色 ② 半圆(marker964/careercompass 原版,非水滴 SVG) */}
       <div
