@@ -117,8 +117,8 @@ export default async function AdminHome() {
         </div>
       </div>
 
-      {/* KPI cards */}
-      <div className="kpi-grid">
+      {/* KPI cards (3 个真数据;产品定位"找问题",不评分,不展示采纳率) */}
+      <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
         <KpiCard
           label="检测次数"
           num={data.runs30d.toLocaleString()}
@@ -147,15 +147,6 @@ export default async function AdminHome() {
           trend="flat"
           spark={[data.llmCalls30d]}
           sparkMax={Math.max(data.llmCalls30d, 1)}
-        />
-        <KpiCard
-          label="采纳率"
-          num="—"
-          sub="%"
-          delta="待 IssueFeedback 字段扩展"
-          trend="flat"
-          spark={[]}
-          sparkMax={1}
         />
       </div>
 
