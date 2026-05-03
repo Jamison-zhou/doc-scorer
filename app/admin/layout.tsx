@@ -21,7 +21,6 @@ import type { Session } from "next-auth";
 import { AdminBrand } from "@/components/admin/AdminBrand";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AdminTopBar } from "@/components/admin/AdminTopBar";
-import "./admin.css";
 
 // layout 必须 dynamic (auth() session 不能 cache)
 export const dynamic = "force-dynamic";

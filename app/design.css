@@ -1937,3 +1937,10 @@ svg.icn { width: 14px; height: 14px; flex: 0 0 auto; }
 }
 .latency .ok  { color: var(--ok); }
 .latency .bad { color: var(--high); }
+
+/* ============================================================
+   Animations
+   ============================================================ */
+@keyframes ds-spin {
+  to { transform: rotate(360deg); }
+}

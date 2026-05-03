@@ -1,29 +1,22 @@
 "use client";
 
 /**
- * Dropzone —— 首页上传 + 进度(P4 W3 核心)
+ * Dropzone —— 首页上传 + 进度 (P4 Phase 4 重写)
  *
- * 设计(brief Q2B):上半 prominent dropzone,但不抢全屏;下半留给历史列表。
+ * 流程不变:
+ *  1. drag/drop 或 click 选 .docx,本地校验 (扩展名 + 10MB)
+ *  2. POST /api/detect → 拿 runId,进 queued
+ *  3. 每 2s GET /api/detect/{id} 轮询
+ *  4. completed → router.push(/detect/{id});failed → 显示 + 重试
  *
- * 流程:
- *  1. drag/drop 或 click 选择 .docx 文件
- *  2. 立刻校验(扩展名 + ≤ 10MB),拒绝 inline 提示
- *  3. POST /api/detect → 拿 runId,进入"已入队"状态(本页继续)
- *  4. 每 2s GET /api/detect/{id} 轮询状态变化:
- *     queued → "已入队,等待 worker..."
- *     running → "正在跑 8 个 detector,约 30 秒..."
- *     completed → 自动 router.push(/detect/{id})
- *     failed → 显示 error_message + 重试按钮
- *  5. 不实现取消(P3 没 cancel API,简化)
- *
- * 进度可视化:状态文字 + 旋转 spinner + 估算时间(无伪进度条 — PRODUCT.md 不演戏)
+ * 视觉:用 design.css token,大上传区 (280px 高)、暖 cream 底、
+ * 教官调性 (不演戏:无伪进度条,只有 spinner + 状态文字)。
  */
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Button, Spinner, useToast } from "@/components/ui";
 
-const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const POLL_INTERVAL_MS = 2000;
 
@@ -36,8 +29,8 @@ type Phase =
   | { kind: "failed"; runId: string; filename: string; errorMessage: string };
 
 const STATUS_TEXT: Record<"queued" | "running", string> = {
-  queued: "已入队,等待 worker...",
-  running: "正在跑 8 个 detector,约 30 秒...",
+  queued: "已入队,等待 worker…",
+  running: "正在跑 8 个 detector,约 30 秒…",
 };
 
 function formatBytes(n: number): string {
@@ -46,15 +39,28 @@ function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
+function mapApiError(json: { error?: string; message?: string; used?: number; limit?: number; maxBytes?: number }): string {
+  switch (json.error) {
+    case "QUOTA_EXCEEDED":
+      return `今日配额已用完(${json.used ?? "?"} / ${json.limit ?? "?"}),次日重置`;
+    case "FILE_TOO_LARGE":
+      return `文件超过 ${json.maxBytes ? formatBytes(json.maxBytes) : "限制"}`;
+    case "INVALID_FILE_TYPE":
+      return "仅支持 .docx 文件";
+    case "MISSING_FILE":
+      return "未选择文件";
+    case "UNAUTHORIZED":
+      return "登录态已过期,请重新登录";
+    default:
+      return json.message ?? "上传失败,请重试";
+  }
+}
+
 export function Dropzone() {
   const router = useRouter();
-  const toast = useToast();
   const [phase, setPhase] = React.useState<Phase>({ kind: "idle" });
   const [dragActive, setDragActive] = React.useState(false);
   const [errorHint, setErrorHint] = React.useState<string | null>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  /* ---------------- File select & validate ---------------- */
 
   function selectFile(file: File) {
     setErrorHint(null);
@@ -72,7 +78,6 @@ export function Dropzone() {
   function onInputChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     if (f) selectFile(f);
-    // reset 让同一文件可重选
     e.target.value = "";
   }
 
@@ -83,8 +88,6 @@ export function Dropzone() {
     if (f) selectFile(f);
   }
 
-  /* ---------------- Upload ---------------- */
-
   async function startUpload() {
     if (phase.kind !== "selected") return;
     const file = phase.file;
@@ -93,46 +96,21 @@ export function Dropzone() {
 
     const formData = new FormData();
     formData.append("file", file);
-
     try {
       const res = await fetch("/api/detect", { method: "POST", body: formData });
       const json = await res.json();
       if (!res.ok) {
-        // 业务错误(配额超 / 文件超 / mime)
         const msg = mapApiError(json);
-        toast.show(msg, "error");
         setPhase({ kind: "selected", file });
         setErrorHint(msg);
         return;
       }
-      // 201 → 进入轮询
       setPhase({ kind: "queued", runId: json.runId, filename: file.name });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "网络异常,请重试";
-      toast.show(msg, "error");
       setPhase({ kind: "selected", file });
-      setErrorHint(msg);
+      setErrorHint(err instanceof Error ? err.message : "网络异常,请重试");
     }
   }
-
-  function mapApiError(json: { error?: string; message?: string; used?: number; limit?: number; resetAt?: string; maxBytes?: number }): string {
-    switch (json.error) {
-      case "QUOTA_EXCEEDED":
-        return `今日配额已用完(${json.used ?? "?"} / ${json.limit ?? "?"}),次日重置`;
-      case "FILE_TOO_LARGE":
-        return `文件超过 ${json.maxBytes ? formatBytes(json.maxBytes) : "限制"}`;
-      case "INVALID_FILE_TYPE":
-        return "仅支持 .docx 文件";
-      case "MISSING_FILE":
-        return "未选择文件";
-      case "UNAUTHORIZED":
-        return "登录态已过期,请重新登录";
-      default:
-        return json.message ?? "上传失败,请重试";
-    }
-  }
-
-  /* ---------------- Polling ---------------- */
 
   React.useEffect(() => {
     if (phase.kind !== "queued" && phase.kind !== "running") return;
@@ -143,15 +121,10 @@ export function Dropzone() {
     async function tick() {
       try {
         const res = await fetch(`/api/detect/${runId}`, { cache: "no-store" });
-        if (stopped) return;
-        if (!res.ok) {
-          // 短暂网络错误,继续轮询
-          return;
-        }
+        if (stopped || !res.ok) return;
         const json = await res.json();
         if (json.status === "completed") {
           stopped = true;
-          // 跳报告页(本页 unmount,轮询自然停)
           router.push(`/detect/${runId}`);
           return;
         }
@@ -173,7 +146,7 @@ export function Dropzone() {
       }
     }
 
-    tick(); // 立即一次,不要等 2s
+    tick();
     const id = setInterval(tick, POLL_INTERVAL_MS);
     return () => {
       stopped = true;
@@ -181,25 +154,24 @@ export function Dropzone() {
     };
   }, [phase, router]);
 
-  /* ---------------- Reset ---------------- */
-
   function reset() {
     setPhase({ kind: "idle" });
     setErrorHint(null);
   }
 
-  /* ---------------- Render ---------------- */
-
-  // 进度态(queued/running):占据 dropzone 位置,隐藏拖拽区
+  /* ---------- progress (queued/running) ---------- */
   if (phase.kind === "queued" || phase.kind === "running") {
     return (
-      <div className="border-2 border-dashed border-rule rounded-xl px-8 py-16 bg-surface-2 flex flex-col items-center gap-4 text-center">
-        <Spinner size="lg" className="text-ink-soft" />
-        <div>
-          <p className="text-base font-medium text-ink tracking-tight">
+      <div className="panel" style={dropzoneShellStyle("progress")}>
+        <Spinner />
+        <div style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
             {STATUS_TEXT[phase.kind]}
           </p>
-          <p className="text-xs text-ink-mute mt-1.5 font-mono" data-tabular>
+          <p
+            className="mono"
+            style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 6, fontVariantNumeric: "tabular-nums" }}
+          >
             {phase.filename}
           </p>
         </div>
@@ -207,24 +179,55 @@ export function Dropzone() {
     );
   }
 
-  // 失败态
+  /* ---------- failed ---------- */
   if (phase.kind === "failed") {
     return (
-      <div className="border-2 border-dashed border-bad/30 rounded-xl px-8 py-16 bg-bad/5 flex flex-col items-center gap-4 text-center">
-        <div className="w-10 h-10 rounded-full bg-bad/15 flex items-center justify-center text-bad text-xl font-bold">!</div>
-        <div>
-          <p className="text-base font-medium text-bad tracking-tight">检测失败</p>
-          <p className="text-xs text-ink-mute mt-1.5 font-mono">{phase.filename}</p>
-          <p className="text-sm text-ink-soft mt-3 max-w-md">{phase.errorMessage}</p>
+      <div
+        className="panel"
+        style={{
+          ...dropzoneShellStyle("failed"),
+          background: "oklch(0.97 0.04 30)",
+          borderColor: "oklch(0.85 0.10 30)",
+        }}
+      >
+        <div
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: "50%",
+            background: "oklch(0.92 0.08 30)",
+            display: "grid",
+            placeItems: "center",
+            color: "var(--danger)",
+            fontWeight: 700,
+            fontSize: 18,
+          }}
+          aria-hidden
+        >
+          !
         </div>
-        <Button variant="secondary" size="md" onClick={reset}>
+        <div style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--danger)", margin: 0 }}>
+            检测失败
+          </p>
+          <p
+            className="mono"
+            style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}
+          >
+            {phase.filename}
+          </p>
+          <p style={{ fontSize: 12.5, color: "var(--ink-2)", marginTop: 10, maxWidth: 480 }}>
+            {phase.errorMessage}
+          </p>
+        </div>
+        <button className="btn" type="button" onClick={reset}>
           重新上传
-        </Button>
+        </button>
       </div>
     );
   }
 
-  // idle / selected / uploading
+  /* ---------- idle / selected / uploading ---------- */
   const file = phase.kind === "selected" || phase.kind === "uploading" ? phase.file : null;
   const isUploading = phase.kind === "uploading";
 
@@ -239,18 +242,25 @@ export function Dropzone() {
         onDragOver={(e) => e.preventDefault()}
         onDragLeave={() => setDragActive(false)}
         onDrop={onDrop}
-        className={[
-          "block border-2 border-dashed rounded-xl px-8 py-16 text-center cursor-pointer",
-          "transition-colors duration-150 ease-out-quart",
-          dragActive
-            ? "border-ink bg-surface-2"
+        style={{
+          ...dropzoneShellStyle("idle"),
+          cursor: "pointer",
+          borderStyle: "dashed",
+          borderWidth: 2,
+          borderColor: dragActive
+            ? "var(--ink)"
             : file
-              ? "border-ink/40 bg-surface-2"
-              : "border-rule bg-surface hover:bg-surface-2 hover:border-rule-strong",
-        ].join(" ")}
+              ? "var(--line-strong)"
+              : "var(--line-2)",
+          background: dragActive
+            ? "var(--accent-soft)"
+            : file
+              ? "var(--panel-2)"
+              : "var(--panel)",
+          transition: "background .15s, border-color .15s",
+        }}
       >
         <input
-          ref={inputRef}
           id="docx-input"
           type="file"
           accept={ACCEPT}
@@ -259,38 +269,113 @@ export function Dropzone() {
           disabled={isUploading}
         />
         {file ? (
-          <div className="flex flex-col items-center gap-3">
-            <p className="text-sm font-medium text-ink truncate max-w-md">{file.name}</p>
-            <p className="text-xs text-ink-mute font-mono" data-tabular>
-              {formatBytes(file.size)}
-            </p>
-          </div>
+          <>
+            <DocIcon />
+            <div style={{ textAlign: "center" }}>
+              <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0, maxWidth: 480 }}>
+                {file.name}
+              </p>
+              <p className="mono" style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+                {formatBytes(file.size)}
+              </p>
+            </div>
+          </>
         ) : (
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-base font-medium text-ink tracking-tight">
-              拖入 .docx 文件,或点击选择
-            </p>
-            <p className="text-xs text-ink-mute mt-1">≤ 10MB · 仅支持 .docx</p>
-          </div>
+          <>
+            <UploadIcon />
+            <div style={{ textAlign: "center" }}>
+              <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
+                拖入 .docx 文件,或点击选择
+              </p>
+              <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                ≤ 10 MB · 仅支持 .docx
+              </p>
+            </div>
+          </>
         )}
       </label>
 
       {errorHint && (
-        <p className="mt-3 text-xs text-bad font-medium" role="alert">
+        <p
+          role="alert"
+          style={{
+            marginTop: 10,
+            fontSize: 12,
+            fontWeight: 500,
+            color: "var(--danger)",
+          }}
+        >
           {errorHint}
         </p>
       )}
 
       {file && (
-        <div className="mt-4 flex gap-3 justify-center">
-          <Button variant="ghost" size="md" onClick={reset} disabled={isUploading}>
+        <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center" }}>
+          <button className="btn ghost" type="button" onClick={reset} disabled={isUploading}>
             重新选择
-          </Button>
-          <Button variant="primary" size="md" onClick={startUpload} loading={isUploading}>
-            {isUploading ? "上传中..." : "开始检测"}
-          </Button>
+          </button>
+          <button
+            className="btn primary"
+            type="button"
+            onClick={startUpload}
+            disabled={isUploading}
+          >
+            {isUploading ? "上传中…" : "开始检测"}
+          </button>
         </div>
       )}
     </div>
+  );
+}
+
+/* ---------- atoms ---------- */
+function dropzoneShellStyle(_kind: "idle" | "progress" | "failed"): React.CSSProperties {
+  return {
+    minHeight: 280,
+    borderRadius: "var(--r-md)",
+    padding: "44px 24px",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+    textAlign: "center",
+  };
+}
+
+function Spinner() {
+  return (
+    <div
+      style={{
+        width: 28,
+        height: 28,
+        border: "2px solid var(--line)",
+        borderTopColor: "var(--ink)",
+        borderRadius: "50%",
+        animation: "ds-spin 0.8s linear infinite",
+      }}
+      role="progressbar"
+      aria-label="处理中"
+    />
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 16V4" />
+      <path d="m7 9 5-5 5 5" />
+      <path d="M5 20h14" />
+    </svg>
+  );
+}
+
+function DocIcon() {
+  return (
+    <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="var(--ink-2)" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M9 14h6M9 17h4" />
+    </svg>
   );
 }

@@ -1,64 +1,52 @@
 "use client";
 
 /**
- * ReportView —— 报告页主体(P4 W4 ★ 重磅)
+ * ReportView —— 报告页主体 (P4 Phase 4 重写,统一 design.css 风格)
  *
  * Layout:
- *   ┌─────────── TopNav (从 page.tsx 传入,这里只画下方) ──────────┐
- *   │ Header: project_name · 完成时间 · [下载 JSON]                │
- *   │ Hero:   28 / 22 / 7  (大数字 + tabular-num + 0→target 递增) │
- *   │         57 个问题 · 13 个需求 · 8 个 detector · 51 LLM       │
- *   ├─────────────────────────────────────────────────────────────┤
- *   │ ┌──────┬─────────────────────────────────┬──────────────┐  │
- *   │ │ 左   │ 中:global warnings + 需求 cards │ 右           │  │
- *   │ │240px │   issues + suggestions          │ 元信息       │  │
- *   │ │sticky│                                 │ sticky       │  │
- *   │ │需求nav│                                 │ 240px        │  │
- *   │ └──────┴─────────────────────────────────┴──────────────┘  │
- *   └─────────────────────────────────────────────────────────────┘
+ *   - 顶部:run-meta (项目/文件/runId/完成时间) + 操作 [下载 JSON]
+ *   - Hero:H/M/L 三大数字 (count up 0→target) + 总数行
+ *   - 主区:左侧 sticky 需求 nav + 右侧 .req-group + .issue 卡片堆
  *
- * 30 秒任务(brief Q1A):用户进来 → hero 数字告诉他多严重 → 左 nav 选最严重的
- * 需求 → 中区域看 issue + 复制 suggestion → 改 docx → 重新跑。
- *
- * 复用 W1:Button / Badge / useToast(IssueItem 用)
+ * 跟 admin /admin/runlogs/[id] 是同份 detection_report,语汇一致 (.req-group + .issue),
+ * 区别:
+ *   - 业务端有 hero 大数字 (admin 用 metrics-row 替代)
+ *   - 业务端不展示 LLM trace (用户不关心)
+ *   - 业务端 IssueItem 含"标误报"按钮 (admin 没有)
  */
 
 import * as React from "react";
-import { Button, SeverityBadge } from "@/components/ui";
+import type { DetectionReport, RequirementGroup, Severity } from "@/lib/domain/types";
 import { IssueItem } from "./IssueItem";
 import { useCountUp } from "./useCountUp";
-import type { DetectionReport } from "@/lib/domain/types";
 
-interface ReportViewProps {
+interface Props {
   runId: string;
   report: DetectionReport;
-  completedAt: string; // ISO
+  completedAt: string;
+  filename: string;
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
+
+function fmtFull(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-export function ReportView({ runId, report, completedAt }: ReportViewProps) {
+export function ReportView({ runId, report, completedAt, filename }: Props) {
   const high = useCountUp(report.meta.severity_counts.high);
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
 
-  /* ---------------- Scroll spy ---------------- */
-
+  /* ---- scroll spy + 需求 nav ---- */
   const [activeSeq, setActiveSeq] = React.useState<number | "global" | null>(null);
   const sectionRefs = React.useRef<Map<number | "global", HTMLElement>>(new Map());
 
   React.useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        // 选 in-view 中位置最高的
         const visible = entries
           .filter((e) => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
@@ -68,7 +56,7 @@ export function ReportView({ runId, report, completedAt }: ReportViewProps) {
           else if (id) setActiveSeq(Number(id));
         }
       },
-      { rootMargin: "-80px 0px -60% 0px" }, // 顶部 64 nav + 16 padding,高亮"在中央偏上"的
+      { rootMargin: "-80px 0px -60% 0px" },
     );
     sectionRefs.current.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
@@ -82,121 +70,146 @@ export function ReportView({ runId, report, completedAt }: ReportViewProps) {
   function jumpTo(id: number | "global") {
     const el = sectionRefs.current.get(id);
     if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - 80; // 顶部 nav offset
+    const top = el.getBoundingClientRect().top + window.scrollY - 72;
     window.scrollTo({ top, behavior: "smooth" });
   }
 
-  /* ---------------- 空报告 fallback ---------------- */
-
   const totalIssues = report.meta.total_issues;
+  const groupCount = report.requirement_groups.length;
+  const llmCalls = report.meta.llm_calls;
+
+  /* ---- 空报告 ---- */
   if (totalIssues === 0) {
     return (
-      <main className="max-w-[1440px] mx-auto px-8 py-12">
-        <ReportHeader runId={runId} report={report} completedAt={completedAt} />
-        <div className="mt-16 text-center py-16 border border-dashed border-rule rounded-xl bg-surface-2">
-          <p className="text-3xl font-light text-ink tracking-tight">✓</p>
-          <p className="mt-3 text-sm text-ink-soft">本份文档没发现明显问题</p>
+      <main style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
+        <RunMeta runId={runId} report={report} completedAt={completedAt} filename={filename} />
+        <div
+          className="panel"
+          style={{
+            marginTop: 24,
+            padding: "64px 16px",
+            textAlign: "center",
+            background: "var(--ok-soft)",
+            borderColor: "oklch(0.85 0.05 150)",
+          }}
+        >
+          <div style={{ fontSize: 36, color: "var(--ok)", fontWeight: 300, lineHeight: 1 }}>✓</div>
+          <p style={{ marginTop: 12, fontSize: 14, color: "var(--ink)", fontWeight: 500 }}>
+            本份文档没发现明显问题
+          </p>
+          <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            扫描了 {groupCount} 个需求 · {llmCalls} 次 LLM 调用 · {report.meta.elapsed_ms / 1000}s
+          </p>
         </div>
       </main>
     );
   }
 
-  /* ---------------- Render ---------------- */
-
+  /* ---- 渲染 ---- */
   return (
-    <main className="max-w-[1440px] mx-auto px-8 pb-24">
-      {/* Header + Hero */}
-      <ReportHeader runId={runId} report={report} completedAt={completedAt} />
+    <main style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
+      <RunMeta runId={runId} report={report} completedAt={completedAt} filename={filename} />
 
-      {/* Hero 概览数字 */}
+      {/* HERO 大数字 */}
       <section
-        className="mt-10 pb-10 border-b border-rule"
         aria-labelledby="overview-heading"
+        style={{
+          marginTop: 24,
+          paddingBottom: 24,
+          borderBottom: "1px solid var(--line)",
+        }}
       >
-        <h2 id="overview-heading" className="sr-only">
-          严重度概览
-        </h2>
-        <div className="flex gap-12 items-end">
-          <HeroNumber value={high} label="高" toneClass="text-bad" />
-          <HeroNumber value={mid} label="中" toneClass="text-warn" />
-          <HeroNumber value={low} label="低" toneClass="text-ink-mute" />
+        <h2 id="overview-heading" className="sr-only">严重度概览</h2>
+        <div style={{ display: "flex", gap: 48, alignItems: "baseline", flexWrap: "wrap" }}>
+          <HeroNum value={high} label="高" tone="var(--high)" />
+          <HeroNum value={mid} label="中" tone="oklch(0.55 0.14 80)" />
+          <HeroNum value={low} label="低" tone="var(--ink-3)" />
         </div>
-        <p className="mt-6 text-sm text-ink-mute">
-          <span className="font-mono font-medium text-ink-soft" data-tabular>
-            {totalIssues}
-          </span>{" "}
-          个问题 ·{" "}
-          <span className="font-mono font-medium text-ink-soft" data-tabular>
-            {report.requirement_groups.length}
-          </span>{" "}
-          个需求 · 8 个 detector ·{" "}
-          <span className="font-mono font-medium text-ink-soft" data-tabular>
-            {report.meta.llm_calls}
-          </span>{" "}
-          次 LLM 调用
+        <p
+          className="mono"
+          style={{
+            marginTop: 16,
+            fontSize: 12,
+            color: "var(--ink-3)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          <b style={{ color: "var(--ink)" }}>{totalIssues}</b> 个问题 ·{" "}
+          <b style={{ color: "var(--ink)" }}>{groupCount}</b> 个需求 · 8 个 detector ·{" "}
+          <b style={{ color: "var(--ink)" }}>{llmCalls}</b> 次 LLM 调用
         </p>
       </section>
 
       {/* 三栏 */}
-      <div className="mt-10 flex gap-8">
+      <div
+        style={{
+          marginTop: 24,
+          display: "grid",
+          gridTemplateColumns: "220px 1fr",
+          gap: 24,
+          alignItems: "flex-start",
+        }}
+      >
         {/* 左 sticky 需求 nav */}
-        <aside className="hidden lg:block w-56 shrink-0">
-          <nav
-            className="sticky top-20"
-            aria-labelledby="req-nav-heading"
+        <aside style={{ position: "sticky", top: 72, alignSelf: "flex-start" }}>
+          <h3
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: "var(--ink-3)",
+              textTransform: "uppercase",
+              letterSpacing: "0.06em",
+              marginBottom: 8,
+            }}
           >
-            <h3
-              id="req-nav-heading"
-              className="text-xs font-medium tracking-wide text-ink-mute uppercase mb-3"
-            >
-              需求清单
-            </h3>
-            <ul className="space-y-0.5">
-              {report.global_warnings.length > 0 && (
-                <li>
-                  <NavItem
-                    active={activeSeq === "global"}
-                    label="跨需求问题"
-                    onClick={() => jumpTo("global")}
-                    badge={<SeverityRolledBadge issues={report.global_warnings} />}
-                  />
-                </li>
-              )}
-              {report.requirement_groups.map((g) => (
-                <li key={g.seq}>
-                  <NavItem
-                    active={activeSeq === g.seq}
-                    label={`${g.seq}. ${g.name}`}
-                    onClick={() => jumpTo(g.seq)}
-                    badge={<SeverityCountsBadge counts={g.severity_counts} />}
-                  />
-                </li>
-              ))}
-            </ul>
+            需求清单
+          </h3>
+          <nav>
+            {report.global_warnings.length > 0 && (
+              <NavItem
+                active={activeSeq === "global"}
+                label="跨需求问题"
+                onClick={() => jumpTo("global")}
+                badge={<MiniSev sevs={rolledSev(report.global_warnings)} />}
+              />
+            )}
+            {report.requirement_groups.map((g) => (
+              <NavItem
+                key={g.seq}
+                active={activeSeq === g.seq}
+                label={`${g.seq}. ${g.name}`}
+                onClick={() => jumpTo(g.seq)}
+                badge={<MiniSev sevs={g.severity_counts} />}
+              />
+            ))}
           </nav>
         </aside>
 
-        {/* 中 主区域 */}
-        <section className="flex-1 min-w-0">
+        {/* 主区 */}
+        <section style={{ minWidth: 0 }}>
           {report.global_warnings.length > 0 && (
             <article
               ref={(el) => setRef("global", el)}
               data-section-id="global"
-              className="mb-12 scroll-mt-20"
-              aria-labelledby="global-warnings-heading"
+              style={{ marginBottom: 32, scrollMarginTop: 80 }}
             >
-              <header className="mb-4">
+              <header style={{ marginBottom: 12 }}>
                 <h2
-                  id="global-warnings-heading"
-                  className="text-lg font-semibold tracking-tight text-ink"
+                  style={{
+                    fontSize: 16,
+                    fontWeight: 600,
+                    letterSpacing: "-0.01em",
+                    color: "var(--ink)",
+                    margin: 0,
+                  }}
                 >
                   跨需求问题
                 </h2>
-                <p className="text-xs text-ink-mute mt-1">
+                <p className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
                   影响多个需求的全局性问题(主要来自 D2 术语漂移)
                 </p>
               </header>
-              <div className="border border-rule rounded-lg bg-surface px-5">
+              <div className="panel" style={{ padding: "4px 16px" }}>
                 {report.global_warnings.map((issue) => (
                   <IssueItem key={issue.id} runId={runId} issue={issue} />
                 ))}
@@ -209,25 +222,47 @@ export function ReportView({ runId, report, completedAt }: ReportViewProps) {
               key={g.seq}
               ref={(el) => setRef(g.seq, el)}
               data-section-id={g.seq}
-              className="mb-12 scroll-mt-20"
-              aria-labelledby={`req-${g.seq}-heading`}
+              style={{ marginBottom: 32, scrollMarginTop: 80 }}
             >
-              <header className="mb-4 flex items-baseline justify-between gap-4">
+              <header
+                style={{
+                  marginBottom: 12,
+                  display: "flex",
+                  alignItems: "baseline",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
                 <h2
-                  id={`req-${g.seq}-heading`}
-                  className="text-lg font-semibold tracking-tight text-ink"
+                  style={{
+                    fontSize: 16,
+                    fontWeight: 600,
+                    letterSpacing: "-0.01em",
+                    color: "var(--ink)",
+                    margin: 0,
+                  }}
                 >
-                  <span className="text-ink-mute font-mono mr-2" data-tabular>
+                  <span
+                    className="mono"
+                    style={{
+                      color: "var(--ink-3)",
+                      marginRight: 6,
+                      fontVariantNumeric: "tabular-nums",
+                      fontWeight: 500,
+                    }}
+                  >
                     {g.seq}.
                   </span>
                   {g.name}
                 </h2>
-                <SeverityCountsBadge counts={g.severity_counts} />
+                <MiniSev sevs={g.severity_counts} />
               </header>
               {g.issues.length === 0 ? (
-                <p className="text-sm text-ink-mute py-6">本需求未发现问题</p>
+                <p className="muted" style={{ fontSize: 12, padding: "12px 4px" }}>
+                  本需求未发现问题
+                </p>
               ) : (
-                <div className="border border-rule rounded-lg bg-surface px-5">
+                <div className="panel" style={{ padding: "4px 16px" }}>
                   {g.issues.map((issue) => (
                     <IssueItem key={issue.id} runId={runId} issue={issue} />
                   ))}
@@ -236,88 +271,78 @@ export function ReportView({ runId, report, completedAt }: ReportViewProps) {
             </article>
           ))}
         </section>
-
-        {/* 右 sticky 操作栏 */}
-        <aside className="hidden xl:block w-56 shrink-0">
-          <div className="sticky top-20 space-y-6">
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
-              onClick={() => {
-                window.location.href = `/api/detect/${runId}/download`;
-              }}
-            >
-              下载 JSON
-            </Button>
-            <dl className="text-xs space-y-2.5">
-              <MetaRow label="项目" value={report.project_name} />
-              {report.delivery_date && <MetaRow label="交付" value={report.delivery_date} />}
-              {report.client_contact && (
-                <MetaRow
-                  label="联系人"
-                  value={`${report.client_contact.name} · ${report.client_contact.contact_info}`}
-                />
-              )}
-              <MetaRow label="完成时间" value={formatDate(completedAt)} />
-              <MetaRow label="LLM 调用" value={`${report.meta.llm_calls} 次`} mono />
-              <MetaRow label="耗时" value={`${(report.meta.elapsed_ms / 1000).toFixed(1)} 秒`} mono />
-            </dl>
-          </div>
-        </aside>
       </div>
     </main>
   );
 }
 
-/* ---------------- Sub-components ---------------- */
+/* ---------- helpers ---------- */
+function rolledSev(issues: { severity: Severity }[]): { high: number; mid: number; low: number } {
+  const c = { high: 0, mid: 0, low: 0 };
+  issues.forEach((i) => c[i.severity]++);
+  return c;
+}
 
-function ReportHeader({
+function RunMeta({
   runId,
   report,
   completedAt,
+  filename,
 }: {
   runId: string;
   report: DetectionReport;
   completedAt: string;
+  filename: string;
 }) {
   return (
-    <header className="pt-10 pb-4 flex items-baseline justify-between gap-6">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink truncate">
-          {report.project_name}
-        </h1>
-        <p className="text-xs text-ink-mute mt-1.5 font-mono" data-tabular>
-          {runId} · {formatDate(completedAt)}
-        </p>
+    <div className="run-meta">
+      <div>
+        <div className="file-line">
+          <div className="ic">DOC</div>
+          <span>{report.project_name || filename}</span>
+          <span className="badge ok" style={{ marginLeft: 8 }}>
+            <span className="d" />
+            completed
+          </span>
+        </div>
+        <div className="meta-line">
+          {report.project_name && report.project_name !== filename && (
+            <>
+              <span className="mono" style={{ fontSize: 11 }}>{filename}</span>
+              <span className="sep">·</span>
+            </>
+          )}
+          <span className="mono" style={{ fontSize: 11 }}>{runId}</span>
+          <span className="sep">·</span>
+          <span>完成 {fmtFull(completedAt)}</span>
+        </div>
       </div>
-      <Button
-        variant="secondary"
-        size="md"
-        onClick={() => {
-          window.location.href = `/api/detect/${runId}/download`;
-        }}
-        className="xl:hidden"
-      >
-        下载 JSON
-      </Button>
-    </header>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+        <a className="btn" href={`/api/detect/${runId}/download`}>
+          下载 JSON
+        </a>
+      </div>
+    </div>
   );
 }
 
-function HeroNumber({ value, label, toneClass }: { value: number; label: string; toneClass: string }) {
+function HeroNum({ value, label, tone }: { value: number; label: string; tone: string }) {
   return (
-    <div className="flex items-baseline gap-3">
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
       <span
-        className={[
-          "font-mono text-7xl font-semibold tracking-tight tabular-nums",
-          toneClass,
-        ].join(" ")}
-        data-tabular
+        className="mono"
+        style={{
+          fontSize: 64,
+          fontWeight: 600,
+          letterSpacing: "-0.04em",
+          color: tone,
+          lineHeight: 1,
+          fontVariantNumeric: "tabular-nums",
+        }}
       >
         {value}
       </span>
-      <span className={["text-base font-medium", toneClass].join(" ")}>{label}</span>
+      <span style={{ fontSize: 14, fontWeight: 500, color: tone }}>{label}</span>
     </div>
   );
 }
@@ -325,74 +350,57 @@ function HeroNumber({ value, label, toneClass }: { value: number; label: string;
 function NavItem({
   active,
   label,
-  onClick,
   badge,
+  onClick,
 }: {
   active: boolean;
   label: string;
-  onClick: () => void;
   badge?: React.ReactNode;
+  onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={[
-        "w-full text-left px-3 py-2 rounded-md text-sm transition-colors duration-150 ease-out-quart",
-        "flex items-center justify-between gap-3",
-        active
-          ? "bg-surface-2 text-ink font-medium"
-          : "text-ink-soft hover:bg-surface-2 hover:text-ink",
-      ].join(" ")}
+      style={{
+        width: "100%",
+        textAlign: "left",
+        padding: "5px 10px",
+        borderRadius: "var(--r)",
+        fontSize: 12.5,
+        background: active ? "var(--accent-soft)" : "transparent",
+        color: active ? "var(--ink)" : "var(--ink-2)",
+        fontWeight: active ? 600 : 400,
+        border: 0,
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        marginBottom: 1,
+      }}
+      onMouseEnter={(e) => {
+        if (!active) e.currentTarget.style.background = "var(--hover)";
+      }}
+      onMouseLeave={(e) => {
+        if (!active) e.currentTarget.style.background = "transparent";
+      }}
     >
-      <span className="truncate">{label}</span>
-      {badge && <span className="shrink-0">{badge}</span>}
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+      {badge && <span style={{ flexShrink: 0 }}>{badge}</span>}
     </button>
   );
 }
 
-function SeverityCountsBadge({
-  counts,
-}: {
-  counts: { high: number; mid: number; low: number };
-}) {
-  const items = [
-    { level: "high" as const, count: counts.high },
-    { level: "mid" as const, count: counts.mid },
-    { level: "low" as const, count: counts.low },
-  ].filter((x) => x.count > 0);
-  if (items.length === 0) return <span className="text-xs text-ink-mute">—</span>;
+function MiniSev({ sevs }: { sevs: { high: number; mid: number; low: number } }) {
+  if (sevs.high === 0 && sevs.mid === 0 && sevs.low === 0) {
+    return <span className="muted-2" style={{ fontSize: 10.5 }}>—</span>;
+  }
   return (
-    <div className="flex items-center gap-2">
-      {items.map((x) => (
-        <SeverityBadge key={x.level} level={x.level} count={x.count} size="sm" />
-      ))}
-    </div>
-  );
-}
-
-function SeverityRolledBadge({ issues }: { issues: { severity: "high" | "mid" | "low" }[] }) {
-  const counts = { high: 0, mid: 0, low: 0 };
-  issues.forEach((i) => counts[i.severity]++);
-  return <SeverityCountsBadge counts={counts} />;
-}
-
-function MetaRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-ink-mute shrink-0">{label}</dt>
-      <dd
-        className={[
-          "text-ink-soft text-right truncate",
-          mono && "font-mono",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        data-tabular={mono ? true : undefined}
-        title={value}
-      >
-        {value}
-      </dd>
-    </div>
+    <span className="sev-mini">
+      <span className={`h ${sevs.high === 0 ? "zero" : ""}`}>H {sevs.high}</span>
+      <span className={`m ${sevs.mid === 0 ? "zero" : ""}`}>M {sevs.mid}</span>
+      <span className={`l ${sevs.low === 0 ? "zero" : ""}`}>L {sevs.low}</span>
+    </span>
   );
 }

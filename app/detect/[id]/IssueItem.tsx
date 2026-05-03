@@ -1,159 +1,208 @@
 "use client";
 
 /**
- * IssueItem —— 报告页单条 issue(P4 W4)
+ * IssueItem —— 报告页单条 issue (P4 Phase 4 重写)
  *
- * 设计(brief Q1A 决策):
- *  - 30 秒任务 = 找到改写建议 + copy 走
- *  - suggestion 最 prominent(独立块 + 复制按钮)
- *  - evidence 默认折叠(brief Open Q decision:显示前 30 字 + "查看证据" → 展开)
- *  - "标误报" optimistic UI(立刻 strikethrough,失败回滚)
+ * 设计:用 design.css 的 .issue.h/.m/.l 卡片风格,但拆掉 .issue 外层 box,
+ * 改成行内嵌入 .panel 的子项 (减少嵌套圆角)。
  *
- * 复用 W1:DetectorBadge / SeverityBadge / Button / useToast
+ * 30 秒任务:
+ *   - severity tag + detector + scope (顶部一行)
+ *   - message (主体)
+ *   - evidence 默认折叠 (前 30 字 + "查看证据" 展开)
+ *   - suggestion (cream 高亮 + 复制按钮 — 这是用户主要的"带走"动作)
+ *   - "标误报" optimistic UI (立刻 strikethrough)
  */
 
 import * as React from "react";
-import { Button, DetectorBadge, SeverityBadge, useToast } from "@/components/ui";
-import type { Issue } from "@/lib/domain/types";
+import type { Issue, Severity } from "@/lib/domain/types";
 
-interface IssueItemProps {
+interface Props {
   runId: string;
   issue: Issue;
 }
 
-const EVIDENCE_PREVIEW_LEN = 30;
+const SEV_LABEL: Record<Severity, string> = { high: "high", mid: "medium", low: "low" };
+const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
+const EVIDENCE_PREVIEW = 60;
 
-export function IssueItem({ runId, issue }: IssueItemProps) {
-  const toast = useToast();
-  const [marked, setMarked] = React.useState(false); // optimistic
+const Ico = ({ d }: { d: string }) => (
+  <svg
+    width={12}
+    height={12}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    dangerouslySetInnerHTML={{ __html: d }}
+  />
+);
+
+export function IssueItem({ runId, issue }: Props) {
+  const [marked, setMarked] = React.useState(false);
   const [marking, setMarking] = React.useState(false);
   const [showEvidence, setShowEvidence] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+  const [flash, setFlash] = React.useState<string | null>(null);
 
-  const evidencePreview = issue.evidence.length > EVIDENCE_PREVIEW_LEN;
+  React.useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 2000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
-  async function copySuggestion() {
+  async function copySuggestion(): Promise<void> {
     if (!issue.suggestion) return;
     try {
       await navigator.clipboard.writeText(issue.suggestion);
-      toast.show("已复制改写建议到剪贴板", "success");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
     } catch {
-      toast.show("复制失败,请手动选择", "error");
+      setFlash("复制失败,请手动选择");
     }
   }
 
-  async function markFalsePositive() {
+  async function markFalsePositive(): Promise<void> {
     if (marked || marking) return;
     setMarking(true);
-    setMarked(true); // optimistic
+    setMarked(true);
     try {
       const res = await fetch(`/api/detect/${runId}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          issueId: issue.id,
-          isFalsePositive: true,
-        }),
+        body: JSON.stringify({ issueId: issue.id, isFalsePositive: true }),
       });
       if (!res.ok) {
-        setMarked(false); // 回滚
-        toast.show("标记失败,请重试", "error");
+        setMarked(false);
+        setFlash("标记失败,请重试");
         return;
       }
-      toast.show("已标记为误报,管理员会复盘", "info");
+      setFlash("已标为误报,管理员会复盘");
     } catch {
       setMarked(false);
-      toast.show("网络异常,请重试", "error");
+      setFlash("网络异常,请重试");
     } finally {
       setMarking(false);
     }
   }
 
+  const sevClass = SEV_KEY[issue.severity];
+  const evidenceLong = issue.evidence.length > EVIDENCE_PREVIEW;
+
   return (
     <div
-      className={[
-        "py-5 border-b border-rule last:border-b-0",
-        "transition-opacity duration-200 ease-out-quart",
-        marked && "opacity-50",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={`issue ${sevClass}`}
+      style={{
+        marginLeft: -16,
+        marginRight: -16,
+        borderRadius: 0,
+        border: "none",
+        borderBottom: "1px solid var(--line)",
+        background: "transparent",
+        opacity: marked ? 0.55 : 1,
+        transition: "opacity 200ms",
+      }}
     >
-      {/* 头:severity 圆点 + detector + affected_seqs(可选) */}
-      <div className="flex items-center justify-between gap-4 mb-2.5">
-        <div className="flex items-center gap-3">
-          <SeverityBadge level={issue.severity} showLabel={false} />
-          <DetectorBadge detector={issue.detector} />
-          {issue.affected_seqs.length > 1 && (
-            <span className="text-xs text-ink-mute font-mono" data-tabular>
-              影响需求 {issue.affected_seqs.join(", ")}
+      {/* 顶部:severity / detector / scope + 标误报 */}
+      <div className="top" style={{ justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span className="sev-tag">{SEV_LABEL[issue.severity]}</span>
+          <span className="det">{issue.detector}</span>
+          {issue.affected_seqs.length > 0 && (
+            <span className="scope">
+              {issue.scope === "cross" ? "cross" : "single"} · seq {issue.affected_seqs.join(", ")}
             </span>
           )}
         </div>
-        {!marked && (
+        {marked ? (
+          <span className="muted-2" style={{ fontSize: 11 }}>已标误报</span>
+        ) : (
           <button
             type="button"
             onClick={markFalsePositive}
             disabled={marking}
-            className="text-xs text-ink-mute hover:text-bad transition-colors duration-150 ease-out-quart disabled:opacity-50"
+            style={{
+              fontSize: 11,
+              color: "var(--ink-3)",
+              background: "transparent",
+              border: 0,
+              padding: "2px 6px",
+              cursor: "pointer",
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")}
+            onMouseLeave={(e) => (e.currentTarget.style.color = "var(--ink-3)")}
           >
             标为误报
           </button>
         )}
-        {marked && <span className="text-xs text-ink-mute">已标误报</span>}
       </div>
 
       {/* message */}
-      <p
-        className={[
-          "text-sm font-medium tracking-tight leading-relaxed",
-          marked ? "text-ink-mute line-through" : "text-ink",
-        ].join(" ")}
+      <div
+        className="msg"
+        style={marked ? { textDecoration: "line-through", color: "var(--ink-3)" } : undefined}
       >
         {issue.message}
-      </p>
+      </div>
 
-      {/* evidence 默认折叠 */}
+      {/* evidence 折叠 */}
       {issue.evidence && (
-        <div className="mt-3">
-          <div className="text-xs font-medium text-ink-soft mb-1.5">证据</div>
-          <div className="bg-surface-2 border border-rule rounded-md px-3 py-2 font-mono text-xs text-ink-soft leading-relaxed">
-            {showEvidence || !evidencePreview ? (
-              <span className="whitespace-pre-wrap break-words">{issue.evidence}</span>
-            ) : (
-              <>
-                <span className="whitespace-pre-wrap break-words">
-                  {issue.evidence.slice(0, EVIDENCE_PREVIEW_LEN)}…
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowEvidence(true)}
-                  className="ml-2 text-ink hover:underline font-sans"
-                >
-                  查看证据
-                </button>
-              </>
-            )}
-          </div>
+        <div className="ev">
+          {evidenceLong && !showEvidence ? (
+            <>
+              <span>{issue.evidence.slice(0, EVIDENCE_PREVIEW)}…</span>
+              <button
+                type="button"
+                onClick={() => setShowEvidence(true)}
+                style={{
+                  marginLeft: 8,
+                  fontFamily: "var(--font-sans)",
+                  fontSize: 11,
+                  color: "var(--ink)",
+                  background: "transparent",
+                  border: 0,
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                  padding: 0,
+                }}
+              >
+                查看完整证据
+              </button>
+            </>
+          ) : (
+            <>{issue.evidence}</>
+          )}
         </div>
       )}
 
-      {/* suggestion(最 prominent — brief Primary User Action) */}
+      {/* suggestion (cream 卡 + 复制) */}
       {issue.suggestion && (
-        <div className="mt-3">
-          <div className="flex items-center justify-between mb-1.5">
-            <div className="text-xs font-medium text-ink-soft">改写建议</div>
-            <Button variant="secondary" size="sm" onClick={copySuggestion}>
-              复制
-            </Button>
-          </div>
-          <div
-            className={[
-              "border rounded-md px-3 py-2.5 text-sm leading-relaxed",
-              marked ? "border-rule bg-surface-2 text-ink-mute" : "border-ink/15 bg-surface text-ink",
-            ].join(" ")}
+        <div className="sug">
+          <span className="lbl">建议</span>
+          <div style={{ flex: 1 }}>{issue.suggestion}</div>
+          <button
+            className="copy"
+            type="button"
+            title={copied ? "已复制" : "复制建议"}
+            onClick={copySuggestion}
           >
-            {issue.suggestion}
-          </div>
+            {copied ? <Ico d='<path d="m5 12 5 5L20 7"/>' /> : <Ico d='<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>' />}
+          </button>
+        </div>
+      )}
+
+      {flash && (
+        <div
+          style={{
+            marginTop: 6,
+            fontSize: 11,
+            color: "var(--ink-3)",
+            fontFamily: "var(--font-sans)",
+          }}
+        >
+          {flash}
         </div>
       )}
     </div>

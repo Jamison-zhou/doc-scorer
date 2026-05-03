@@ -1,41 +1,41 @@
 "use client";
 
 /**
- * TopNav —— 业务端顶部导航(P4 W3)
+ * TopNav —— 业务端顶部导航 (P4 Phase 4 重写,统一 design.css 风格)
  *
  * 设计:
- *   - 64px 高,sticky top,白底 + 1px 底边
- *   - 左:wordmark "doc-scorer"(无 logo,纯文字 — Linear/Vercel 同款)
- *   - 右:用户菜单(头像首字母圆 32px + 邮箱小字 + 下拉)
+ *   - 48px 高,sticky top,暖 cream 底 + 1px 底边 (跟 admin 一致语汇)
+ *   - 左:brand mark + "doc-scorer" wordmark + 标语
+ *   - 右:用户 chip (头像 + 邮箱) → 点击下拉:身份卡 + admin 入口 + 退出
  *
- * 复用 W1 共用组件:Avatar / Button(下拉里的"退出登录")
- *
- * 业务端唯一 nav,首页 + 报告页都用。/login 不用此 nav。
- * 管理端用单独的 admin layout(P4 W5)。
+ * 业务端唯一 nav,首页 + 报告页都用。/login + /register 不用此 nav。
+ * Admin 用 admin/layout.tsx 的 sidebar+topbar 套件。
  */
 
 import * as React from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
-import { Avatar } from "@/components/ui";
 
-interface TopNavProps {
+interface Props {
   userName: string;
   userEmail: string;
   userRole: "presales" | "product" | "admin";
 }
 
-export function TopNav({ userName, userEmail, userRole }: TopNavProps) {
+const ROLE_LABEL = { presales: "售前", product: "产品", admin: "管理员" } as const;
+
+function avatarText(name: string, email: string): string {
+  return (name || email || "?").slice(0, 2).toUpperCase();
+}
+
+export function TopNav({ userName, userEmail, userRole }: Props) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
-  // 点击外部关闭下拉
   React.useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -48,57 +48,150 @@ export function TopNav({ userName, userEmail, userRole }: TopNavProps) {
     };
   }, [open]);
 
-  const roleLabel = { presales: "售前", product: "产品", admin: "管理员" }[userRole];
-
   return (
-    <header className="sticky top-0 z-30 h-16 bg-surface border-b border-rule">
-      <div className="h-full max-w-[1440px] mx-auto px-8 flex items-center justify-between">
-        {/* Wordmark */}
+    <header
+      style={{
+        position: "sticky",
+        top: 0,
+        zIndex: 30,
+        background: "var(--panel)",
+        borderBottom: "1px solid var(--line)",
+        height: 48,
+      }}
+    >
+      <div
+        style={{
+          maxWidth: 1280,
+          margin: "0 auto",
+          padding: "0 24px",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        {/* brand */}
         <Link
           href="/"
-          className="font-semibold text-base tracking-tight text-ink hover:text-ink-soft transition-colors duration-150 ease-out-quart"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            color: "var(--ink)",
+            textDecoration: "none",
+            fontSize: 13,
+            fontWeight: 600,
+            letterSpacing: "-0.01em",
+          }}
         >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 5,
+              background: "var(--ink)",
+              display: "grid",
+              placeItems: "center",
+              flexShrink: 0,
+            }}
+            aria-hidden="true"
+          >
+            <span
+              style={{
+                width: 4,
+                height: 4,
+                borderRadius: "50%",
+                background: "oklch(1 0 0)",
+                boxShadow: "5px 0 0 oklch(1 0 0)",
+                display: "block",
+                marginLeft: -2,
+              }}
+            />
+          </span>
           doc-scorer
         </Link>
+        <span
+          className="muted-2"
+          style={{
+            fontSize: 11.5,
+            fontFamily: "var(--font-mono)",
+            color: "var(--ink-4)",
+          }}
+        >
+          · 售前文档预审
+        </span>
 
-        {/* User menu */}
-        <div className="relative" ref={ref}>
+        <span style={{ flex: 1 }} />
+
+        {/* user chip + dropdown */}
+        <div ref={ref} style={{ position: "relative" }}>
           <button
             type="button"
+            className="user-chip"
             onClick={() => setOpen((v) => !v)}
             aria-haspopup="menu"
             aria-expanded={open}
-            className="flex items-center gap-2.5 rounded-full p-1 pr-3 hover:bg-surface-2 transition-colors duration-150 ease-out-quart"
           >
-            <Avatar name={userName} email={userEmail} size={32} />
-            <span className="text-sm text-ink-soft hidden md:block">{userEmail}</span>
+            <span className="av">{avatarText(userName, userEmail)}</span>
+            <span className="meta">
+              <b>{userName}</b>
+              <span>{userEmail}</span>
+            </span>
           </button>
 
           {open && (
             <div
               role="menu"
-              className="absolute right-0 top-full mt-2 w-56 bg-surface border border-rule rounded-lg overflow-hidden"
+              style={{
+                position: "absolute",
+                right: 0,
+                top: "100%",
+                marginTop: 8,
+                width: 240,
+                background: "var(--panel)",
+                border: "1px solid var(--line)",
+                borderRadius: "var(--r-md)",
+                overflow: "hidden",
+                boxShadow: "var(--shadow-pop)",
+                zIndex: 50,
+              }}
             >
-              {/* Identity card */}
-              <div className="px-4 py-3 border-b border-rule">
-                <p className="text-sm font-medium text-ink truncate">{userName}</p>
-                <p className="text-xs text-ink-mute truncate mt-0.5">{userEmail}</p>
-                <p className="text-xs text-ink-soft mt-1.5">{roleLabel}</p>
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderBottom: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>
+                  {userName}
+                </div>
+                <div className="mono" style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 2 }}>
+                  {userEmail}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 6 }}>
+                  {ROLE_LABEL[userRole]}
+                </div>
               </div>
 
-              {/* Admin entry(仅 admin) */}
               {userRole === "admin" && (
                 <Link
-                  href="/admin/users"
+                  href="/admin"
                   role="menuitem"
                   onClick={() => setOpen(false)}
-                  className="block px-4 py-2 text-sm text-ink hover:bg-surface-2 transition-colors duration-150 ease-out-quart"
+                  style={{
+                    display: "block",
+                    padding: "9px 14px",
+                    fontSize: 12.5,
+                    color: "var(--ink)",
+                    textDecoration: "none",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                 >
-                  管理后台
+                  → 管理后台
                 </Link>
               )}
 
-              {/* 退出 */}
               <button
                 type="button"
                 role="menuitem"
@@ -106,7 +199,20 @@ export function TopNav({ userName, userEmail, userRole }: TopNavProps) {
                   setOpen(false);
                   signOut({ callbackUrl: "/login" });
                 }}
-                className="block w-full text-left px-4 py-2 text-sm text-bad hover:bg-surface-2 transition-colors duration-150 ease-out-quart border-t border-rule"
+                style={{
+                  display: "block",
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "9px 14px",
+                  fontSize: 12.5,
+                  color: "var(--danger)",
+                  background: "transparent",
+                  border: 0,
+                  borderTop: "1px solid var(--line)",
+                  cursor: "pointer",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
               >
                 退出登录
               </button>

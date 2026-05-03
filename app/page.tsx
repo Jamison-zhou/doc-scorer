@@ -1,15 +1,12 @@
 /**
- * 首页 / —— P4 W3 重写
+ * 首页 / —— 业务端主页 (P4 Phase 4 重写,统一 design.css 风格)
  *
- * Server component shell:
- *  - 中间件已守卫(未登录跳 /login),这里 auth() 拿 session.user
- *  - 直接 db.detectionRun.findMany 拉本人最近 10 条历史(SSR)
+ * Server component:
+ *  - 中间件已守卫,这里 auth() 拿 session.user
+ *  - 直接 db.detectionRun.findMany 拉本人最近 10 条
  *  - 渲染 TopNav + Dropzone(client) + HistoryList(server)
  *
- * 布局(brief Q2B 平衡):
- *  - 上半 Dropzone(prominent 但不全屏,~480px 区域)
- *  - 下半 "最近检测" table
- *  - 中间适度间距(64px)
+ * 视觉:暖 cream 底,主区分两段 (上半 dropzone / 下半 历史)。
  */
 
 import { redirect } from "next/navigation";
@@ -22,6 +19,8 @@ import { HistoryList, type HistoryRun } from "./HistoryList";
 export const metadata = {
   title: "doc-scorer · 售前文档预审",
 };
+
+export const revalidate = 10;
 
 async function loadRecentRuns(userId: string): Promise<HistoryRun[]> {
   const runs = await db.detectionRun.findMany({
@@ -53,7 +52,6 @@ async function loadRecentRuns(userId: string): Promise<HistoryRun[]> {
       uploadedAt: r.file.uploaded_at.toISOString(),
     };
     if (r.status === "completed") {
-      // status=completed 时数字字段理应非 null,但 schema 类型允许 null,加 ?? 0 兜底
       item.severity = {
         high: r.high_count ?? 0,
         mid: r.mid_count ?? 0,
@@ -67,44 +65,56 @@ async function loadRecentRuns(userId: string): Promise<HistoryRun[]> {
 
 export default async function HomePage() {
   const session = await auth();
-  if (!session?.user?.id) {
-    // middleware 兜底:已登录到这,理论上不会走到
-    redirect("/login");
-  }
+  if (!session?.user?.id) redirect("/login");
 
   const runs = await loadRecentRuns(session.user.id);
 
   return (
     <>
       <TopNav
-        userName={session.user.name}
+        userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
-        userRole={session.user.role}
+        userRole={session.user.role ?? "presales"}
       />
-      <main className="max-w-[1440px] mx-auto px-8 py-12">
-        {/* 上半:Dropzone */}
-        <section aria-labelledby="upload-heading">
-          <h1 id="upload-heading" className="sr-only">
-            上传 docx 文件
-          </h1>
-          <div className="max-w-3xl mx-auto">
-            <Dropzone />
-          </div>
+      <main
+        style={{
+          maxWidth: 960,
+          margin: "0 auto",
+          padding: "32px 24px 80px",
+          background: "var(--bg)",
+          minHeight: "calc(100vh - 48px)",
+        }}
+      >
+        {/* page-head 简化:不显示标题 (上传区已自我说明) */}
+        <section aria-labelledby="upload-heading" style={{ marginBottom: 32 }}>
+          <h1 id="upload-heading" className="sr-only">上传 docx 文件</h1>
+          <Dropzone />
         </section>
 
-        {/* 中间分隔 */}
-        <div className="h-16" />
-
-        {/* 下半:历史 */}
         <section aria-labelledby="history-heading">
-          <header className="flex items-baseline justify-between mb-4">
+          <header
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              marginBottom: 14,
+            }}
+          >
             <h2
               id="history-heading"
-              className="text-base font-semibold tracking-tight text-ink"
+              style={{
+                fontSize: 14,
+                fontWeight: 600,
+                letterSpacing: "-0.005em",
+                color: "var(--ink)",
+                margin: 0,
+              }}
             >
               最近检测
             </h2>
-            <span className="text-xs text-ink-mute">显示最近 10 条</span>
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              显示最近 10 条
+            </span>
           </header>
           <HistoryList runs={runs} />
         </section>

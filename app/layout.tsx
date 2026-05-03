@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./design.css";
 import { ToastProvider } from "@/components/ui";
 
 export const metadata: Metadata = {

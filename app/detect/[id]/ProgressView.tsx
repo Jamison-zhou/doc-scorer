@@ -1,32 +1,27 @@
 "use client";
 
 /**
- * ProgressView —— 直接访问 /detect/[id] 但 status=queued/running 时显示
+ * ProgressView —— /detect/[id] status=queued/running 时的轮询页 (Phase 4 重写)
  *
- * 场景:用户从历史列表点了未完成的 run / 浏览器收藏 / 复制 URL 分享给同事。
- * 行为:每 2s 轮询 status,变 completed 就 router.refresh() 让 server page
- *      重新渲染 → 切到 ReportView。变 failed 也 refresh 切到 FailedView。
- *
- * 跟首页 Dropzone 的进度 UI 保持一致(教官式克制 + 旋转 spinner + 状态文字)。
+ * 跟首页 Dropzone 进度态视觉一致:Spinner + 状态文字 + runId mono。
+ * 用 design.css 的 .panel + 暖 cream 风,不演戏。
  */
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Spinner } from "@/components/ui";
 
 const POLL_INTERVAL_MS = 2000;
-
 const STATUS_TEXT = {
-  queued: "已入队,等待 worker...",
-  running: "正在跑 8 个 detector,约 30 秒...",
+  queued: "已入队,等待 worker…",
+  running: "正在跑 8 个 detector,约 30 秒…",
 } as const;
 
-interface ProgressViewProps {
+interface Props {
   runId: string;
   initialStatus: "queued" | "running";
 }
 
-export function ProgressView({ runId, initialStatus }: ProgressViewProps) {
+export function ProgressView({ runId, initialStatus }: Props) {
   const router = useRouter();
   const [status, setStatus] = React.useState(initialStatus);
 
@@ -40,14 +35,14 @@ export function ProgressView({ runId, initialStatus }: ProgressViewProps) {
         const json = await res.json();
         if (json.status === "completed" || json.status === "failed") {
           stopped = true;
-          router.refresh(); // server page 重新渲染,切到 ReportView/FailedView
+          router.refresh();
           return;
         }
         if (json.status === "running" && status !== "running") {
           setStatus("running");
         }
       } catch {
-        // 网络抖动,下次再来
+        // 网络抖动
       }
     }
 
@@ -59,12 +54,49 @@ export function ProgressView({ runId, initialStatus }: ProgressViewProps) {
   }, [runId, router, status]);
 
   return (
-    <main className="max-w-[1440px] mx-auto px-8 py-24">
-      <div className="max-w-md mx-auto border border-dashed border-rule rounded-xl bg-surface-2 px-8 py-16 flex flex-col items-center gap-4 text-center">
-        <Spinner size="lg" className="text-ink-soft" />
+    <main
+      style={{
+        maxWidth: 720,
+        margin: "0 auto",
+        padding: "64px 24px",
+      }}
+    >
+      <div
+        className="panel"
+        style={{
+          padding: "48px 32px",
+          textAlign: "center",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            width: 32,
+            height: 32,
+            border: "2px solid var(--line)",
+            borderTopColor: "var(--ink)",
+            borderRadius: "50%",
+            animation: "ds-spin 0.8s linear infinite",
+          }}
+          role="progressbar"
+          aria-label="处理中"
+        />
         <div>
-          <p className="text-base font-medium text-ink tracking-tight">{STATUS_TEXT[status]}</p>
-          <p className="text-xs text-ink-mute mt-1.5 font-mono" data-tabular>
+          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
+            {STATUS_TEXT[status]}
+          </p>
+          <p
+            className="mono"
+            style={{
+              fontSize: 11,
+              color: "var(--ink-3)",
+              marginTop: 6,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
             {runId}
           </p>
         </div>
