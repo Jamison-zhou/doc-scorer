@@ -70,12 +70,26 @@ export default function LoginForm() {
   const correctTrigger = useStateMachineInput(rive, STATE_MACHINE_NAME, "correct");
   const wrongTrigger = useStateMachineInput(rive, STATE_MACHINE_NAME, "wrong");
   const displayInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "display");
+  // mouseX / mouseY:控制角色眼睛跟随鼠标(Rive marketplace 状态机定义的 inputs)
+  const mouseXInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseX");
+  const mouseYInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseY");
 
   // 密码可见性 → Rive display 联动
   React.useEffect(() => {
     if (displayInput) displayInput.value = showPassword;
     if (statusInput) statusInput.value = showPassword ? 2 : 1;
   }, [showPassword, displayInput, statusInput]);
+
+  // 全局鼠标坐标 → Rive mouseX/mouseY(用户在右侧填表时,左侧角色眼睛仍能跟随)
+  React.useEffect(() => {
+    if (!mouseXInput || !mouseYInput) return;
+    const handler = (e: MouseEvent) => {
+      mouseXInput.value = e.clientX;
+      mouseYInput.value = e.clientY;
+    };
+    window.addEventListener("mousemove", handler);
+    return () => window.removeEventListener("mousemove", handler);
+  }, [mouseXInput, mouseYInput]);
 
   function setRiveStatus(value: 0 | 1 | 2) {
     if (statusInput) statusInput.value = value;
