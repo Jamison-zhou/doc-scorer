@@ -78,7 +78,7 @@ export default async function HomePage() {
     <>
       <TopNav
         userName={session.user.name}
-        userEmail={session.user.email}
+        userEmail={session.user.email ?? ""}
         userRole={session.user.role}
       />
       <main className="max-w-[1440px] mx-auto px-8 py-12">

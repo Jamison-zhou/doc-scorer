@@ -59,7 +59,7 @@ export default async function ReportPage({ params }: ReportPageProps) {
     <>
       <TopNav
         userName={session.user.name}
-        userEmail={session.user.email}
+        userEmail={session.user.email ?? ""}
         userRole={session.user.role}
       />
       {(() => {

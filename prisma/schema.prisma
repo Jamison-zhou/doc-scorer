@@ -25,7 +25,8 @@ enum DetectionStatus {
 
 model User {
   id             String    @id @default(cuid())
-  email          String    @unique
+  email          String?   @unique
+  phone          String?   @unique
   name           String
   role           Role
   password_hash  String
@@ -41,6 +42,25 @@ model User {
   feedbacks      IssueFeedback[]
   accounts       Account[]
   sessions       Session[]
+  roster         EmployeeRoster?
+}
+
+/// 员工花名册 —— 注册前 admin 录入,用户注册时校验"部门 + 姓名"是否在册
+/// (P4 W2 register 用,代替开放注册)
+model EmployeeRoster {
+  id          String   @id @default(cuid())
+  department  String   // 完整层级路径,如 "销售部-华东大区-华东技术"
+  name        String   // 员工姓名
+  user_id     String?  @unique  // 注册后绑定的 User id;null 表示尚未注册
+  is_active   Boolean  @default(true)  // 离职后 admin 设 false
+  created_at  DateTime @default(now())
+
+  user        User?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
+
+  // 不加 unique([department, name]) — Q1=B 允许同名,
+  // 后端在同名场景返 ROSTER_AMBIGUOUS 让 admin 处理
+  @@index([department])
+  @@index([department, name])
 }
 
 model Session {

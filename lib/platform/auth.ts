@@ -68,7 +68,7 @@ if (!__authSecret) {
 
 export interface AuthorizedUser {
   id: string;
-  email: string;
+  email: string | null;
   name: string;
   role: Role;
 }
@@ -78,29 +78,40 @@ export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, 10);
 }
 
+const PHONE_RE = /^1[3-9]\d{9}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
+
 /**
- * 业务核心：核验邮箱+密码。
+ * 业务核心:核验账号(邮箱或手机号)+ 密码。P4 W2 加 phone 支持。
  *
- * 流程：
- * 1. 锁定检查（getLockoutMs）→ throw `Error("ACCOUNT_LOCKED:<ms>")`
- * 2. 查 user（按 lowercase email）；不存在 / 已停用 → 写失败 + null
- * 3. bcrypt.compare → 不通过则写失败 + null
- * 4. 通过 → 写成功 + 更新 last_login_at + 返回 AuthorizedUser
+ * 流程:
+ * 1. 识别 account 是邮箱还是手机号 → normalizedAccount
+ * 2. 锁定检查(getLockoutMs)→ throw `Error("ACCOUNT_LOCKED:<ms>")`
+ * 3. 按 email 或 phone 查 user;不存在 / 已停用 → 写失败 + null
+ * 4. bcrypt.compare → 不通过则写失败 + null
+ * 5. 通过 → 写成功 + 更新 last_login_at + 返回 AuthorizedUser
  *
- * 所有路径都会写一行 LoginAttempt 用于审计 + 触发后续锁定计算。
+ * 所有路径都会写一行 LoginAttempt(用 normalizedAccount 作为 email 字段写,
+ * 原因:lockout 跟 audit 表都用 email,改 schema 引入 account 字段成本更大)。
  */
 export async function authorizeUser(
-  email: string,
+  account: string,
   password: string,
   ip: string | null,
 ): Promise<AuthorizedUser | null> {
-  const normalizedEmail = email.toLowerCase();
+  const trimmed = account.trim();
+  const isEmail = EMAIL_RE.test(trimmed);
+  const isPhone = PHONE_RE.test(trimmed);
+  if (!isEmail && !isPhone) {
+    return null; // 格式都不对,直接拒(不写 lockout 防恶意刷)
+  }
+  const normalizedAccount = isEmail ? trimmed.toLowerCase() : trimmed;
 
-  // 1. 锁定检查（在查 user 之前，避免对锁定账号继续暴露 user 是否存在）
-  const lockMs = await getLockoutMs(normalizedEmail);
+  // 1. 锁定检查(用 normalizedAccount 作为 lockout key)
+  const lockMs = await getLockoutMs(normalizedAccount);
   if (lockMs > 0) {
     await recordAttempt({
-      email: normalizedEmail,
+      email: normalizedAccount,
       ip,
       success: false,
       failureReason: "locked",
@@ -108,11 +119,13 @@ export async function authorizeUser(
     throw new Error(`ACCOUNT_LOCKED:${lockMs}`);
   }
 
-  // 2. 查 user
-  const user = await db.user.findUnique({ where: { email: normalizedEmail } });
+  // 2. 按 email 或 phone 查 user
+  const user = await db.user.findUnique({
+    where: isEmail ? { email: normalizedAccount } : { phone: normalizedAccount },
+  });
   if (!user) {
     await recordAttempt({
-      email: normalizedEmail,
+      email: normalizedAccount,
       ip,
       success: false,
       failureReason: "no_user",
@@ -121,7 +134,7 @@ export async function authorizeUser(
   }
   if (!user.is_active) {
     await recordAttempt({
-      email: normalizedEmail,
+      email: normalizedAccount,
       ip,
       success: false,
       failureReason: "inactive",
@@ -133,7 +146,7 @@ export async function authorizeUser(
   const ok = await bcrypt.compare(password, user.password_hash);
   if (!ok) {
     await recordAttempt({
-      email: normalizedEmail,
+      email: normalizedAccount,
       ip,
       success: false,
       failureReason: "bad_password",
@@ -142,7 +155,7 @@ export async function authorizeUser(
   }
 
   // 4. 成功
-  await recordAttempt({ email: normalizedEmail, ip, success: true });
+  await recordAttempt({ email: normalizedAccount, ip, success: true });
   await db.user.update({
     where: { id: user.id },
     data: { last_login_at: new Date() },

@@ -82,7 +82,7 @@ declare module "next-auth" {
   interface Session {
     user: {
       id: string;
-      email: string;
+      email: string | null; // P4 W2:支持手机号登录,email 可空
       name: string;
       role: Role;
       image?: string | null;
