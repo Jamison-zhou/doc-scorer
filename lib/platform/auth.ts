@@ -225,3 +225,43 @@ declare module "next-auth/jwt" {
     role?: Role;
   }
 }
+
+// =================================================================== //
+// P4 Task 0 — admin / user 鉴权 helper
+// -------------------------------------------------------------------- //
+// Discriminated-union 返回:
+//   - { ok: true, session } —— 路由继续处理
+//   - { ok: false, response } —— 路由立即 `return r.response`
+//
+// 调用约定(所有 admin API 路由强制使用):
+//   const a = await requireAdmin();
+//   if (!a.ok) return a.response;
+//   const session = a.session;  // role==admin 已校验
+//
+// 注意:Server Component (layout/page) 仍用 auth() + redirect(),不走此 helper
+// (helper 返回 NextResponse,服务端组件不能 return Response)。
+// =================================================================== //
+
+import { NextResponse } from "next/server";
+
+export type AuthOk = { ok: true; session: NonNullable<Awaited<ReturnType<typeof auth>>> };
+export type AuthFail = { ok: false; response: NextResponse };
+
+export async function requireUser(): Promise<AuthOk | AuthFail> {
+  const session = await auth();
+  if (!session?.user) {
+    return { ok: false, response: new NextResponse("Unauthorized", { status: 401 }) };
+  }
+  return { ok: true, session };
+}
+
+export async function requireAdmin(): Promise<AuthOk | AuthFail> {
+  const session = await auth();
+  if (!session?.user) {
+    return { ok: false, response: new NextResponse("Unauthorized", { status: 401 }) };
+  }
+  if (session.user.role !== "admin") {
+    return { ok: false, response: new NextResponse("Forbidden", { status: 403 }) };
+  }
+  return { ok: true, session };
+}
