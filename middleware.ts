@@ -47,7 +47,13 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/lib/platform/auth";
+import NextAuth from "next-auth";
+import { authConfig } from "@/lib/platform/auth.config";
+
+// Edge-safe NextAuth 实例:只用 auth.config(无 PrismaAdapter / 无 db / 无 bcrypt),
+// 在 edge runtime 仅校验 jwt session,不真 sign in/out。完整 auth (含 Credentials.authorize)
+// 在 lib/platform/auth.ts(nodejs only),由 /api/auth/[...nextauth] route handler 消费。
+const { auth } = NextAuth(authConfig);
 
 const PUBLIC_PATHS = ["/login", "/api/auth"];
 const ADMIN_PREFIXES = ["/admin", "/api/admin"];

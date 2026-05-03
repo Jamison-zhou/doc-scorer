@@ -41,6 +41,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { getLockoutMs, recordAttempt } from "./auth-lockout";
+import { authConfig } from "./auth.config";
 import type { Role } from "@/lib/generated/prisma";
 
 /**
@@ -161,14 +162,24 @@ export async function authorizeUser(
  * Adapter：PrismaAdapter(db) — 即便 jwt strategy 也保留，方便日后切回 database
  * Callbacks：把 user.role / user.id 通过 jwt → session 暴露到 session.user
  */
+/**
+ * NextAuth v5 完整版(nodejs runtime only,API route handler 用)
+ *
+ * 复用 auth.config.ts 的 edge-safe 部分(callbacks / session / pages / trustHost),
+ * 在此叠加:
+ *   - PrismaAdapter(依赖 DB,只能 nodejs runtime)
+ *   - Credentials provider 含 authorize 完整逻辑(依赖 db / bcrypt / auth-lockout)
+ *
+ * 类型扩展(declare module)在 auth.config.ts(edge + nodejs 两端共享)。
+ */
 export const { auth, handlers, signIn, signOut } = NextAuth({
+  ...authConfig,
   // PrismaAdapter 期望一个标准 PrismaClient 接口；driver adapter 改造后
   // 实例仍然兼容，类型上需要做一次 any 透传以避开 Prisma 7 的 generic 推断
   // 与 @auth/prisma-adapter 旧 type 之间的小差异。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   adapter: PrismaAdapter(db as any),
-  session: { strategy: "jwt" },
-  pages: { signIn: "/login" },
+  // 替换 authConfig 的占位 providers,加入真 Credentials.authorize
   providers: [
     Credentials({
       name: "Credentials",
@@ -192,46 +203,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
       },
     }),
   ],
-  callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        // 第一次 login：把 role / id 写入 token，之后每次 request 复用
-        token.uid = (user as { id: string }).id;
-        token.role = (user as { role?: Role }).role;
-      }
-      return token;
-    },
-    async session({ session, token }) {
-      if (session.user) {
-        session.user.id = token.uid as string;
-        session.user.role = token.role as Role;
-      }
-      return session;
-    },
-  },
 });
-
-/* ------------------------------------------------------------------ *
- * 类型扩展：declare module
- *
- * NextAuth 默认 Session.user 只有 { name, email, image }；本系统需要
- * id + role，下面把扩展类型注入 next-auth / next-auth/jwt 的模块声明。
- * ------------------------------------------------------------------ */
-
-declare module "next-auth" {
-  interface User {
-    role?: Role;
-  }
-  interface Session {
-    user: {
-      id: string;
-      email: string;
-      name: string;
-      role: Role;
-      image?: string | null;
-    };
-  }
-}
 
 import type {} from "next-auth/jwt";
 declare module "next-auth/jwt" {
