@@ -1,13 +1,20 @@
+"use client";
+
 /**
- * HistoryList —— 首页"最近检测"列表 (P4 Phase 4 重写, server component)
+ * HistoryList —— 业务端历史列表 (Client Component, P4 Phase 5 加软删)
  *
- * 用 design.css 的 .table-wrap + .tbl + .badge + .sev3 三件套,
- * 跟 admin /admin/runlogs 完全一致语汇。
+ * 数据流:
+ *   - SSR (主页 / /history) 拉初始 runs 推 props.initial
+ *   - 内部 useSWR("/api/history?limit=N") + initialData,
+ *     行内删除按钮 → DELETE /api/detect/[id] → mutate 重拉
  *
- * 行为不变:点击行跳 /detect/[id]。
+ * 行点击跳 /detect/[id];删除按钮独立(stopPropagation 不冒泡)。
  */
 
+import * as React from "react";
 import Link from "next/link";
+import useSWR from "swr";
+import { swrFetcher } from "@/lib/platform/swrFetcher";
 
 type Status = "queued" | "running" | "completed" | "failed";
 
@@ -22,17 +29,8 @@ export interface HistoryRun {
 
 interface Props {
   runs: HistoryRun[];
-}
-
-function fmtRelative(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 60_000) return "刚刚";
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} 分钟前`;
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} 小时前`;
-  if (ms < 30 * 86_400_000) return `${Math.floor(ms / 86_400_000)} 天前`;
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  /** SSR 初始 runs (props.runs 同步给 SWR initialData) */
+  limit?: number;
 }
 
 const STATUS_LBL: Record<Status, string> = {
@@ -46,7 +44,51 @@ function badgeClass(s: Status): string {
   return s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
 }
 
-export function HistoryList({ runs }: Props) {
+function fmtRelative(iso: string): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (ms < 60_000) return "刚刚";
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} 分钟前`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} 小时前`;
+  if (ms < 30 * 86_400_000) return `${Math.floor(ms / 86_400_000)} 天前`;
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function HistoryList({ runs: initial, limit = 100 }: Props) {
+  const { data, mutate } = useSWR<{ runs: HistoryRun[] }>(
+    `/api/history?limit=${limit}`,
+    swrFetcher,
+    { fallbackData: { runs: initial }, revalidateOnFocus: false },
+  );
+  const runs = data?.runs ?? initial;
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [flash, setFlash] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 2200);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  async function deleteRun(r: HistoryRun): Promise<void> {
+    if (!confirm(`确认删除 "${r.projectName}" ?\n你将不再看到这次检测;系统保留为 admin 排查。`)) return;
+    setBusyId(r.runId);
+    try {
+      const res = await fetch(`/api/detect/${r.runId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message ?? `HTTP ${res.status}`);
+      }
+      await mutate();
+      setFlash("已删除");
+    } catch (e) {
+      setFlash(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (runs.length === 0) {
     return (
       <div
@@ -66,15 +108,16 @@ export function HistoryList({ runs }: Props) {
   }
 
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" style={{ position: "relative" }}>
       <table className="tbl">
         <thead>
           <tr>
-            <th style={{ width: "40%" }}>项目</th>
+            <th style={{ width: "36%" }}>项目</th>
             <th style={{ width: "12%" }}>状态</th>
             <th style={{ width: "20%" }}>高 / 中 / 低</th>
-            <th style={{ width: "12%", textAlign: "right" }}>问题数</th>
-            <th style={{ width: "16%", textAlign: "right" }}>提交时间</th>
+            <th style={{ width: "10%", textAlign: "right" }}>问题数</th>
+            <th style={{ width: "14%", textAlign: "right" }}>提交时间</th>
+            <th style={{ width: "8%", textAlign: "right" }}> </th>
           </tr>
         </thead>
         <tbody>
@@ -126,10 +169,48 @@ export function HistoryList({ runs }: Props) {
               >
                 {fmtRelative(r.uploadedAt)}
               </td>
+              <td style={{ textAlign: "right" }}>
+                <div className="row-acts" style={{ opacity: 1 }}>
+                  <button
+                    className="ic danger"
+                    type="button"
+                    title="删除该记录"
+                    disabled={busyId === r.runId}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void deleteRun(r);
+                    }}
+                  >
+                    <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M4 7h16" />
+                      <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
+                      <path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7" />
+                      <path d="M10 11v6M14 11v6" />
+                    </svg>
+                  </button>
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {flash && (
+        <div
+          style={{
+            position: "absolute",
+            bottom: 12,
+            right: 12,
+            background: "var(--ink)",
+            color: "oklch(1 0 0)",
+            fontSize: 12,
+            padding: "6px 12px",
+            borderRadius: "var(--r)",
+            boxShadow: "var(--shadow-pop)",
+          }}
+        >
+          {flash}
+        </div>
+      )}
     </div>
   );
 }

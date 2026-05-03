@@ -484,8 +484,30 @@ function RunMeta({
         <a className="btn" href={`/api/detect/${runId}/download`}>
           下载 JSON
         </a>
+        <DeleteButton runId={runId} />
       </div>
     </div>
+  );
+}
+
+function DeleteButton({ runId }: { runId: string }) {
+  const [busy, setBusy] = React.useState(false);
+  async function onDelete(): Promise<void> {
+    if (!confirm("确认删除该次检测?\n你将不再看到这次记录(系统保留为 admin 排查)。")) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/detect/${runId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      window.location.href = "/history";
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "删除失败");
+      setBusy(false);
+    }
+  }
+  return (
+    <button className="btn danger" type="button" onClick={onDelete} disabled={busy}>
+      {busy ? "删除中…" : "删除"}
+    </button>
   );
 }
 

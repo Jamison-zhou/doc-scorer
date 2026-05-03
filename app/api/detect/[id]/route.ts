@@ -159,3 +159,39 @@ export async function GET(_req: Request, ctx: RouteContext): Promise<Response> {
     headers: { "Cache-Control": "no-store" },
   });
 }
+
+/* ============================================================
+ * DELETE /api/detect/{id} —— 业务端软删除
+ *
+ * 设 file.deleted_at = now() (DetectionRun 自身无 deleted_at 字段,通过 file 关联)。
+ * 业务端的 history loader 应过滤 file.deleted_at = null。
+ * Admin 仍能在 /admin/runlogs 看到所有 run (包括用户删除的)。
+ *
+ * 权限:owner only (admin 不在业务端删别人的 run,要删走 admin 工具)。
+ * ============================================================ */
+export async function DELETE(_req: Request, ctx: RouteContext): Promise<Response> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "UNAUTHORIZED", message: "未登录" }, { status: 401 });
+  }
+  const { id } = await ctx.params;
+
+  const run = await db.detectionRun.findUnique({
+    where: { id },
+    select: { user_id: true, file_id: true },
+  });
+  if (!run) {
+    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  }
+  if (run.user_id !== session.user.id) {
+    // admin 在业务端不允许删别人的 run (要走 admin 工具)
+    return NextResponse.json({ error: "FORBIDDEN", message: "无权删除该记录" }, { status: 403 });
+  }
+
+  await db.uploadedFile.update({
+    where: { id: run.file_id },
+    data: { deleted_at: new Date() },
+  });
+
+  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+}

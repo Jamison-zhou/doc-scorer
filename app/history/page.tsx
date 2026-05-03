@@ -22,7 +22,7 @@ export const revalidate = 10;
 
 async function loadAllRuns(userId: string): Promise<HistoryRun[]> {
   const runs = await db.detectionRun.findMany({
-    where: { user_id: userId },
+    where: { user_id: userId, file: { deleted_at: null } },
     orderBy: { file: { uploaded_at: "desc" } },
     take: 100,
     select: {
