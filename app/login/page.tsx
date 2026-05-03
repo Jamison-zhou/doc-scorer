@@ -28,8 +28,11 @@ export default async function LoginPage({
   searchParams?: { callbackUrl?: string };
 }) {
   const session = await auth();
+  // 安全:callbackUrl 只接受相对路径(防 open redirect 攻击)
+  const raw = searchParams?.callbackUrl;
+  const callbackUrl = raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
   if (session?.user) {
-    redirect(searchParams?.callbackUrl ?? "/");
+    redirect(callbackUrl);
   }
   return <LoginForm />;
 }

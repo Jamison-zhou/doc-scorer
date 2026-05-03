@@ -1,57 +1,48 @@
 "use client";
 
 /**
- * LoginForm — /login 页表单 (P3 Task 6)
- * =====================================
+ * LoginForm —— /login 页(P4 W2 重写)
+ * ====================================
  *
- * Client component（"use client"）：useState / 表单事件 / signIn() 都需要
- * 浏览器侧执行。壳由 app/login/page.tsx（server component）渲染。
+ * 视觉:左右 50/50 分屏。左侧 Rive 动画(状态机联动表单事件),
+ * 右侧浮动标签表单 + pill 黑按钮。Footer 右下角 12px 灰字署名。
  *
- * 登录调用：next-auth/react 的 signIn("credentials", { ..., redirect: false })
- * - 跟 Task 21 集成测试的 cookie jar 流程对齐（不依赖 NextAuth 自动重定向）
- * - 拿到 res.error 后由前端做错误映射 + 显示
+ * 完全基于 W1 共用组件(FloatingLabelInput / Button / Spinner)+ 设计 token,
+ * 不写任何一次性 hex 色 / 一次性 transition。
  *
- * 错误映射：
- * - "ACCOUNT_LOCKED:<ms>" → 解析剩余分钟，显示"账号已锁定，X 分钟后重试"
- *   （authorize() throw 的 message，NextAuth 会原样透传到 res.error）
- * - "CredentialsSignin"   → 笼统提示"邮箱或密码错误"（NextAuth 默认 error name）
- * - 其他                  → 透传 raw message（开发期方便定位）
+ * Rive 状态机(来源 https://rive.app/marketplace/27152-51162-/):
+ *   - status: 0=默认 / 1=focus / 2=密码可见
+ *   - correct: trigger,登录成功
+ *   - wrong:   trigger,登录失败 + 表单 shake 0.4s
+ *   - display: bool,密码可见性同步
  *
- * 成功：router.push(callbackUrl) + router.refresh()
- * - callbackUrl 来自 ?callbackUrl=...（middleware 守卫被踢回 /login 时带上）
- * - 默认 "/"；refresh() 强制重新拉 server component 数据，让顶层 layout/RSC
- *   立刻看到新 session
- *
- * 样式：Tailwind 原生 class，无额外 UI 库。匹配 globals.css 的 surface/ink/rule
- * 设计 token（layout 的 body 已是 bg-surface text-ink）。
+ * 复用 P3 Task 6 的 signIn/错误映射逻辑(教官式克制文案)。
  */
 
-import { useState } from "react";
+import * as React from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useRive, useStateMachineInput } from "@rive-app/react-canvas";
+import { Button, FloatingLabelInput } from "@/components/ui";
 
 const LOCKED_PREFIX = "ACCOUNT_LOCKED:";
+const STATE_MACHINE_NAME = "State Machine 1";
 
 function formatLockoutMessage(raw: string): string {
-  // raw 形如 "ACCOUNT_LOCKED:840000"（毫秒）
-  const msStr = raw.slice(LOCKED_PREFIX.length);
-  const ms = Number.parseInt(msStr, 10);
+  const ms = Number.parseInt(raw.slice(LOCKED_PREFIX.length), 10);
   if (!Number.isFinite(ms) || ms <= 0) {
-    return "账号已锁定，请稍后再试，或联系管理员。";
+    return "账号已锁定,请稍后再试,或联系管理员。";
   }
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  return `账号已锁定，约 ${minutes} 分钟后再试，或联系管理员。`;
+  return `账号已锁定,约 ${minutes} 分钟后再试,或联系管理员。`;
 }
 
 function mapError(rawError: string): string {
   if (rawError.includes(LOCKED_PREFIX)) {
-    // NextAuth 可能把原 message 包成 "...ACCOUNT_LOCKED:840000..."；抽出来格式化
     const idx = rawError.indexOf(LOCKED_PREFIX);
     return formatLockoutMessage(rawError.slice(idx));
   }
-  if (rawError === "CredentialsSignin") {
-    return "邮箱或密码不正确。";
-  }
+  if (rawError === "CredentialsSignin") return "邮箱或密码不正确。";
   return rawError;
 }
 
@@ -60,10 +51,37 @@ export default function LoginForm() {
   const params = useSearchParams();
   const callbackUrl = params.get("callbackUrl") ?? "/";
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState(false);
+  const [shaking, setShaking] = React.useState(false);
+
+  /* ---------------- Rive 集成 ---------------- */
+
+  const { rive, RiveComponent } = useRive({
+    src: "/riv/illustration.riv",
+    stateMachines: STATE_MACHINE_NAME,
+    autoplay: true,
+  });
+
+  const statusInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "status");
+  const correctTrigger = useStateMachineInput(rive, STATE_MACHINE_NAME, "correct");
+  const wrongTrigger = useStateMachineInput(rive, STATE_MACHINE_NAME, "wrong");
+  const displayInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "display");
+
+  // 密码可见性 → Rive display 联动
+  React.useEffect(() => {
+    if (displayInput) displayInput.value = showPassword;
+    if (statusInput) statusInput.value = showPassword ? 2 : 1;
+  }, [showPassword, displayInput, statusInput]);
+
+  function setRiveStatus(value: 0 | 1 | 2) {
+    if (statusInput) statusInput.value = value;
+  }
+
+  /* ---------------- Submit ---------------- */
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -77,84 +95,144 @@ export default function LoginForm() {
         callbackUrl,
       });
       if (!res) {
-        setError("登录请求失败，请重试。");
+        setError("登录请求失败,请重试。");
+        if (wrongTrigger) wrongTrigger.fire();
+        triggerShake();
         return;
       }
       if (res.error) {
         setError(mapError(res.error));
+        if (wrongTrigger) wrongTrigger.fire();
+        triggerShake();
         return;
       }
-      router.push(callbackUrl);
-      router.refresh();
+      // 成功:Rive correct + 跳转
+      if (correctTrigger) correctTrigger.fire();
+      // 给 Rive 短暂播放成功动画的时间(220ms,跟 design token ease-out 同 grade)
+      setTimeout(() => {
+        router.push(callbackUrl);
+        router.refresh();
+      }, 220);
     } finally {
       setPending(false);
     }
   }
 
-  return (
-    <main className="min-h-screen flex items-start justify-center px-4">
-      <form
-        onSubmit={onSubmit}
-        className="w-full max-w-md mt-20 rounded-lg border border-rule bg-surface-2 p-8 shadow-sm"
-        noValidate
-      >
-        <h1 className="text-xl font-semibold text-ink mb-6 text-center">
-          登录 doc-scorer
-        </h1>
+  function triggerShake() {
+    setShaking(true);
+    setTimeout(() => setShaking(false), 400);
+  }
 
-        <div className="space-y-4">
-          <label className="block">
-            <span className="block text-sm font-medium text-ink-soft mb-1">
-              邮箱
-            </span>
-            <input
+  /* ---------------- Render ---------------- */
+
+  return (
+    <main className="min-h-screen flex bg-surface">
+      {/* 左 50%:Rive 插画区 */}
+      <aside
+        className="hidden lg:flex lg:w-1/2 items-center justify-center bg-surface-2 relative"
+        aria-hidden="true"
+      >
+        <div className="w-full max-w-lg aspect-square">
+          <RiveComponent className="w-full h-full" />
+        </div>
+      </aside>
+
+      {/* 右 50%:表单区 */}
+      <section className="flex-1 lg:w-1/2 flex items-center justify-center px-8 py-12">
+        <form
+          onSubmit={onSubmit}
+          noValidate
+          className={[
+            "w-full max-w-sm",
+            shaking && "animate-shake",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <header className="mb-10">
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">登录 doc-scorer</h1>
+            <p className="mt-1.5 text-sm text-ink-soft">售前文档预审</p>
+          </header>
+
+          <div className="space-y-4">
+            <FloatingLabelInput
+              label="邮箱"
               type="email"
               required
               autoComplete="email"
               autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded border border-rule bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:ring-1 focus:ring-accent outline-none"
+              onFocus={() => setRiveStatus(1)}
+              onBlur={() => !showPassword && setRiveStatus(0)}
             />
-          </label>
 
-          <label className="block">
-            <span className="block text-sm font-medium text-ink-soft mb-1">
-              密码
-            </span>
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded border border-rule bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:ring-1 focus:ring-accent outline-none"
-            />
-          </label>
+            <div className="relative">
+              <FloatingLabelInput
+                label="密码"
+                type={showPassword ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setRiveStatus(showPassword ? 2 : 1)}
+                onBlur={() => !showPassword && setRiveStatus(0)}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                aria-pressed={showPassword}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink transition-colors duration-150 ease-out-quart"
+              >
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+              </button>
+            </div>
 
-          {error && (
-            <p
-              className="text-sm text-red-600"
-              role="alert"
-              aria-live="polite"
-            >
-              {error}
-            </p>
-          )}
+            {error && (
+              <p className="text-sm text-bad font-medium" role="alert" aria-live="polite">
+                {error}
+              </p>
+            )}
 
-          <button
-            type="submit"
-            disabled={pending}
-            className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:bg-ink-faint disabled:cursor-not-allowed transition-colors"
-          >
-            {pending ? "登录中…" : "登录"}
-          </button>
-        </div>
+            <Button type="submit" variant="primary" size="lg" loading={pending} fullWidth>
+              {pending ? "登录中..." : "登录"}
+            </Button>
+          </div>
 
-        <p className="mt-6 text-xs text-ink-mute text-center">
-          首次登录请联系管理员开通账号
-        </p>
-      </form>
+          <p className="mt-8 text-xs text-ink-mute">首次登录请联系管理员开通账号</p>
+        </form>
+      </section>
+
+      {/* Footer 极度低调署名(brief Open Q 选项 B) */}
+      <footer
+        className="fixed bottom-4 right-4 text-[10px] text-ink-mute/60 tracking-wide pointer-events-none select-none"
+        aria-label="动画署名"
+      >
+        Animation by 快乐猩猪 · CC BY 4.0
+      </footer>
     </main>
+  );
+}
+
+/* ---------------- Icons(无 icon 库,自写 SVG) ---------------- */
+
+function EyeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function EyeOffIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 4.06-5.06" />
+      <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.45 18.45 0 0 1-2.16 3.19" />
+      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+      <line x1="2" y1="2" x2="22" y2="22" />
+    </svg>
   );
 }
