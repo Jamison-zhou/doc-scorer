@@ -78,29 +78,21 @@ export default function LoginForm() {
   const mouseXInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseX");
   const mouseYInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseY");
 
-  // Rive container ref:用来把 viewport 坐标转换为 canvas 本地坐标
-  // (Rive 状态机的 mouseX/mouseY 期望 0-canvas_width 范围,不是 viewport 全局)
-  const riveContainerRef = React.useRef<HTMLDivElement>(null);
-
   React.useEffect(() => {
     if (displayInput) displayInput.value = showPassword;
     if (statusInput) statusInput.value = showPassword ? 2 : 1;
   }, [showPassword, displayInput, statusInput]);
 
-  React.useEffect(() => {
+  // 鼠标跟随:用 React onMouseMove 直接绑 Rive 容器,nativeEvent.offsetX/Y
+  // 是浏览器原生本地坐标(0 ~ container-size),Rive 状态机的 mouseX/mouseY
+  // 期望的就是这个范围。试过 window 全局 + getBoundingClientRect 算 offset
+  // 都不 work,推测 Rive artboard 内部坐标系跟 DOM 元素坐标不一致,native
+  // offsetX/Y 是最接近 Rive 期望的。代价:鼠标不在 Rive 区域内时角色不跟随。
+  function onRiveMouseMove(e: React.MouseEvent<HTMLDivElement>) {
     if (!mouseXInput || !mouseYInput) return;
-    const handler = (e: MouseEvent) => {
-      const el = riveContainerRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      // offset 相对 Rive canvas 左上角:鼠标在 canvas 外时为 negative 或 > width,
-      // Rive 状态机自己处理 clamp(角色眼睛朝向最远)
-      mouseXInput.value = e.clientX - rect.left;
-      mouseYInput.value = e.clientY - rect.top;
-    };
-    window.addEventListener("mousemove", handler);
-    return () => window.removeEventListener("mousemove", handler);
-  }, [mouseXInput, mouseYInput]);
+    mouseXInput.value = e.nativeEvent.offsetX;
+    mouseYInput.value = e.nativeEvent.offsetY;
+  }
 
   function setRiveStatus(value: 0 | 1 | 2) {
     if (statusInput) statusInput.value = value;
@@ -156,8 +148,9 @@ export default function LoginForm() {
       <aside
         className="hidden lg:flex lg:w-1/2 items-center justify-center bg-surface-2 relative overflow-hidden"
         aria-hidden="true"
+        onMouseMove={onRiveMouseMove}
       >
-        <div ref={riveContainerRef} className="w-full max-w-2xl aspect-square">
+        <div className="w-full max-w-2xl aspect-square">
           <RiveComponent className="w-full h-full" />
         </div>
       </aside>
@@ -172,10 +165,10 @@ export default function LoginForm() {
             .filter(Boolean)
             .join(" ")}
         >
-          {/* Wordmark "doc-scorer" — 大字号 + 极宽字距(R I V E 同款工业感) */}
+          {/* Wordmark "doc-scorer" — Space Grotesk 几何感 + 字距收紧 */}
           <header className="mb-12 text-center">
             <h1
-              className="font-mono text-4xl font-medium text-ink tracking-[0.2em] select-none"
+              className="font-display text-5xl font-medium text-ink tracking-tight select-none"
               aria-label="doc-scorer"
             >
               doc-scorer

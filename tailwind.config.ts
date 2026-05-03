@@ -44,6 +44,8 @@ const config: Config = {
           "sans-serif",
         ],
         mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
+        // P4 W2: wordmark / 大字号 hero 用 Space Grotesk(几何感 sans,品牌触点)
+        display: ['"Space Grotesk"', "Inter", "system-ui", "sans-serif"],
       },
       fontSize: {
         // Fixed rem scale, ratio 1.125
