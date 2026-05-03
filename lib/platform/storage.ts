@@ -9,8 +9,9 @@
  * 后续(P5)可加 S3Storage / OSSStorage,只要实现同一 Storage interface。
  */
 
-import { promises as fs } from "node:fs";
-import path from "node:path";
+// 注:不用 node: 协议前缀 — Next.js 14 edge runtime webpack 不识别(nodejs runtime OK 但 edge bundle 编译时爆 UnhandledSchemeError)
+import { promises as fs } from "fs";
+import path from "path";
 
 /** 业务可识别的"文件超限"错误,API 层应映射成 413 Payload Too Large */
 export class FileTooLargeError extends Error {
