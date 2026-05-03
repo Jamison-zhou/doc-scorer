@@ -19,6 +19,7 @@
  */
 
 import * as React from "react";
+import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { Avatar } from "./Avatar";
@@ -35,6 +36,9 @@ interface UserRow {
   daily_quota: number;
   last_login_at: Date | string | null;
   created_at: Date | string;
+  // D 聚合(可选 — 列表 SSR 写,详情/SWR 不带也没事)
+  runs_30d?: number;
+  last_run_at?: string | null;
 }
 
 interface UsersResp {
@@ -314,10 +318,35 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
           <Avatar name={user.name} />
           <div className="nm">
             <b>
-              {user.name}
+              <Link
+                href={`/admin/users/${user.id}`}
+                style={{ color: "inherit", textDecoration: "none" }}
+                onClick={(e) => e.stopPropagation()}
+                title="查看用户详情"
+              >
+                {user.name}
+              </Link>
               {isMe && <span className="self-tag">自己</span>}
             </b>
-            <small>{user.email ?? user.phone ?? "—"}</small>
+            <small>
+              {user.email ?? user.phone ?? "—"}
+              {(user.runs_30d ?? 0) > 0 && (
+                <>
+                  <span style={{ color: "var(--ink-4)", margin: "0 5px" }}>·</span>
+                  <span style={{ color: "var(--ink-3)" }}>
+                    30d <b style={{ color: "var(--ink-2)" }}>{user.runs_30d}</b> run
+                  </span>
+                  {user.last_run_at && (
+                    <>
+                      <span style={{ color: "var(--ink-4)", margin: "0 5px" }}>·</span>
+                      <span style={{ color: "var(--ink-3)" }}>
+                        上次 {formatRelative(user.last_run_at)}
+                      </span>
+                    </>
+                  )}
+                </>
+              )}
+            </small>
           </div>
         </div>
       </td>

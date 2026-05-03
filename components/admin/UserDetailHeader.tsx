@@ -1,0 +1,306 @@
+"use client";
+
+/**
+ * UserDetailHeader —— 用户详情子页顶部"元信息卡"
+ *
+ * 包含:
+ *   - 大头像 (mascot 配色)
+ *   - 姓名 (h1) + 自己 chip + role pill
+ *   - 元信息 4 行 (email / quota / 最近登录 / 创建时间) — 行内编辑配额 (onBlur PATCH)
+ *   - 右侧操作:重置密码 → modal 显示临时密码;停用 → confirm + DELETE
+ *   - SELF_GUARD:isMe 时所有可操作字段禁用
+ *
+ * 这是个 client 组件,直接调 /api/admin/users/* 改库,改完 router.refresh() 让 SSR 重拉。
+ */
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Avatar } from "./Avatar";
+
+type Role = "presales" | "product" | "admin";
+
+interface UserData {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  name: string;
+  role: Role;
+  is_active: boolean;
+  daily_quota: number;
+  last_login_at: Date | null;
+  created_at: Date;
+}
+
+const ROLE_LABEL: Record<Role, string> = { admin: "管理员", product: "产品", presales: "售前" };
+
+interface Props {
+  user: UserData;
+  isMe: boolean;
+}
+
+export function UserDetailHeader({ user, isMe }: Props) {
+  const router = useRouter();
+  const [quota, setQuota] = React.useState(user.daily_quota);
+  const [name, setName] = React.useState(user.name);
+  const [showResetPw, setShowResetPw] = React.useState(false);
+  const [tempPw, setTempPw] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+
+  React.useEffect(() => setQuota(user.daily_quota), [user.daily_quota]);
+  React.useEffect(() => setName(user.name), [user.name]);
+
+  async function patch(p: Partial<UserData>): Promise<void> {
+    setErr(null);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(p),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message ?? `HTTP ${res.status}`);
+      }
+      router.refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "更新失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteUser(): Promise<void> {
+    if (isMe) return;
+    if (!confirm(`确定停用 ${user.name} (${user.email}) ?\n用户将无法登录,数据保留。`)) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message ?? `HTTP ${res.status}`);
+      }
+      router.refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPw(): Promise<void> {
+    if (isMe) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}/reset-password`, { method: "POST" });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message ?? `HTTP ${res.status}`);
+      }
+      const j = (await res.json()) as { temp_password: string };
+      setTempPw(j.temp_password);
+      setShowResetPw(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "重置失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "auto 1fr auto",
+          gap: 18,
+          alignItems: "flex-start",
+          padding: "20px 22px",
+          background: "var(--panel)",
+          border: "1px solid var(--line)",
+          borderRadius: "var(--r-md)",
+        }}
+      >
+        {/* avatar */}
+        <div style={{ paddingTop: 4 }}>
+          <Avatar name={user.name} size={56} />
+        </div>
+
+        {/* meta */}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 6 }}>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => name !== user.name && name.trim() && patch({ name: name.trim() })}
+              disabled={isMe}
+              style={{
+                fontSize: 20,
+                fontWeight: 600,
+                letterSpacing: "-0.01em",
+                color: "var(--ink)",
+                background: "transparent",
+                border: "1px solid transparent",
+                padding: "2px 6px",
+                borderRadius: "var(--r)",
+                outline: "none",
+                width: "auto",
+                minWidth: 120,
+              }}
+              onFocus={(e) => (e.currentTarget.style.borderColor = "var(--line)")}
+              onMouseLeave={(e) => {
+                if (document.activeElement !== e.currentTarget) {
+                  e.currentTarget.style.borderColor = "transparent";
+                }
+              }}
+            />
+            {isMe && <span className="self-tag">自己</span>}
+            <span className={`role-pill ${user.role}`}>
+              <span className="d" />
+              {ROLE_LABEL[user.role]}
+            </span>
+            <span className={`badge ${user.is_active ? "ok" : "queue"}`} style={{ marginLeft: 4 }}>
+              <span className="d" />
+              {user.is_active ? "active" : "disabled"}
+            </span>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "auto auto auto auto", columnGap: 28, rowGap: 8, fontSize: 12.5, marginTop: 12 }}>
+            <Field k="email">
+              <span className="mono">{user.email ?? user.phone ?? "(无)"}</span>
+            </Field>
+            <Field k="日检测配额">
+              <input
+                type="number"
+                className="qn mono"
+                value={quota}
+                step={50}
+                min={0}
+                onChange={(e) => setQuota(Number(e.target.value))}
+                onBlur={() => quota !== user.daily_quota && Number.isFinite(quota) && patch({ daily_quota: quota })}
+                style={{ width: 70, textAlign: "right" }}
+              />
+              <span className="muted-2 mono" style={{ fontSize: 11, marginLeft: 4 }}>/日</span>
+            </Field>
+            <Field k="最近登录">
+              <span className="mono">{user.last_login_at ? fmtFull(user.last_login_at) : "从未登录"}</span>
+            </Field>
+            <Field k="创建时间">
+              <span className="mono">{fmtFull(user.created_at)}</span>
+            </Field>
+          </div>
+
+          {err && (
+            <div className="banner warn" style={{ marginTop: 10, fontSize: 11.5 }}>
+              {err}
+            </div>
+          )}
+        </div>
+
+        {/* actions */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "stretch" }}>
+          <button
+            className="btn"
+            type="button"
+            disabled={isMe || busy}
+            onClick={resetPw}
+            title={isMe ? "不能重置自己的密码" : "生成临时密码"}
+            style={isMe ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
+          >
+            重置密码
+          </button>
+          <button
+            className="btn"
+            type="button"
+            disabled={isMe || busy || !user.is_active}
+            onClick={() => patch({ is_active: !user.is_active })}
+          >
+            {user.is_active ? "停用账号" : "重新启用"}
+          </button>
+          <button
+            className="btn danger"
+            type="button"
+            disabled={isMe || busy || !user.is_active}
+            onClick={deleteUser}
+          >
+            软删除
+          </button>
+        </div>
+      </div>
+
+      {showResetPw && tempPw && (
+        <ResetPwOverlay user={user} pw={tempPw} onClose={() => { setShowResetPw(false); setTempPw(null); }} />
+      )}
+    </>
+  );
+}
+
+function Field({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div style={{ fontSize: 10.5, color: "var(--ink-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 2 }}>
+        {k}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", color: "var(--ink)" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ResetPwOverlay({ user, pw, onClose }: { user: UserData; pw: string; onClose: () => void }) {
+  React.useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "oklch(0.20 0.02 260 / 0.32)",
+        display: "grid",
+        placeItems: "center",
+        zIndex: 100,
+        padding: "40px 20px",
+      }}
+    >
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>重置密码 · {user.name}</h3>
+        </div>
+        <div className="modal-body">
+          <div className="pw-card">
+            <div>
+              <div className="warn">一次性临时密码 · 关闭后无法再看</div>
+              <div className="pw mono">{pw}</div>
+            </div>
+            <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
+              复制
+            </button>
+          </div>
+          <div className="muted" style={{ fontSize: 12.5 }}>
+            旧密码已立即失效。请把该密码发给 <b className="mono">{user.email}</b>,用户登录后将被强制修改。
+          </div>
+        </div>
+        <div className="modal-foot">
+          <span className="spacer" />
+          <button className="btn primary" type="button" onClick={onClose}>知道了</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function fmtFull(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}

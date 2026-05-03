@@ -1,0 +1,210 @@
+/**
+ * /admin/runlogs/[id] —— P-4 单次检测详情 (Server Component, P4 Phase 2)
+ *
+ * 设计基线:Claude design handoff 的 P-4。
+ * 顶部面包屑 + run-meta(file/user/size)+ 6-metric row(总耗时/issues/H/M/L/LLM)
+ * 双栏:左 = global_warnings + requirement_groups + issue cards;右 = LLM trace 列表。
+ *
+ * 数据来源:
+ *   - DetectionRun + 关联 user / file
+ *   - DetectionReport JSON(detection_report 字段)
+ *   - LLMCallTrace 列表(按 called_at asc)
+ */
+
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { db } from "@/lib/platform/db";
+import { auth } from "@/lib/platform/auth";
+import type { Session } from "next-auth";
+import type { DetectionReport, Issue } from "@/lib/domain/types";
+import { RunDetailGroups } from "@/components/admin/RunDetailGroups";
+import { RunDetailTraces } from "@/components/admin/RunDetailTraces";
+
+export const dynamic = "force-dynamic";
+
+type RouteCtx = { params: Promise<{ id: string }> };
+
+export default async function RunDetailPage(_p: unknown, ctx: RouteCtx) {
+  // params 解构兼容 Next 14 RouteCtx 形态
+  const { id } = await (ctx as RouteCtx).params;
+
+  // 双重 admin 校验(layout 已守,这里防御)
+  const session = (await auth()) as Session | null;
+  if (session?.user?.role !== "admin") notFound();
+
+  const run = await db.detectionRun.findUnique({
+    where: { id },
+    include: {
+      user: { select: { id: true, name: true, email: true, role: true } },
+      file: { select: { id: true, filename: true, size: true } },
+    },
+  });
+  if (!run) notFound();
+
+  const traces = await db.lLMCallTrace.findMany({
+    where: { run_id: id },
+    orderBy: { called_at: "asc" },
+    take: 50,
+  });
+
+  const report = (run.detection_report as DetectionReport | null) ?? null;
+  const elapsedMs = run.completed_at && run.started_at
+    ? run.completed_at.getTime() - run.started_at.getTime()
+    : null;
+
+  const metrics = [
+    {
+      lbl: "总耗时",
+      v: elapsedMs == null ? "—" : (elapsedMs / 1000).toFixed(1),
+      small: elapsedMs == null ? null : "s",
+      sub: run.status === "running" ? "进行中" : run.status === "queued" ? "排队中" : null,
+    },
+    {
+      lbl: "Issues",
+      v: String(run.total_issues ?? 0),
+      small: null,
+      sub: report ? `${report.requirement_groups.length} 个章节组` : null,
+    },
+    { lbl: "High", v: String(run.high_count ?? 0), small: null, sub: "blocking · 需复核" },
+    { lbl: "Medium", v: String(run.mid_count ?? 0), small: null, sub: "建议修改" },
+    { lbl: "Low", v: String(run.low_count ?? 0), small: null, sub: "可忽略" },
+    {
+      lbl: "LLM 调用",
+      v: String(run.llm_calls ?? 0),
+      small: null,
+      sub: `${formatTokensK(run.total_tokens_input)} in / ${formatTokensK(run.total_tokens_output)} out`,
+    },
+  ];
+
+  return (
+    <div className="page">
+      {/* breadcrumb */}
+      <div className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
+        <Link href="/admin/runlogs" style={{ color: "var(--ink-3)" }}>运行日志</Link>
+        <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
+        <span className="tnum" style={{ color: "var(--ink-2)" }}>{run.id.slice(0, 12)}</span>
+      </div>
+
+      {/* meta + actions */}
+      <div className="page-head" style={{ alignItems: "flex-start" }}>
+        <div className="run-meta">
+          <div>
+            <div className="file-line">
+              <div className="ic">DOC</div>
+              <span>{run.file?.filename ?? "(已删除)"}</span>
+              <StatusBadge s={run.status} />
+            </div>
+            <div className="meta-line">
+              <span>
+                <Link href={`/admin/users/${run.user.id}`} style={{ color: "inherit" }}>
+                  <b>{run.user.name}</b>
+                </Link>
+                {" "}· {run.user.email}
+              </span>
+              {run.file?.size && (
+                <>
+                  <span className="sep">·</span>
+                  <span>{formatSize(run.file.size)}</span>
+                </>
+              )}
+              <span className="sep">·</span>
+              <span>开始 {fmtFull(run.started_at)}</span>
+              {run.completed_at && (
+                <>
+                  <span className="sep">·</span>
+                  <span>完成 {fmtFull(run.completed_at)}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex gap8">
+          <button className="btn" type="button" disabled title="diff 上一次 — 待 Phase 3 实现">
+            diff 上一次
+          </button>
+          <button className="btn" type="button" disabled title="rerun 接 enqueue — 待后续 Phase">
+            重跑
+          </button>
+        </div>
+      </div>
+
+      {/* 6 metric row */}
+      <div className="metrics-row">
+        {metrics.map((m, i) => (
+          <div className="metric" key={i}>
+            <div className="lbl">{m.lbl}</div>
+            <div className="v">{m.v}{m.small && <small>{m.small}</small>}</div>
+            {m.sub && <div className="sub">{m.sub}</div>}
+          </div>
+        ))}
+      </div>
+
+      {run.error_message && (
+        <div className="banner warn" style={{ marginBottom: 14 }}>
+          <b>失败原因:</b>
+          <span className="mono" style={{ marginLeft: 8 }}>{run.error_message}</span>
+        </div>
+      )}
+
+      {/* 2-col body */}
+      <div className="detail-grid">
+        <div>
+          <RunDetailGroups
+            warnings={(report?.global_warnings ?? []) as Issue[]}
+            groups={report?.requirement_groups ?? []}
+          />
+        </div>
+        <div>
+          <RunDetailTraces
+            traces={traces.map((t) => ({
+              id: t.id,
+              stage: t.stage,
+              seq: t.seq,
+              tokens_input: t.tokens_input,
+              tokens_output: t.tokens_output,
+              elapsed_ms: t.elapsed_ms,
+              error: t.error,
+              called_at: t.called_at.toISOString(),
+              system_prompt: t.system_prompt,
+              user_prompt: t.user_prompt,
+              response: t.response,
+            }))}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---- helpers ---- */
+function formatTokensK(n: number | null): string {
+  if (!n) return "0";
+  if (n < 1000) return String(n);
+  return `${(n / 1000).toFixed(1)}k`;
+}
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+function fmtFull(d: Date | null): string {
+  if (!d) return "—";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+const STATUS_LBL: Record<string, string> = {
+  completed: "completed",
+  running: "running",
+  queued: "queued",
+  failed: "failed",
+};
+function StatusBadge({ s }: { s: string }) {
+  const cls = s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
+  return (
+    <span className={`badge ${cls}`} style={{ marginLeft: 8 }}>
+      <span className="d" />
+      {STATUS_LBL[s] ?? s}
+    </span>
+  );
+}

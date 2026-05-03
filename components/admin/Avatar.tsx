@@ -6,7 +6,7 @@
  * 配色直接对齐登录页 mascot (purple / orange / yellow / black),
  * hash(name) → 4 选 1,无渐变,贴 PRODUCT 调性。
  *
- * 仅展示;无交互。
+ * size 默认 24(对齐 .av class);传 number 走 inline style,与 admin.css 解耦。
  */
 
 const MASCOT = [
@@ -22,9 +22,28 @@ function hashIdx(s: string, n: number): number {
   return Math.abs(h) % n;
 }
 
-export function Avatar({ name }: { name: string }) {
+export function Avatar({ name, size }: { name: string; size?: number }) {
   const ch = (name || "?").slice(-2);
   const m = MASCOT[hashIdx(name || "?", MASCOT.length)];
+  if (size && size !== 24) {
+    return (
+      <span
+        style={{
+          background: m.bg,
+          color: m.fg,
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          display: "grid",
+          placeItems: "center",
+          fontSize: Math.round(size * 0.4),
+          fontWeight: 600,
+        }}
+      >
+        {ch}
+      </span>
+    );
+  }
   return (
     <span className="av" style={{ background: m.bg, color: m.fg }}>
       {ch}
