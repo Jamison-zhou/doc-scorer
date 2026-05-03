@@ -20,3 +20,4 @@ export { Modal } from "./Modal";
 export { Skeleton } from "./Skeleton";
 export { Avatar } from "./Avatar";
 export { Spinner } from "./Spinner";
+export { EyeIcon, EyeOffIcon } from "./icons";

@@ -1,47 +1,47 @@
 /**
- * /register —— 注册页占位(P4 W2 spec 加 Sign Up 链接,完整功能下一阶段做)
+ * /register —— 花名册式注册(P4 W2 Wave 2)
+ * ============================================
  *
- * 当前:简单提示 + 链接回登录。
- * 下一阶段实现:
- *  - POST /api/auth/register (创建 User,默认 role=presales,is_active=true)
- *  - 邮箱唯一性校验 + bcrypt 密码哈希
- *  - 注册成功后自动登录(signIn 调用)
- *  - 邮箱验证流程(P5 接 SMTP 后真发邮件)
+ * Server component shell:
+ * 1. 已登录用户访问 /register 直接跳 / —— 没必要重复注册
+ * 2. SSR 拉取部门列表(GET /api/auth/departments 同源 db 调用,免一次 client fetch)
+ * 3. 渲染 <RegisterForm departments={...} /> 客户端组件
+ *
+ * 业务流(详见 app/api/auth/register/route.ts):
+ *   选部门 + 填姓名 → 后端比对 EmployeeRoster(白名单)→ 通过则建 User + 绑定
+ *   roster.user_id → 跳 /login?registered=1。同部门同名 → ROSTER_AMBIGUOUS。
+ *
+ * 不在这里:
+ *   邮箱验证 / 短信验证(brief Q2 = 不做验证)
+ *   自动登录(Q3 = 注册后跳登录页)
  */
 
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/platform/auth";
+import { db } from "@/lib/platform/db";
+import RegisterForm from "./RegisterForm";
 
 export const metadata = {
   title: "注册 · doc-scorer",
 };
 
-export default function RegisterPage() {
-  return (
-    <main className="min-h-screen flex items-center justify-center bg-surface px-8">
-      <div className="w-full max-w-sm text-center">
-        <h1
-          className="font-display text-4xl font-medium text-ink tracking-tight select-none mb-3"
-          aria-label="doc-scorer"
-        >
-          doc-scorer
-        </h1>
-        <p className="text-sm text-ink-soft mb-12">注册新账号</p>
+async function loadDepartments(): Promise<string[]> {
+  // 等同 GET /api/auth/departments 的 server-side 调用,避免 RegisterForm 挂载后再 fetch
+  // (减少首屏空白下拉菜单 + 一次 round-trip)。
+  const rows = await db.employeeRoster.findMany({
+    where: { is_active: true },
+    distinct: ["department"],
+    select: { department: true },
+    orderBy: { department: "asc" },
+  });
+  return rows.map((r) => r.department);
+}
 
-        <div className="border border-rule rounded-lg bg-surface-2 px-6 py-12">
-          <p className="text-sm text-ink-soft leading-relaxed">
-            注册功能正在开发中。
-            <br />
-            完整实现将在下一阶段上线。
-          </p>
-        </div>
-
-        <p className="mt-8 text-xs text-ink-mute">
-          已有账号?{" "}
-          <Link href="/login" className="text-ink font-medium hover:underline">
-            返回登录
-          </Link>
-        </p>
-      </div>
-    </main>
-  );
+export default async function RegisterPage() {
+  const session = await auth();
+  if (session?.user) {
+    redirect("/");
+  }
+  const departments = await loadDepartments();
+  return <RegisterForm departments={departments} />;
 }
