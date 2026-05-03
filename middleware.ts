@@ -55,7 +55,7 @@ import { authConfig } from "@/lib/platform/auth.config";
 // 在 lib/platform/auth.ts(nodejs only),由 /api/auth/[...nextauth] route handler 消费。
 const { auth } = NextAuth(authConfig);
 
-const PUBLIC_PATHS = ["/login", "/api/auth"];
+const PUBLIC_PATHS = ["/login", "/register", "/reset-password", "/api/auth"];
 const ADMIN_PREFIXES = ["/admin", "/api/admin"];
 
 export async function middleware(req: NextRequest) {
