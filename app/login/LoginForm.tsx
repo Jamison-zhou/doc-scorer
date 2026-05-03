@@ -1,36 +1,45 @@
 "use client";
 
 /**
- * LoginForm —— /login 页(P4 W2 Rive-style makeover)
- * ====================================================
+ * LoginForm —— /login 页(P4 W2 v3:抛弃 Rive,改 React + SVG 角色)
+ * ====================================================================
  *
- * 灵感:rive.app/login 官方登录页(深色左半屏 + 大宽字距 wordmark + 文字 Show password)
- * 适配 doc-scorer:
- *   - 左 50% bg-ink 深灰(代替 Rive 紫色,符合 PRODUCT.md anti-ref 不要 SaaS 紫)
- *   - 右 50% 白底,wordmark "doc-scorer" 用 mono 字体 + 大字号 + 极宽字距
- *   - 表单松散度增加(input 高 56px + 大间距)
- *   - 密码可见性用文字"显示/隐藏"代替眼睛 icon
- *   - 加 "忘记密码?" 占位链接(toast 提示联系管理员)
+ * 灵感参考 marker964/animated-characters-login-page(MIT-style 公开仓库,
+ * 算法/思路参考,代码完全重写)。
  *
- * Rive 状态机(来源 https://rive.app/marketplace/27152-51162-/ 快乐猩猪):
- *   - status: 0=默认 / 1=focus / 2=密码可见
- *   - correct: trigger,登录成功
- *   - wrong:   trigger,登录失败 + 表单 shake
- *   - display: bool,密码可见性同步
- *   - mouseX / mouseY: number,角色眼睛跟随光标
+ * 为何不用 Rive(再次):
+ *   - .riv 文件内部 mouseX/mouseY input 没真接到瞳孔骨骼(无论传什么坐标
+ *     都不跟随,试过 viewport 全局 / canvas-relative / native offsetX/Y 三种
+ *     坐标系,皆失败)
+ *   - 改用纯 React + SVG-style div:CSS transform translate 移动瞳孔,
+ *     100% 可控 work
+ *   - 删 @rive-app/react-canvas 依赖 + 删 public/riv/*.riv,项目更轻
  *
- * 署名:用户决定不在 UI 显示,但保留 HTML 注释(CC BY 4.0 接受 source-level
- * attribution,见本文件顶部 + page.tsx 里的注释)。
+ * 角色配色(沿用 Rive 视觉,4 个几何形):
+ *   - 紫 #6C3FF5 矩形(高,左)
+ *   - 黑 #2D2D2D 矩形(中)
+ *   - 橙 #FF9B6B 半圆(挡前)
+ *   - 黄 #E8D754 半圆(右,带嘴)
+ *   注:PRODUCT.md anti-ref"紫色渐变",这里是"纯紫色块"(非渐变)+ 多色
+ *      Memphis design 感,跟 SaaS 套壳的"紫渐变"性质不同。如视觉上仍觉得
+ *      撞 anti-ref,可全替换为黑/灰阶(留待用户拍板)。
+ *
+ * 鼠标跟随算法(每只眼/瞳孔):
+ *   1. window mousemove → setMouse({x, y}) state
+ *   2. 每只眼 div ref → getBoundingClientRect 拿中心
+ *   3. dx = mouseX - centerX,dy 同
+ *   4. dist = min(sqrt(dx² + dy²), maxDistance)  # clamp 在眼眶内
+ *   5. angle = atan2(dy, dx)
+ *   6. transform: translate(cos(angle)*dist, sin(angle)*dist)
+ *   7. transition 200ms ease-out 平滑
  */
 
 import * as React from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useRive, useStateMachineInput } from "@rive-app/react-canvas";
 import { Button, FloatingLabelInput, useToast } from "@/components/ui";
 
 const LOCKED_PREFIX = "ACCOUNT_LOCKED:";
-const STATE_MACHINE_NAME = "State Machine 1";
 
 function formatLockoutMessage(raw: string): string {
   const ms = Number.parseInt(raw.slice(LOCKED_PREFIX.length), 10);
@@ -63,40 +72,13 @@ export default function LoginForm() {
   const [pending, setPending] = React.useState(false);
   const [shaking, setShaking] = React.useState(false);
 
-  /* ---------------- Rive 集成 ---------------- */
-
-  const { rive, RiveComponent } = useRive({
-    src: "/riv/illustration.riv",
-    stateMachines: STATE_MACHINE_NAME,
-    autoplay: true,
-  });
-
-  const statusInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "status");
-  const correctTrigger = useStateMachineInput(rive, STATE_MACHINE_NAME, "correct");
-  const wrongTrigger = useStateMachineInput(rive, STATE_MACHINE_NAME, "wrong");
-  const displayInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "display");
-  const mouseXInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseX");
-  const mouseYInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseY");
-
+  // 鼠标位置共享给角色组
+  const [mouse, setMouse] = React.useState({ x: 0, y: 0 });
   React.useEffect(() => {
-    if (displayInput) displayInput.value = showPassword;
-    if (statusInput) statusInput.value = showPassword ? 2 : 1;
-  }, [showPassword, displayInput, statusInput]);
-
-  // 鼠标跟随:用 React onMouseMove 直接绑 Rive 容器,nativeEvent.offsetX/Y
-  // 是浏览器原生本地坐标(0 ~ container-size),Rive 状态机的 mouseX/mouseY
-  // 期望的就是这个范围。试过 window 全局 + getBoundingClientRect 算 offset
-  // 都不 work,推测 Rive artboard 内部坐标系跟 DOM 元素坐标不一致,native
-  // offsetX/Y 是最接近 Rive 期望的。代价:鼠标不在 Rive 区域内时角色不跟随。
-  function onRiveMouseMove(e: React.MouseEvent<HTMLDivElement>) {
-    if (!mouseXInput || !mouseYInput) return;
-    mouseXInput.value = e.nativeEvent.offsetX;
-    mouseYInput.value = e.nativeEvent.offsetY;
-  }
-
-  function setRiveStatus(value: 0 | 1 | 2) {
-    if (statusInput) statusInput.value = value;
-  }
+    const handler = (e: MouseEvent) => setMouse({ x: e.clientX, y: e.clientY });
+    window.addEventListener("mousemove", handler);
+    return () => window.removeEventListener("mousemove", handler);
+  }, []);
 
   /* ---------------- Submit ---------------- */
 
@@ -111,23 +93,13 @@ export default function LoginForm() {
         redirect: false,
         callbackUrl,
       });
-      if (!res) {
-        setError("登录请求失败,请重试。");
-        if (wrongTrigger) wrongTrigger.fire();
+      if (!res || res.error) {
+        setError(mapError(res?.error ?? "登录请求失败,请重试。"));
         triggerShake();
         return;
       }
-      if (res.error) {
-        setError(mapError(res.error));
-        if (wrongTrigger) wrongTrigger.fire();
-        triggerShake();
-        return;
-      }
-      if (correctTrigger) correctTrigger.fire();
-      setTimeout(() => {
-        router.push(callbackUrl);
-        router.refresh();
-      }, 220);
+      router.push(callbackUrl);
+      router.refresh();
     } finally {
       setPending(false);
     }
@@ -142,17 +114,12 @@ export default function LoginForm() {
 
   return (
     <main className="min-h-screen flex bg-surface">
-      {/* 左 50%:浅灰背景 + Rive 插画
-          注:Rive .riv artboard 自带浅灰矩形背景,外层用 bg-surface-2 跟它一致,
-          避免"深-浅-深"夹心黑边(用户反馈) */}
+      {/* 左 50%:浅灰背景 + 4 个 SVG 角色(鼠标跟随) */}
       <aside
         className="hidden lg:flex lg:w-1/2 items-center justify-center bg-surface-2 relative overflow-hidden"
         aria-hidden="true"
-        onMouseMove={onRiveMouseMove}
       >
-        <div className="w-full max-w-2xl aspect-square">
-          <RiveComponent className="w-full h-full" />
-        </div>
+        <AnimatedCharacters mouseX={mouse.x} mouseY={mouse.y} />
       </aside>
 
       {/* 右 50%:wordmark + 表单 */}
@@ -165,7 +132,6 @@ export default function LoginForm() {
             .filter(Boolean)
             .join(" ")}
         >
-          {/* Wordmark "doc-scorer" — Space Grotesk 几何感 + 字距收紧 */}
           <header className="mb-12 text-center">
             <h1
               className="font-display text-5xl font-medium text-ink tracking-tight select-none"
@@ -185,8 +151,6 @@ export default function LoginForm() {
               autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              onFocus={() => setRiveStatus(1)}
-              onBlur={() => !showPassword && setRiveStatus(0)}
             />
 
             <div className="relative">
@@ -197,8 +161,6 @@ export default function LoginForm() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                onFocus={() => setRiveStatus(showPassword ? 2 : 1)}
-                onBlur={() => !showPassword && setRiveStatus(0)}
               />
               <button
                 type="button"
@@ -221,7 +183,6 @@ export default function LoginForm() {
               {pending ? "登录中..." : "登录"}
             </Button>
 
-            {/* Forgot password 占位(P5 之前没真重置流程) */}
             <div className="pt-2 text-center">
               <button
                 type="button"
@@ -239,19 +200,270 @@ export default function LoginForm() {
             首次登录请联系管理员开通账号
           </p>
         </div>
-
-        {/*
-          Animation by 快乐猩猪 · CC BY 4.0
-          Source: https://rive.app/marketplace/27152-51162-/
-          License acknowledged in source per CC BY 4.0 attribution requirement.
-          Visible footer attribution intentionally omitted by project owner.
-        */}
       </section>
     </main>
   );
 }
 
-/* ---------------- Eye icons(自写 SVG,无 icon 库) ---------------- */
+/* ====================================================================== *
+ * AnimatedCharacters —— 4 个几何角色 + 眼睛跟随
+ * ====================================================================== */
+
+interface CharProps {
+  mouseX: number;
+  mouseY: number;
+}
+
+function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
+  const purpleRef = React.useRef<HTMLDivElement>(null);
+  const blackRef = React.useRef<HTMLDivElement>(null);
+  const orangeRef = React.useRef<HTMLDivElement>(null);
+  const yellowRef = React.useRef<HTMLDivElement>(null);
+
+  // 计算每个角色 face/body 偏移(基于鼠标相对角色中心)
+  function calc(ref: React.RefObject<HTMLDivElement>) {
+    if (!ref.current) return { faceX: 0, faceY: 0, bodySkew: 0 };
+    const rect = ref.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 3;
+    const dx = mouseX - cx;
+    const dy = mouseY - cy;
+    return {
+      faceX: Math.max(-15, Math.min(15, dx / 20)),
+      faceY: Math.max(-10, Math.min(10, dy / 30)),
+      bodySkew: Math.max(-6, Math.min(6, -dx / 120)),
+    };
+  }
+
+  const purple = calc(purpleRef);
+  const black = calc(blackRef);
+  const orange = calc(orangeRef);
+  const yellow = calc(yellowRef);
+
+  const transitionAll = "all 700ms cubic-bezier(0.4, 0, 0.2, 1)";
+
+  return (
+    <div className="relative" style={{ width: 550, height: 420 }}>
+      {/* 紫色 */}
+      <div
+        ref={purpleRef}
+        className="absolute"
+        style={{
+          bottom: 0,
+          left: 70,
+          width: 180,
+          height: 400,
+          backgroundColor: "#6C3FF5",
+          borderRadius: "10px 10px 0 0",
+          zIndex: 1,
+          transform: `skewX(${purple.bodySkew}deg)`,
+          transformOrigin: "bottom center",
+          transition: transitionAll,
+        }}
+      >
+        <div
+          className="absolute flex"
+          style={{
+            gap: 32,
+            left: 45 + purple.faceX,
+            top: 40 + purple.faceY,
+            transition: transitionAll,
+          }}
+        >
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket />
+        </div>
+      </div>
+
+      {/* 黑色 */}
+      <div
+        ref={blackRef}
+        className="absolute"
+        style={{
+          bottom: 0,
+          left: 240,
+          width: 120,
+          height: 310,
+          backgroundColor: "#2D2D2D",
+          borderRadius: "8px 8px 0 0",
+          zIndex: 2,
+          transform: `skewX(${black.bodySkew}deg)`,
+          transformOrigin: "bottom center",
+          transition: transitionAll,
+        }}
+      >
+        <div
+          className="absolute flex"
+          style={{
+            gap: 24,
+            left: 26 + black.faceX,
+            top: 32 + black.faceY,
+            transition: transitionAll,
+          }}
+        >
+          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket />
+          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket />
+        </div>
+      </div>
+
+      {/* 橙色(挡前) */}
+      <div
+        ref={orangeRef}
+        className="absolute"
+        style={{
+          bottom: 0,
+          left: 0,
+          width: 240,
+          height: 200,
+          backgroundColor: "#FF9B6B",
+          borderRadius: "120px 120px 0 0",
+          zIndex: 3,
+          transform: `skewX(${orange.bodySkew}deg)`,
+          transformOrigin: "bottom center",
+          transition: transitionAll,
+        }}
+      >
+        <div
+          className="absolute flex"
+          style={{
+            gap: 32,
+            left: 82 + orange.faceX,
+            top: 90 + orange.faceY,
+            transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
+          }}
+        >
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+        </div>
+      </div>
+
+      {/* 黄色(右) */}
+      <div
+        ref={yellowRef}
+        className="absolute"
+        style={{
+          bottom: 0,
+          left: 310,
+          width: 140,
+          height: 230,
+          backgroundColor: "#E8D754",
+          borderRadius: "70px 70px 0 0",
+          zIndex: 4,
+          transform: `skewX(${yellow.bodySkew}deg)`,
+          transformOrigin: "bottom center",
+          transition: transitionAll,
+        }}
+      >
+        <div
+          className="absolute flex"
+          style={{
+            gap: 24,
+            left: 52 + yellow.faceX,
+            top: 40 + yellow.faceY,
+            transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
+          }}
+        >
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+        </div>
+        {/* 嘴 */}
+        <div
+          className="absolute"
+          style={{
+            width: 80,
+            height: 4,
+            backgroundColor: "#2D2D2D",
+            borderRadius: 9999,
+            left: 40 + yellow.faceX,
+            top: 88 + yellow.faceY,
+            transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ====================================================================== *
+ * Eye —— 眼睛(可选眼眶 + 瞳孔跟随鼠标)
+ * ====================================================================== */
+
+interface EyeProps {
+  size: number;
+  pupilSize: number;
+  maxDistance: number;
+  mouseX: number;
+  mouseY: number;
+  hasSocket?: boolean;
+}
+
+function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket }: EyeProps) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [pos, setPos] = React.useState({ x: 0, y: 0 });
+
+  React.useLayoutEffect(() => {
+    if (!ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = mouseX - cx;
+    const dy = mouseY - cy;
+    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), maxDistance);
+    const angle = Math.atan2(dy, dx);
+    setPos({
+      x: dist === 0 ? 0 : Math.cos(angle) * dist,
+      y: dist === 0 ? 0 : Math.sin(angle) * dist,
+    });
+  }, [mouseX, mouseY, maxDistance]);
+
+  if (hasSocket) {
+    // 有眼眶:白底圆 + 内部黑瞳孔
+    return (
+      <div
+        ref={ref}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          backgroundColor: "white",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            width: pupilSize,
+            height: pupilSize,
+            borderRadius: "50%",
+            backgroundColor: "#2D2D2D",
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: `translate(calc(-50% + ${pos.x}px), calc(-50% + ${pos.y}px))`,
+            transition: "transform 200ms ease-out",
+          }}
+        />
+      </div>
+    );
+  }
+
+  // 无眼眶:纯黑瞳孔(橙/黄角色用)
+  return (
+    <div
+      ref={ref}
+      style={{
+        width: pupilSize,
+        height: pupilSize,
+        borderRadius: "50%",
+        backgroundColor: "#2D2D2D",
+        transform: `translate(${pos.x}px, ${pos.y}px)`,
+        transition: "transform 200ms ease-out",
+      }}
+    />
+  );
+}
+
+/* ---------------- Eye icons(密码可见性切换) ---------------- */
 
 function EyeIcon() {
   return (
