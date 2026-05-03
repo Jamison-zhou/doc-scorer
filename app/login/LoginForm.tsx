@@ -1,37 +1,18 @@
 "use client";
 
 /**
- * LoginForm —— /login 页(P4 W2 v3:抛弃 Rive,改 React + SVG 角色)
- * ====================================================================
+ * LoginForm —— /login 页(P4 W2 v4:角色互动完整版)
+ * ====================================================
  *
- * 灵感参考 marker964/animated-characters-login-page(MIT-style 公开仓库,
- * 算法/思路参考,代码完全重写)。
+ * 用户互动需求(5 项 brief):
+ *   1. ✅ email focus → 紫色跳起 + 偏右(想偷看邮箱)
+ *   2. ✅ 密码默认不可见,左侧角色对应"看不到"
+ *   3. ✅ showPassword=true → 4 角色撇头 + 瞳孔朝外(假装不看)
+ *   4. ✅ 密码错 → 4 角色不同神态(闭眼 + 黄色嘴变 :( )
+ *   5. ✅ 点击任一角色:简化版 — 弹跳 + 短暂闭眼(原 brief 是合唱合奏,
+ *      跟 PRODUCT.md "不演戏" 反例冲突,简化为"小彩蛋"不抢戏)
  *
- * 为何不用 Rive(再次):
- *   - .riv 文件内部 mouseX/mouseY input 没真接到瞳孔骨骼(无论传什么坐标
- *     都不跟随,试过 viewport 全局 / canvas-relative / native offsetX/Y 三种
- *     坐标系,皆失败)
- *   - 改用纯 React + SVG-style div:CSS transform translate 移动瞳孔,
- *     100% 可控 work
- *   - 删 @rive-app/react-canvas 依赖 + 删 public/riv/*.riv,项目更轻
- *
- * 角色配色(沿用 Rive 视觉,4 个几何形):
- *   - 紫 #6C3FF5 矩形(高,左)
- *   - 黑 #2D2D2D 矩形(中)
- *   - 橙 #FF9B6B 半圆(挡前)
- *   - 黄 #E8D754 半圆(右,带嘴)
- *   注:PRODUCT.md anti-ref"紫色渐变",这里是"纯紫色块"(非渐变)+ 多色
- *      Memphis design 感,跟 SaaS 套壳的"紫渐变"性质不同。如视觉上仍觉得
- *      撞 anti-ref,可全替换为黑/灰阶(留待用户拍板)。
- *
- * 鼠标跟随算法(每只眼/瞳孔):
- *   1. window mousemove → setMouse({x, y}) state
- *   2. 每只眼 div ref → getBoundingClientRect 拿中心
- *   3. dx = mouseX - centerX,dy 同
- *   4. dist = min(sqrt(dx² + dy²), maxDistance)  # clamp 在眼眶内
- *   5. angle = atan2(dy, dx)
- *   6. transform: translate(cos(angle)*dist, sin(angle)*dist)
- *   7. transition 200ms ease-out 平滑
+ * 鼠标跟随:纯 React + SVG transform,marker964 算法。
  */
 
 import * as React from "react";
@@ -43,9 +24,7 @@ const LOCKED_PREFIX = "ACCOUNT_LOCKED:";
 
 function formatLockoutMessage(raw: string): string {
   const ms = Number.parseInt(raw.slice(LOCKED_PREFIX.length), 10);
-  if (!Number.isFinite(ms) || ms <= 0) {
-    return "账号已锁定,请稍后再试,或联系管理员。";
-  }
+  if (!Number.isFinite(ms) || ms <= 0) return "账号已锁定,请稍后再试,或联系管理员。";
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   return `账号已锁定,约 ${minutes} 分钟后再试,或联系管理员。`;
 }
@@ -58,6 +37,8 @@ function mapError(rawError: string): string {
   if (rawError === "CredentialsSignin") return "邮箱或密码不正确。";
   return rawError;
 }
+
+type CharId = "purple" | "black" | "orange" | "yellow";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -72,6 +53,12 @@ export default function LoginForm() {
   const [pending, setPending] = React.useState(false);
   const [shaking, setShaking] = React.useState(false);
 
+  // 角色互动 state
+  const [emailFocus, setEmailFocus] = React.useState(false);
+  const [passwordFocus, setPasswordFocus] = React.useState(false);
+  const [clickedChar, setClickedChar] = React.useState<CharId | null>(null);
+  const [wrongPulse, setWrongPulse] = React.useState(0); // 每次错误 +1 触发表情
+
   // 鼠标位置共享给角色组
   const [mouse, setMouse] = React.useState({ x: 0, y: 0 });
   React.useEffect(() => {
@@ -79,6 +66,19 @@ export default function LoginForm() {
     window.addEventListener("mousemove", handler);
     return () => window.removeEventListener("mousemove", handler);
   }, []);
+
+  // wrongPulse 触发时,800ms 后 reset(让"错误表情"是临时的)
+  const isWrong = wrongPulse > 0;
+  React.useEffect(() => {
+    if (!isWrong) return;
+    const t = setTimeout(() => setWrongPulse(0), 1200);
+    return () => clearTimeout(t);
+  }, [isWrong, wrongPulse]);
+
+  function handleCharClick(char: CharId) {
+    setClickedChar(char);
+    setTimeout(() => setClickedChar(null), 700);
+  }
 
   /* ---------------- Submit ---------------- */
 
@@ -96,6 +96,7 @@ export default function LoginForm() {
       if (!res || res.error) {
         setError(mapError(res?.error ?? "登录请求失败,请重试。"));
         triggerShake();
+        setWrongPulse((n) => n + 1);
         return;
       }
       router.push(callbackUrl);
@@ -114,12 +115,22 @@ export default function LoginForm() {
 
   return (
     <main className="min-h-screen flex bg-surface">
-      {/* 左 50%:浅灰背景 + 4 个 SVG 角色(鼠标跟随) */}
+      {/* 左 50%:浅灰背景 + SVG 角色组 */}
       <aside
-        className="hidden lg:flex lg:w-1/2 items-center justify-center bg-surface-2 relative overflow-hidden"
-        aria-hidden="true"
+        className="hidden lg:flex lg:w-1/2 items-center justify-center bg-surface-2 relative overflow-hidden select-none"
       >
-        <AnimatedCharacters mouseX={mouse.x} mouseY={mouse.y} />
+        <AnimatedCharacters
+          mouseX={mouse.x}
+          mouseY={mouse.y}
+          emailHasContent={email.length > 0}
+          emailFocus={emailFocus}
+          passwordFocus={passwordFocus}
+          passwordHasContent={password.length > 0}
+          showPassword={showPassword}
+          isWrong={isWrong}
+          clickedChar={clickedChar}
+          onClickChar={handleCharClick}
+        />
       </aside>
 
       {/* 右 50%:wordmark + 表单 */}
@@ -151,6 +162,8 @@ export default function LoginForm() {
               autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onFocus={() => setEmailFocus(true)}
+              onBlur={() => setEmailFocus(false)}
             />
 
             <div className="relative">
@@ -161,6 +174,8 @@ export default function LoginForm() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setPasswordFocus(true)}
+                onBlur={() => setPasswordFocus(false)}
               />
               <button
                 type="button"
@@ -206,22 +221,40 @@ export default function LoginForm() {
 }
 
 /* ====================================================================== *
- * AnimatedCharacters —— 4 个几何角色 + 眼睛跟随
+ * AnimatedCharacters —— 4 个几何角色 + 互动状态
  * ====================================================================== */
 
-interface CharProps {
+interface AnimChars {
   mouseX: number;
   mouseY: number;
+  emailHasContent: boolean;
+  emailFocus: boolean;
+  passwordFocus: boolean;
+  passwordHasContent: boolean;
+  showPassword: boolean;
+  isWrong: boolean;
+  clickedChar: CharId | null;
+  onClickChar: (c: CharId) => void;
 }
 
-function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
-  const purpleRef = React.useRef<HTMLDivElement>(null);
-  const blackRef = React.useRef<HTMLDivElement>(null);
-  const orangeRef = React.useRef<HTMLDivElement>(null);
-  const yellowRef = React.useRef<HTMLDivElement>(null);
+function AnimatedCharacters({
+  mouseX,
+  mouseY,
+  emailHasContent,
+  emailFocus,
+  passwordFocus,
+  passwordHasContent,
+  showPassword,
+  isWrong,
+  clickedChar,
+  onClickChar,
+}: AnimChars) {
+  const purpleRef = React.useRef<HTMLButtonElement>(null);
+  const blackRef = React.useRef<HTMLButtonElement>(null);
+  const orangeRef = React.useRef<HTMLButtonElement>(null);
+  const yellowRef = React.useRef<HTMLButtonElement>(null);
 
-  // 计算每个角色 face/body 偏移(基于鼠标相对角色中心)
-  function calc(ref: React.RefObject<HTMLDivElement>) {
+  function calc(ref: React.RefObject<HTMLElement>) {
     if (!ref.current) return { faceX: 0, faceY: 0, bodySkew: 0 };
     const rect = ref.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
@@ -240,14 +273,60 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
   const orange = calc(orangeRef);
   const yellow = calc(yellowRef);
 
-  const transitionAll = "all 700ms cubic-bezier(0.4, 0, 0.2, 1)";
+  // showPassword + 有密码 → 撇头遮眼;紫色撇向左,其他都向右远离密码框方向
+  const peeking = passwordHasContent && showPassword;
+
+  // email focus + 有内容 → 紫色"想偷看邮箱"(跳起 + 偏右上)
+  const purpleSpying = emailFocus && emailHasContent;
+
+  // 通用 transition (overshoot easing 模拟弹跳)
+  const transitionAll = "all 700ms cubic-bezier(0.34, 1.56, 0.64, 1)";
+
+  // 计算紫色 transform
+  const purpleTransform = (() => {
+    if (clickedChar === "purple") return "translate(0, -25px) scale(1.06)"; // 跳起唱歌
+    if (peeking) return `skewX(${purple.bodySkew + 12}deg) translate(-30px, 0)`; // 撇头遮眼
+    if (purpleSpying) return `skewX(${purple.bodySkew - 8}deg) translate(35px, -20px)`; // 跳起偷看
+    return `skewX(${purple.bodySkew}deg)`;
+  })();
+
+  const blackTransform = (() => {
+    if (clickedChar === "black") return "translate(0, -25px) scale(1.06)";
+    if (peeking) return `skewX(${black.bodySkew - 8}deg) translate(20px, 0)`;
+    return `skewX(${black.bodySkew}deg)`;
+  })();
+
+  const orangeTransform = (() => {
+    if (clickedChar === "orange") return "translate(0, -10px) scale(0.96)"; // 害羞缩
+    if (peeking) return `skewX(${orange.bodySkew + 6}deg)`;
+    return `skewX(${orange.bodySkew}deg)`;
+  })();
+
+  const yellowTransform = (() => {
+    if (clickedChar === "yellow") return "translate(0, -25px) scale(1.06)";
+    if (peeking) return `skewX(${yellow.bodySkew - 6}deg) translate(15px, 0)`;
+    return `skewX(${yellow.bodySkew}deg)`;
+  })();
+
+  // 撇头时眼睛朝外(forceLook):紫色朝左,其他朝右
+  const purpleForceLook = peeking ? { x: -4, y: 0 } : undefined;
+  const otherForceLook = peeking ? { x: 4, y: 0 } : undefined;
+
+  // 错误 / 点击时闭眼
+  const purpleClosed = isWrong || clickedChar === "purple";
+  const blackClosed = isWrong || clickedChar === "black";
+  const orangeClosed = isWrong || clickedChar === "orange";
+  const yellowClosed = isWrong || clickedChar === "yellow";
 
   return (
     <div className="relative" style={{ width: 550, height: 420 }}>
       {/* 紫色 */}
-      <div
+      <button
+        type="button"
         ref={purpleRef}
-        className="absolute"
+        onClick={() => onClickChar("purple")}
+        aria-label="紫色角色"
+        className="absolute focus:outline-none cursor-pointer"
         style={{
           bottom: 0,
           left: 70,
@@ -256,9 +335,11 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
           backgroundColor: "#6C3FF5",
           borderRadius: "10px 10px 0 0",
           zIndex: 1,
-          transform: `skewX(${purple.bodySkew}deg)`,
+          transform: purpleTransform,
           transformOrigin: "bottom center",
           transition: transitionAll,
+          padding: 0,
+          border: "none",
         }}
       >
         <div
@@ -270,15 +351,18 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
             transition: transitionAll,
           }}
         >
-          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket />
-          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={purpleClosed} forceLook={purpleForceLook} />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={purpleClosed} forceLook={purpleForceLook} />
         </div>
-      </div>
+      </button>
 
       {/* 黑色 */}
-      <div
+      <button
+        type="button"
         ref={blackRef}
-        className="absolute"
+        onClick={() => onClickChar("black")}
+        aria-label="黑色角色"
+        className="absolute focus:outline-none cursor-pointer"
         style={{
           bottom: 0,
           left: 240,
@@ -287,9 +371,11 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
           backgroundColor: "#2D2D2D",
           borderRadius: "8px 8px 0 0",
           zIndex: 2,
-          transform: `skewX(${black.bodySkew}deg)`,
+          transform: blackTransform,
           transformOrigin: "bottom center",
           transition: transitionAll,
+          padding: 0,
+          border: "none",
         }}
       >
         <div
@@ -301,15 +387,18 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
             transition: transitionAll,
           }}
         >
-          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket />
-          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket />
+          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={blackClosed} forceLook={otherForceLook} />
+          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={blackClosed} forceLook={otherForceLook} />
         </div>
-      </div>
+      </button>
 
       {/* 橙色(挡前) */}
-      <div
+      <button
+        type="button"
         ref={orangeRef}
-        className="absolute"
+        onClick={() => onClickChar("orange")}
+        aria-label="橙色角色"
+        className="absolute focus:outline-none cursor-pointer"
         style={{
           bottom: 0,
           left: 0,
@@ -318,9 +407,11 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
           backgroundColor: "#FF9B6B",
           borderRadius: "120px 120px 0 0",
           zIndex: 3,
-          transform: `skewX(${orange.bodySkew}deg)`,
+          transform: orangeTransform,
           transformOrigin: "bottom center",
           transition: transitionAll,
+          padding: 0,
+          border: "none",
         }}
       >
         <div
@@ -332,15 +423,18 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
             transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
           }}
         >
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={orangeClosed} forceLook={otherForceLook} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={orangeClosed} forceLook={otherForceLook} />
         </div>
-      </div>
+      </button>
 
-      {/* 黄色(右) */}
-      <div
+      {/* 黄色(右,带嘴) */}
+      <button
+        type="button"
         ref={yellowRef}
-        className="absolute"
+        onClick={() => onClickChar("yellow")}
+        aria-label="黄色角色"
+        className="absolute focus:outline-none cursor-pointer"
         style={{
           bottom: 0,
           left: 310,
@@ -349,9 +443,11 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
           backgroundColor: "#E8D754",
           borderRadius: "70px 70px 0 0",
           zIndex: 4,
-          transform: `skewX(${yellow.bodySkew}deg)`,
+          transform: yellowTransform,
           transformOrigin: "bottom center",
           transition: transitionAll,
+          padding: 0,
+          border: "none",
         }}
       >
         <div
@@ -363,29 +459,24 @@ function AnimatedCharacters({ mouseX, mouseY }: CharProps) {
             transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
           }}
         >
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={yellowClosed} forceLook={otherForceLook} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={yellowClosed} forceLook={otherForceLook} />
         </div>
-        {/* 嘴 */}
-        <div
-          className="absolute"
-          style={{
-            width: 80,
-            height: 4,
-            backgroundColor: "#2D2D2D",
-            borderRadius: 9999,
-            left: 40 + yellow.faceX,
-            top: 88 + yellow.faceY,
-            transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
-          }}
+        {/* 黄色嘴(SVG path,根据状态变化) */}
+        <YellowMouth
+          left={40 + yellow.faceX}
+          top={88 + yellow.faceY}
+          mood={
+            clickedChar === "yellow" ? "open" : isWrong ? "sad" : "neutral"
+          }
         />
-      </div>
+      </button>
     </div>
   );
 }
 
 /* ====================================================================== *
- * Eye —— 眼睛(可选眼眶 + 瞳孔跟随鼠标)
+ * Eye —— 眼睛(有眼眶 + 瞳孔跟随 + isClosed + forceLook)
  * ====================================================================== */
 
 interface EyeProps {
@@ -395,13 +486,19 @@ interface EyeProps {
   mouseX: number;
   mouseY: number;
   hasSocket?: boolean;
+  isClosed?: boolean;
+  forceLook?: { x: number; y: number };
 }
 
-function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket }: EyeProps) {
+function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, isClosed, forceLook }: EyeProps) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [pos, setPos] = React.useState({ x: 0, y: 0 });
 
   React.useLayoutEffect(() => {
+    if (forceLook) {
+      setPos(forceLook);
+      return;
+    }
     if (!ref.current) return;
     const rect = ref.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
@@ -414,10 +511,51 @@ function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket }: EyePro
       x: dist === 0 ? 0 : Math.cos(angle) * dist,
       y: dist === 0 ? 0 : Math.sin(angle) * dist,
     });
-  }, [mouseX, mouseY, maxDistance]);
+  }, [mouseX, mouseY, maxDistance, forceLook]);
+
+  // 闭眼:横线
+  if (isClosed) {
+    if (hasSocket) {
+      return (
+        <div
+          ref={ref}
+          style={{
+            width: size,
+            height: size,
+            borderRadius: "50%",
+            backgroundColor: "white",
+            position: "relative",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              top: "50%",
+              left: "20%",
+              width: "60%",
+              height: 2,
+              backgroundColor: "#2D2D2D",
+              borderRadius: 1,
+              transform: "translateY(-50%)",
+            }}
+          />
+        </div>
+      );
+    }
+    return (
+      <div
+        ref={ref}
+        style={{
+          width: pupilSize,
+          height: 2,
+          backgroundColor: "#2D2D2D",
+          borderRadius: 1,
+        }}
+      />
+    );
+  }
 
   if (hasSocket) {
-    // 有眼眶:白底圆 + 内部黑瞳孔
     return (
       <div
         ref={ref}
@@ -447,7 +585,6 @@ function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket }: EyePro
     );
   }
 
-  // 无眼眶:纯黑瞳孔(橙/黄角色用)
   return (
     <div
       ref={ref}
@@ -463,7 +600,41 @@ function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket }: EyePro
   );
 }
 
-/* ---------------- Eye icons(密码可见性切换) ---------------- */
+/* ====================================================================== *
+ * YellowMouth —— 黄色角色嘴部(SVG path 切换情绪)
+ * ====================================================================== */
+
+function YellowMouth({ left, top, mood }: { left: number; top: number; mood: "neutral" | "sad" | "open" }) {
+  // path 都基于 80x20 viewbox
+  const paths = {
+    neutral: "M 5 10 L 75 10",                  // 直线
+    sad: "M 5 4 Q 40 22 75 4",                  // 下弧(担忧)
+    open: "M 25 5 Q 40 22 55 5 Q 40 18 25 5 Z", // 张嘴(简化的椭圆)
+  };
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left,
+        top,
+        transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
+      }}
+    >
+      <svg width="80" height="22" viewBox="0 0 80 22">
+        <path
+          d={paths[mood]}
+          stroke="#2D2D2D"
+          strokeWidth="4"
+          fill={mood === "open" ? "#2D2D2D" : "none"}
+          strokeLinecap="round"
+          style={{ transition: "d 200ms ease-out" }}
+        />
+      </svg>
+    </div>
+  );
+}
+
+/* ---------------- Eye icons(密码可见性切换 button) ---------------- */
 
 function EyeIcon() {
   return (
