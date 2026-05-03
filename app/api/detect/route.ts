@@ -254,3 +254,70 @@ export async function POST(req: Request): Promise<Response> {
     { status: 201 },
   );
 }
+
+/* ====================================================================== *
+ * GET /api/detect — 列出当前用户最近 N 条 DetectionRun(P4 W3 顺手补)
+ *
+ * P3 plan 漏掉的小 endpoint:首页历史检测列表需要它,W4 报告页也可能需要
+ * (报告页之间切换历史)。Admin 看所有用户走 /api/admin/runlogs(P4 W5 实现)。
+ *
+ * 参数: ?limit=10(默认 10,上限 50)
+ * 响应: { runs: [{ runId, projectName, status, uploadedAt, completedAt?,
+ *                   severity?: { high, mid, low }, totalIssues? }] }
+ *   - completed 才有 severity / totalIssues
+ *   - projectName 从 detection_report.project_name 提取(为 null 时 fallback 文件名)
+ * 排序: uploaded_at DESC(file 关联,因为 DetectionRun 没 created_at)
+ * ====================================================================== */
+
+export async function GET(req: Request): Promise<Response> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  }
+  const userId = session.user.id;
+
+  const url = new URL(req.url);
+  const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "10", 10);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 10;
+
+  const runs = await db.detectionRun.findMany({
+    where: { user_id: userId },
+    orderBy: { file: { uploaded_at: "desc" } },
+    take: limit,
+    select: {
+      id: true,
+      status: true,
+      detection_report: true,
+      high_count: true,
+      mid_count: true,
+      low_count: true,
+      total_issues: true,
+      file: {
+        select: { filename: true, uploaded_at: true },
+      },
+    },
+  });
+
+  const items = runs.map((r) => {
+    const reportProjectName =
+      r.detection_report && typeof r.detection_report === "object" && !Array.isArray(r.detection_report)
+        ? (r.detection_report as Record<string, unknown>).project_name
+        : null;
+    const item: Record<string, unknown> = {
+      runId: r.id,
+      projectName: typeof reportProjectName === "string" ? reportProjectName : r.file.filename,
+      status: r.status,
+      uploadedAt: r.file.uploaded_at.toISOString(),
+    };
+    if (r.status === "completed") {
+      item.severity = { high: r.high_count, mid: r.mid_count, low: r.low_count };
+      item.totalIssues = r.total_issues;
+    }
+    return item;
+  });
+
+  return NextResponse.json(
+    { runs: items },
+    { status: 200, headers: { "Cache-Control": "no-store" } },
+  );
+}
