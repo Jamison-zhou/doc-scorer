@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "doc-scorer · 售前文档评分",
-  description: "提交研发前的最后一道关：AI 给售前需求确认单打分，逐条给出可直接套用的改写建议。",
+  title: "doc-scorer · 售前文档预审",
+  description: "提交研发前的最后一道关：找出文档薄弱点，给出可直接套用的改写建议。",
 };
 
 export default function RootLayout({
