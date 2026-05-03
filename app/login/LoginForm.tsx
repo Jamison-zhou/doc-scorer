@@ -279,44 +279,62 @@ function AnimatedCharacters({
   // email focus + 有内容 → 紫色"想偷看邮箱"(跳起 + 偏右上)
   const purpleSpying = emailFocus && emailHasContent;
 
-  // 通用 transition (overshoot easing 模拟弹跳)
-  const transitionAll = "all 700ms cubic-bezier(0.34, 1.56, 0.64, 1)";
+  // 错误状态:4 角色集体朝右转身 + 下沉 + 眯眼(高级版,非"普通闭眼")
+  // 语义:羞愧 / 不忍直视失败,克制不演戏(对比 peeking 是朝左闭眼)
+  const wrongTransform = "skewX(15deg) translate(8px, 8px) scale(0.98)";
 
-  // 计算紫色 transform
+  // 紫色 transform
   const purpleTransform = (() => {
     if (clickedChar === "purple") return "translate(0, -25px) scale(1.06)"; // 跳起唱歌
-    if (peeking) return `skewX(${purple.bodySkew + 12}deg) translate(-30px, 0)`; // 撇头遮眼
+    if (isWrong) return wrongTransform; // 集体羞愧
+    if (peeking) return `skewX(${purple.bodySkew + 12}deg) translate(-30px, 0)`; // 撇头朝左
     if (purpleSpying) return `skewX(${purple.bodySkew - 8}deg) translate(35px, -20px)`; // 跳起偷看
     return `skewX(${purple.bodySkew}deg)`;
   })();
 
   const blackTransform = (() => {
     if (clickedChar === "black") return "translate(0, -25px) scale(1.06)";
-    if (peeking) return `skewX(${black.bodySkew - 8}deg) translate(20px, 0)`;
+    if (isWrong) return wrongTransform;
+    if (peeking) return `skewX(${black.bodySkew + 12}deg) translate(-30px, 0)`;
     return `skewX(${black.bodySkew}deg)`;
   })();
 
   const orangeTransform = (() => {
-    if (clickedChar === "orange") return "translate(0, -10px) scale(0.96)"; // 害羞缩
-    if (peeking) return `skewX(${orange.bodySkew + 6}deg)`;
+    if (clickedChar === "orange") return "translate(0, -10px) scale(0.96)";
+    if (isWrong) return wrongTransform;
+    if (peeking) return `skewX(${orange.bodySkew + 12}deg) translate(-25px, 0)`;
     return `skewX(${orange.bodySkew}deg)`;
   })();
 
   const yellowTransform = (() => {
     if (clickedChar === "yellow") return "translate(0, -25px) scale(1.06)";
-    if (peeking) return `skewX(${yellow.bodySkew - 6}deg) translate(15px, 0)`;
+    if (isWrong) return wrongTransform;
+    if (peeking) return `skewX(${yellow.bodySkew + 12}deg) translate(-30px, 0)`;
     return `skewX(${yellow.bodySkew}deg)`;
   })();
 
-  // 撇头时眼睛朝外(forceLook):紫色朝左,其他朝右
-  const purpleForceLook = peeking ? { x: -4, y: 0 } : undefined;
-  const otherForceLook = peeking ? { x: 4, y: 0 } : undefined;
+  // 错误状态用 ease-out(不弹跳,因为是失望)/ peeking + click 用 overshoot
+  function trans(state: "wrong" | "default") {
+    return state === "wrong"
+      ? "all 600ms cubic-bezier(0.25, 1, 0.5, 1)"
+      : "all 700ms cubic-bezier(0.34, 1.56, 0.64, 1)";
+  }
 
-  // 错误 / 点击时闭眼
-  const purpleClosed = isWrong || clickedChar === "purple";
-  const blackClosed = isWrong || clickedChar === "black";
-  const orangeClosed = isWrong || clickedChar === "orange";
-  const yellowClosed = isWrong || clickedChar === "yellow";
+  // 眼神状态:
+  //   - 点击当前角色:closed(主动闭眼)
+  //   - peeking:closed(主动闭眼遮密码)
+  //   - isWrong:squint(眯眼,失望感,跟主动闭区别开)
+  //   - 否则:normal
+  function eyeExpr(char: CharId): EyeExpression {
+    if (clickedChar === char) return "closed";
+    if (peeking) return "closed";
+    if (isWrong) return "squint";
+    return "normal";
+  }
+  const purpleExpr = eyeExpr("purple");
+  const blackExpr = eyeExpr("black");
+  const orangeExpr = eyeExpr("orange");
+  const yellowExpr = eyeExpr("yellow");
 
   return (
     <div className="relative" style={{ width: 550, height: 420 }}>
@@ -337,7 +355,7 @@ function AnimatedCharacters({
           zIndex: 1,
           transform: purpleTransform,
           transformOrigin: "bottom center",
-          transition: transitionAll,
+          transition: trans(isWrong ? "wrong" : "default"),
           padding: 0,
           border: "none",
         }}
@@ -348,11 +366,11 @@ function AnimatedCharacters({
             gap: 32,
             left: 45 + purple.faceX,
             top: 40 + purple.faceY,
-            transition: transitionAll,
+            transition: trans(isWrong ? "wrong" : "default"),
           }}
         >
-          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={purpleClosed} forceLook={purpleForceLook} />
-          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={purpleClosed} forceLook={purpleForceLook} />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={purpleExpr} />
+          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={purpleExpr} />
         </div>
       </button>
 
@@ -373,7 +391,7 @@ function AnimatedCharacters({
           zIndex: 2,
           transform: blackTransform,
           transformOrigin: "bottom center",
-          transition: transitionAll,
+          transition: trans(isWrong ? "wrong" : "default"),
           padding: 0,
           border: "none",
         }}
@@ -384,11 +402,11 @@ function AnimatedCharacters({
             gap: 24,
             left: 26 + black.faceX,
             top: 32 + black.faceY,
-            transition: transitionAll,
+            transition: trans(isWrong ? "wrong" : "default"),
           }}
         >
-          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={blackClosed} forceLook={otherForceLook} />
-          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket isClosed={blackClosed} forceLook={otherForceLook} />
+          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket expression={blackExpr} />
+          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket expression={blackExpr} />
         </div>
       </button>
 
@@ -409,7 +427,7 @@ function AnimatedCharacters({
           zIndex: 3,
           transform: orangeTransform,
           transformOrigin: "bottom center",
-          transition: transitionAll,
+          transition: trans(isWrong ? "wrong" : "default"),
           padding: 0,
           border: "none",
         }}
@@ -423,8 +441,8 @@ function AnimatedCharacters({
             transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
           }}
         >
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={orangeClosed} forceLook={otherForceLook} />
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={orangeClosed} forceLook={otherForceLook} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={orangeExpr} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={orangeExpr} />
         </div>
       </button>
 
@@ -445,7 +463,7 @@ function AnimatedCharacters({
           zIndex: 4,
           transform: yellowTransform,
           transformOrigin: "bottom center",
-          transition: transitionAll,
+          transition: trans(isWrong ? "wrong" : "default"),
           padding: 0,
           border: "none",
         }}
@@ -459,8 +477,8 @@ function AnimatedCharacters({
             transition: "all 200ms cubic-bezier(0.4, 0, 0.2, 1)",
           }}
         >
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={yellowClosed} forceLook={otherForceLook} />
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} isClosed={yellowClosed} forceLook={otherForceLook} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={yellowExpr} />
+          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={yellowExpr} />
         </div>
         {/* 黄色嘴(SVG path,根据状态变化) */}
         <YellowMouth
@@ -479,6 +497,8 @@ function AnimatedCharacters({
  * Eye —— 眼睛(有眼眶 + 瞳孔跟随 + isClosed + forceLook)
  * ====================================================================== */
 
+type EyeExpression = "normal" | "closed" | "squint";
+
 interface EyeProps {
   size: number;
   pupilSize: number;
@@ -486,15 +506,16 @@ interface EyeProps {
   mouseX: number;
   mouseY: number;
   hasSocket?: boolean;
-  isClosed?: boolean;
+  expression?: EyeExpression;
   forceLook?: { x: number; y: number };
 }
 
-function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, isClosed, forceLook }: EyeProps) {
+function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, expression = "normal", forceLook }: EyeProps) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [pos, setPos] = React.useState({ x: 0, y: 0 });
 
   React.useLayoutEffect(() => {
+    if (expression !== "normal") return; // 闭眼/眯眼时不算瞳孔位置
     if (forceLook) {
       setPos(forceLook);
       return;
@@ -511,10 +532,42 @@ function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, isClosed
       x: dist === 0 ? 0 : Math.cos(angle) * dist,
       y: dist === 0 ? 0 : Math.sin(angle) * dist,
     });
-  }, [mouseX, mouseY, maxDistance, forceLook]);
+  }, [mouseX, mouseY, maxDistance, forceLook, expression]);
 
-  // 闭眼:横线
-  if (isClosed) {
+  // closed:平直横线(主动闭眼)
+  // squint:细弧线(眯眼,失望感)
+  if (expression === "closed" || expression === "squint") {
+    const lineEl =
+      expression === "closed" ? (
+        <div
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "20%",
+            width: "60%",
+            height: 2,
+            backgroundColor: "#2D2D2D",
+            borderRadius: 1,
+            transform: "translateY(-50%)",
+          }}
+        />
+      ) : (
+        // squint:SVG 细弧 ⌒(失望眯眼,跟主动闭区别)
+        <svg
+          width={Math.max(10, size * 0.7)}
+          height={Math.max(4, size * 0.3)}
+          viewBox="0 0 14 6"
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+          }}
+        >
+          <path d="M 1 4 Q 7 -1 13 4" stroke="#2D2D2D" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+        </svg>
+      );
+
     if (hasSocket) {
       return (
         <div
@@ -527,31 +580,49 @@ function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, isClosed
             position: "relative",
           }}
         >
+          {lineEl}
+        </div>
+      );
+    }
+    // 无眼眶版:直接画线 / 弧
+    return (
+      <div
+        ref={ref}
+        style={{
+          width: pupilSize,
+          height: pupilSize,
+          position: "relative",
+        }}
+      >
+        {expression === "closed" ? (
           <div
             style={{
               position: "absolute",
               top: "50%",
-              left: "20%",
-              width: "60%",
+              left: 0,
+              width: "100%",
               height: 2,
               backgroundColor: "#2D2D2D",
               borderRadius: 1,
               transform: "translateY(-50%)",
             }}
           />
-        </div>
-      );
-    }
-    return (
-      <div
-        ref={ref}
-        style={{
-          width: pupilSize,
-          height: 2,
-          backgroundColor: "#2D2D2D",
-          borderRadius: 1,
-        }}
-      />
+        ) : (
+          <svg
+            width={pupilSize}
+            height={Math.max(4, pupilSize * 0.5)}
+            viewBox="0 0 14 6"
+            style={{
+              position: "absolute",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+            }}
+          >
+            <path d="M 1 4 Q 7 -1 13 4" stroke="#2D2D2D" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+          </svg>
+        )}
+      </div>
     );
   }
 
