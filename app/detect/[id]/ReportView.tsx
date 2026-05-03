@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import type { DetectionReport, RequirementGroup, Severity } from "@/lib/domain/types";
+import type { DetectionReport, Issue, Severity } from "@/lib/domain/types";
 import { IssueItem } from "./IssueItem";
 import { useCountUp } from "./useCountUp";
 
@@ -39,6 +39,36 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
   const high = useCountUp(report.meta.severity_counts.high);
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
+
+  /* ---- detector filter ---- */
+  const detectorList = React.useMemo(() => collectDetectors(report), [report]);
+  const [activeDetectors, setActiveDetectors] = React.useState<Set<string>>(new Set());
+  const filterActive = activeDetectors.size > 0;
+  function passes(detector: string): boolean {
+    return !filterActive || activeDetectors.has(detector);
+  }
+  function toggleDetector(d: string) {
+    setActiveDetectors((s) => {
+      const next = new Set(s);
+      if (next.has(d)) next.delete(d);
+      else next.add(d);
+      return next;
+    });
+  }
+
+  /* ---- copy all suggestions as markdown ---- */
+  const [copyState, setCopyState] = React.useState<"idle" | "copied" | "error">("idle");
+  async function copyAllAsMarkdown(): Promise<void> {
+    const md = generateMarkdown(report, filename, completedAt, runId, activeDetectors);
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopyState("copied");
+      setTimeout(() => setCopyState("idle"), 2000);
+    } catch {
+      setCopyState("error");
+      setTimeout(() => setCopyState("idle"), 2000);
+    }
+  }
 
   /* ---- scroll spy + 需求 nav ---- */
   const [activeSeq, setActiveSeq] = React.useState<number | "global" | null>(null);
@@ -140,6 +170,45 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
         </p>
       </section>
 
+      {/* Toolbar: detector filter + copy markdown */}
+      <div className="filter-bar" style={{ marginTop: 16, marginBottom: 0 }}>
+        <span className="muted" style={{ fontSize: 11.5 }}>按 detector</span>
+        <div className="chip-row">
+          {detectorList.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className={`chip ${activeDetectors.has(d.id) ? "on" : ""}`}
+              onClick={() => toggleDetector(d.id)}
+              title={`${d.id}:${d.count} 个 issue`}
+            >
+              <span className="mono">{d.id.split("_")[0]}</span>
+              <span className="n tnum">{d.count}</span>
+            </button>
+          ))}
+          {filterActive && (
+            <button
+              type="button"
+              className="chip"
+              onClick={() => setActiveDetectors(new Set())}
+              style={{ borderRadius: "var(--r)", marginLeft: 4 }}
+            >
+              清除
+            </button>
+          )}
+        </div>
+        <span className="spacer" />
+        <button className="btn" type="button" onClick={copyAllAsMarkdown}>
+          {copyState === "copied"
+            ? "✓ 已复制"
+            : copyState === "error"
+              ? "复制失败"
+              : filterActive
+                ? `复制 ${activeDetectorIssueCount(report, activeDetectors)} 条建议 (Markdown)`
+                : "全部复制建议 (Markdown)"}
+        </button>
+      </div>
+
       {/* 三栏 */}
       <div
         style={{
@@ -187,89 +256,104 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
 
         {/* 主区 */}
         <section style={{ minWidth: 0 }}>
-          {report.global_warnings.length > 0 && (
-            <article
-              ref={(el) => setRef("global", el)}
-              data-section-id="global"
-              style={{ marginBottom: 32, scrollMarginTop: 80 }}
-            >
-              <header style={{ marginBottom: 12 }}>
-                <h2
-                  style={{
-                    fontSize: 16,
-                    fontWeight: 600,
-                    letterSpacing: "-0.01em",
-                    color: "var(--ink)",
-                    margin: 0,
-                  }}
-                >
-                  跨需求问题
-                </h2>
-                <p className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                  影响多个需求的全局性问题(主要来自 D2 术语漂移)
-                </p>
-              </header>
-              <div className="panel" style={{ padding: "4px 16px" }}>
-                {report.global_warnings.map((issue) => (
-                  <IssueItem key={issue.id} runId={runId} issue={issue} />
-                ))}
-              </div>
-            </article>
-          )}
-
-          {report.requirement_groups.map((g) => (
-            <article
-              key={g.seq}
-              ref={(el) => setRef(g.seq, el)}
-              data-section-id={g.seq}
-              style={{ marginBottom: 32, scrollMarginTop: 80 }}
-            >
-              <header
-                style={{
-                  marginBottom: 12,
-                  display: "flex",
-                  alignItems: "baseline",
-                  justifyContent: "space-between",
-                  gap: 12,
-                }}
+          {(() => {
+            const visGW = report.global_warnings.filter((i) => passes(i.detector));
+            if (visGW.length === 0) return null;
+            return (
+              <article
+                ref={(el) => setRef("global", el)}
+                data-section-id="global"
+                style={{ marginBottom: 32, scrollMarginTop: 80 }}
               >
-                <h2
-                  style={{
-                    fontSize: 16,
-                    fontWeight: 600,
-                    letterSpacing: "-0.01em",
-                    color: "var(--ink)",
-                    margin: 0,
-                  }}
-                >
-                  <span
-                    className="mono"
+                <header style={{ marginBottom: 12 }}>
+                  <h2
                     style={{
-                      color: "var(--ink-3)",
-                      marginRight: 6,
-                      fontVariantNumeric: "tabular-nums",
-                      fontWeight: 500,
+                      fontSize: 16,
+                      fontWeight: 600,
+                      letterSpacing: "-0.01em",
+                      color: "var(--ink)",
+                      margin: 0,
                     }}
                   >
-                    {g.seq}.
-                  </span>
-                  {g.name}
-                </h2>
-                <MiniSev sevs={g.severity_counts} />
-              </header>
-              {g.issues.length === 0 ? (
-                <p className="muted" style={{ fontSize: 12, padding: "12px 4px" }}>
-                  本需求未发现问题
-                </p>
-              ) : (
+                    跨需求问题
+                  </h2>
+                  <p className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+                    影响多个需求的全局性问题(主要来自 D2 术语漂移)
+                    {filterActive && ` · 显示 ${visGW.length} / ${report.global_warnings.length}`}
+                  </p>
+                </header>
                 <div className="panel" style={{ padding: "4px 16px" }}>
-                  {g.issues.map((issue) => (
+                  {visGW.map((issue) => (
                     <IssueItem key={issue.id} runId={runId} issue={issue} />
                   ))}
                 </div>
-              )}
-            </article>
-          ))}
+              </article>
+            );
+          })()}
+
+          {report.requirement_groups.map((g) => {
+            const visIssues = g.issues.filter((i) => passes(i.detector));
+            // filter 激活时,无可见 issue 的 group 整体隐藏
+            if (filterActive && visIssues.length === 0) return null;
+            return (
+              <article
+                key={g.seq}
+                ref={(el) => setRef(g.seq, el)}
+                data-section-id={g.seq}
+                style={{ marginBottom: 32, scrollMarginTop: 80 }}
+              >
+                <header
+                  style={{
+                    marginBottom: 12,
+                    display: "flex",
+                    alignItems: "baseline",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <h2
+                    style={{
+                      fontSize: 16,
+                      fontWeight: 600,
+                      letterSpacing: "-0.01em",
+                      color: "var(--ink)",
+                      margin: 0,
+                    }}
+                  >
+                    <span
+                      className="mono"
+                      style={{
+                        color: "var(--ink-3)",
+                        marginRight: 6,
+                        fontVariantNumeric: "tabular-nums",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {g.seq}.
+                    </span>
+                    {g.name}
+                    {filterActive && g.issues.length !== visIssues.length && (
+                      <span className="muted" style={{ fontSize: 11.5, fontWeight: 400, marginLeft: 8 }}>
+                        ({visIssues.length} / {g.issues.length})
+                      </span>
+                    )}
+                  </h2>
+                  <MiniSev sevs={g.severity_counts} />
+                </header>
+                {visIssues.length === 0 ? (
+                  <p className="muted" style={{ fontSize: 12, padding: "12px 4px" }}>
+                    本需求未发现问题
+                  </p>
+                ) : (
+                  <div className="panel" style={{ padding: "4px 16px" }}>
+                    {visIssues.map((issue) => (
+                      <IssueItem key={issue.id} runId={runId} issue={issue} />
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </section>
       </div>
     </main>
@@ -277,6 +361,85 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
 }
 
 /* ---------- helpers ---------- */
+function collectDetectors(report: DetectionReport): Array<{ id: string; count: number }> {
+  const m = new Map<string, number>();
+  function add(issues: Issue[]) {
+    issues.forEach((i) => m.set(i.detector, (m.get(i.detector) ?? 0) + 1));
+  }
+  add(report.global_warnings);
+  report.requirement_groups.forEach((g) => add(g.issues));
+  return Array.from(m, ([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count);
+}
+
+function activeDetectorIssueCount(report: DetectionReport, active: Set<string>): number {
+  if (active.size === 0) return report.meta.total_issues;
+  let n = 0;
+  report.global_warnings.forEach((i) => active.has(i.detector) && n++);
+  report.requirement_groups.forEach((g) => g.issues.forEach((i) => active.has(i.detector) && n++));
+  return n;
+}
+
+const SEV_MD: Record<Severity, string> = { high: "HIGH", mid: "MEDIUM", low: "LOW" };
+
+function generateMarkdown(
+  report: DetectionReport,
+  filename: string,
+  completedAt: string,
+  runId: string,
+  filter: Set<string>,
+): string {
+  const filterActive = filter.size > 0;
+  const passes = (det: string) => !filterActive || filter.has(det);
+
+  const lines: string[] = [];
+  lines.push(`# ${report.project_name || filename}`);
+  lines.push("");
+  lines.push(`**来源**:${filename}  `);
+  lines.push(`**run id**:\`${runId}\`  `);
+  lines.push(`**完成于**:${completedAt}  `);
+  lines.push(`**问题总数**:${report.meta.total_issues}(高 ${report.meta.severity_counts.high} · 中 ${report.meta.severity_counts.mid} · 低 ${report.meta.severity_counts.low})`);
+  if (filterActive) {
+    lines.push(`**过滤**:仅包含 ${Array.from(filter).join(", ")}`);
+  }
+  lines.push("");
+
+  function renderIssue(i: Issue): void {
+    lines.push(`### [${SEV_MD[i.severity]}] ${i.detector}`);
+    lines.push(`*scope*: \`${i.scope}\` · seq: \`${i.affected_seqs.join(", ")}\``);
+    lines.push("");
+    lines.push(`**问题**:${i.message}`);
+    lines.push("");
+    if (i.evidence) {
+      lines.push("**证据**:");
+      lines.push("```");
+      lines.push(i.evidence);
+      lines.push("```");
+      lines.push("");
+    }
+    if (i.suggestion) {
+      lines.push(`**建议**:${i.suggestion}`);
+      lines.push("");
+    }
+  }
+
+  const visGW = report.global_warnings.filter((i) => passes(i.detector));
+  if (visGW.length > 0) {
+    lines.push(`## 跨需求问题 (${visGW.length})`);
+    lines.push("");
+    visGW.forEach(renderIssue);
+  }
+
+  report.requirement_groups.forEach((g) => {
+    const vis = g.issues.filter((i) => passes(i.detector));
+    if (vis.length === 0) return;
+    lines.push(`## ${g.seq}. ${g.name} (${vis.length})`);
+    lines.push("");
+    vis.forEach(renderIssue);
+  });
+
+  return lines.join("\n");
+}
+
 function rolledSev(issues: { severity: Severity }[]): { high: number; mid: number; low: number } {
   const c = { high: 0, mid: 0, low: 0 };
   issues.forEach((i) => c[i.severity]++);
