@@ -1,37 +1,43 @@
 "use client";
 
 /**
- * LoginForm —— /login 页(P4 W2 v5:严格按 .scratch/login-page-spec.md 实现)
- * ===========================================================================
+ * LoginForm —— /login 页(P4 W2 v6:1:1 复刻 careercompass)
+ * ============================================================
+ * 参考:https://github.com/arsh342/careercompass src/app/(auth)/login/page.tsx
+ *      + src/components/ui/animated-characters.tsx
  *
- * 状态机(8 个状态 spec §三):
- *   0 加载等待:全屏紫色 splash + 2 白点呼吸
- *   1 入场动画:角色从顶部依次掉落 + 弹跳
- *   2 待机:鼠标跟随
- *   3 Email focus:4 角色集体朝右探头
- *   4 Password focus:同 3 + 视线下移
- *   5 提交中:角色紧张正视
- *   6 失败:每角色不同(spec §六表):黄角色嘴下垂耷拉 / 黑低头 / 紫下沉 / 橙不变
- *   7 显示密码:黑捂眼 / 黄捂眼 / 紫背身 / 橙不变
- *   8 成功:跳跃
+ * 1:1 移植:
+ *   - 4 角色精确尺寸/颜色/位置/borderRadius/zIndex
+ *   - Pupil + EyeBall 组件(每个自带 mousemove listener,blink 时高度 2px 折叠)
+ *   - 状态:isPurpleBlinking / isBlackBlinking(每 3-7s 随机眨眼 150ms)
+ *           isLookingAtEachOther(isTyping 时紫黑互望 800ms)
+ *           isPurplePeeking(showPassword + 有密码,2-5s 间隔偷看 800ms)
+ *   - 紫色身高:isTyping 或 isHidingPassword 时 440px,否则 400px
+ *   - 黑色 isLookingAtEachOther 时 skewX 1.5x + 10 + translateX 20
+ *   - showPassword + 有密码:紫色背身 / 紫黑闭眼/转向 / 橙黄看左 / 黄嘴位置变
+ *   - 灰色渐变背景 + blur 装饰球 + grid 网格
  *
- * 偏离 spec(技术栈 + PRODUCT.md):
- *   - Vue 3 → React 18(项目栈)
- *   - 英文文案 → 中文(PRODUCT.md 中文用户)
- *   - 砍 Google OAuth + Sign Up(P3 spec 不接 OAuth + 管理端建用户)
- *   - + 图标 → wordmark "doc-scorer"(没 logo 概念)
- *   - Remember 30 days checkbox UI 保留 + 功能 stub(P5 实现真 session 长度控制)
- *
- * 字段同 spec:Email / Password / Remember / Forget password? / Log In
- * 输入框:下划线样式(spec §一,label 在上)
+ * 项目偏离(必要):
+ *   - Firebase Auth → NextAuth signIn("credentials")
+ *   - shadcn ui → 纯 Tailwind 自写(brief 不引 UI 库)
+ *   - InteractiveHoverButton → 简化为 W1 风格 Button
+ *   - 英文 "Welcome back!" → 中文(PRODUCT.md)
+ *   - "Log in with Google" → 砍(P3 spec 不接 OAuth)
+ *   - postimg.cc logo → wordmark "doc-scorer"
+ *   - "Sign Up" → 中文 + link 到 /register(占位页)
+ *   - Forget password → /reset-password(占位页)
+ *   - 业务错误处理保留 P3 LOCKED_PREFIX 解析
  */
 
 import * as React from "react";
-import { signIn } from "next-auth/react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { signIn } from "next-auth/react";
 
 const LOCKED_PREFIX = "ACCOUNT_LOCKED:";
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
 
 function formatLockoutMessage(raw: string): string {
   const ms = Number.parseInt(raw.slice(LOCKED_PREFIX.length), 10);
@@ -49,392 +55,458 @@ function mapError(rawError: string): string {
   return rawError;
 }
 
-/** 总状态机 phase */
-type Phase =
-  | "loading"   // 0 splash
-  | "intro"     // 1 入场动画
-  | "idle"      // 2 待机
-  | "submitting" // 5 提交中
-  | "failed"    // 6 失败
-  | "success";  // 8 成功
+const loginSchema = z.object({
+  email: z.string().email({ message: "请输入有效的邮箱地址。" }),
+  password: z.string().min(6, { message: "密码至少 6 位。" }),
+});
 
-/** Email/Password focus 子状态(可叠加 phase=idle) */
-type FocusField = "email" | "password" | null;
+type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const callbackUrl = params.get("callbackUrl") ?? "/";
 
-  /* ---------------- State ---------------- */
-
-  const [phase, setPhase] = React.useState<Phase>("loading");
-  const [email, setEmail] = React.useState("");
-  const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
-  const [remember, setRemember] = React.useState(true); // spec UI 保留(stub)
-  const [focused, setFocused] = React.useState<FocusField>(null);
-  const [emailErr, setEmailErr] = React.useState<string | null>(null);
-  const [passwordErr, setPasswordErr] = React.useState<string | null>(null);
-  const [globalErr, setGlobalErr] = React.useState<string | null>(null);
-  const [shaking, setShaking] = React.useState(false);
+  const [isTyping, setIsTyping] = React.useState(false);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [error, setError] = React.useState("");
 
-  // 鼠标位置(状态 2 待机 + 任何静止状态都跟随)
-  const [mouse, setMouse] = React.useState({ x: 0, y: 0 });
-  React.useEffect(() => {
-    const handler = (e: MouseEvent) => setMouse({ x: e.clientX, y: e.clientY });
-    window.addEventListener("mousemove", handler);
-    return () => window.removeEventListener("mousemove", handler);
-  }, []);
+  const form = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: "", password: "" },
+  });
 
-  /* ---------------- 状态 0 → 1 → 2 流转 ---------------- */
+  const password = form.watch("password");
 
-  // 模拟资源加载完成 → 进入入场动画
-  React.useEffect(() => {
-    const t = setTimeout(() => setPhase("intro"), 600); // splash 持续 600ms
-    return () => clearTimeout(t);
-  }, []);
-
-  // 入场动画结束 → 待机
-  React.useEffect(() => {
-    if (phase !== "intro") return;
-    const t = setTimeout(() => setPhase("idle"), 900); // intro 持续 900ms (spec ~800ms)
-    return () => clearTimeout(t);
-  }, [phase]);
-
-  /* ---------------- Submit ---------------- */
-
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setEmailErr(null);
-    setPasswordErr(null);
-    setGlobalErr(null);
-
-    // spec §五 表单校验
-    const trimmedEmail = email.trim().toLowerCase();
-    let valid = true;
-    if (!trimmedEmail) {
-      setEmailErr("请输入邮箱");
-      valid = false;
-    } else if (!EMAIL_RE.test(trimmedEmail)) {
-      setEmailErr("邮箱格式不正确");
-      valid = false;
-    }
-    if (!password) {
-      setPasswordErr("请输入密码");
-      valid = false;
-    }
-    if (!valid) {
-      setPhase("failed");
-      triggerShake();
-      // 短暂 failed 后回 idle 让用户继续输入
-      setTimeout(() => setPhase("idle"), 1500);
-      return;
-    }
-
-    setPhase("submitting");
+  const onSubmit = async (values: LoginFormValues) => {
+    setIsLoading(true);
+    setError("");
     try {
       const res = await signIn("credentials", {
-        email: trimmedEmail,
-        password,
+        email: values.email.trim().toLowerCase(),
+        password: values.password,
         redirect: false,
         callbackUrl,
       });
       if (!res || res.error) {
-        const msg = mapError(res?.error ?? "登录请求失败,请重试。");
-        setGlobalErr(msg);
-        setPhase("failed");
-        triggerShake();
-        setTimeout(() => setPhase("idle"), 1500);
+        setError(mapError(res?.error ?? "登录请求失败,请重试。"));
         return;
       }
-      setPhase("success");
-      // 给成功动画一点时间(800ms)再跳转
-      setTimeout(() => {
-        router.push(callbackUrl);
-        router.refresh();
-      }, 800);
-    } catch {
-      setGlobalErr("网络异常,请重试");
-      setPhase("failed");
-      triggerShake();
-      setTimeout(() => setPhase("idle"), 1500);
+      router.push(callbackUrl);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "网络异常,请重试");
+    } finally {
+      setIsLoading(false);
     }
-  }
-
-  function triggerShake() {
-    setShaking(true);
-    setTimeout(() => setShaking(false), 400);
-  }
-
-  /* ---------------- Render ---------------- */
-
-  // 状态 0:全屏紫色 splash
-  if (phase === "loading") {
-    return <LoadingSplash />;
-  }
+  };
 
   return (
-    <main className="min-h-screen flex bg-surface">
-      {/* 左 45%:浅灰 + 4 角色 */}
-      <aside
-        className="hidden lg:flex items-center justify-center bg-surface-2 relative overflow-hidden select-none"
-        style={{ width: "45%" }}
-      >
-        <AnimatedCharacters
-          mouseX={mouse.x}
-          mouseY={mouse.y}
-          phase={phase}
-          focused={focused}
-          showPassword={showPassword && password.length > 0}
-        />
-      </aside>
+    <div className="min-h-screen max-h-screen overflow-hidden grid lg:grid-cols-2">
+      {/* 左侧:灰色渐变 + 角色 + 装饰 */}
+      <div className="relative hidden lg:flex flex-col justify-between bg-gradient-to-br from-gray-400 via-gray-500 to-gray-600 p-12 text-white">
+        {/* 顶部 wordmark */}
+        <div className="relative z-20">
+          <Link
+            href="/"
+            className="font-display text-xl font-semibold tracking-tight select-none hover:opacity-80 transition-opacity duration-150 ease-out"
+          >
+            doc-scorer
+          </Link>
+        </div>
 
-      {/* 右 55%:wordmark + 表单 */}
-      <section className="flex-1 lg:w-[55%] flex flex-col items-center justify-center px-8 py-12 relative">
+        {/* 中部角色 */}
+        <div className="relative z-20 flex items-end justify-center h-[500px]">
+          <AnimatedCharacters
+            isTyping={isTyping}
+            showPassword={showPassword}
+            passwordLength={password.length}
+          />
+        </div>
+
+        {/* 底部链接 */}
+        <div className="relative z-20 flex items-center gap-6 text-sm text-white/70">
+          <Link href="/privacy" className="hover:text-white transition-colors duration-150 ease-out">
+            隐私政策
+          </Link>
+          <Link href="/terms" className="hover:text-white transition-colors duration-150 ease-out">
+            服务条款
+          </Link>
+        </div>
+
+        {/* 装饰元素:网格 + blur 球 */}
         <div
-          className={[
-            "w-full max-w-sm",
-            shaking && "animate-shake",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          <header className="mb-12 text-center">
-            <h1
-              className="font-display text-5xl font-medium text-ink tracking-tight select-none"
-              aria-label="doc-scorer"
-            >
-              doc-scorer
-            </h1>
-            <p className="mt-4 text-sm text-ink-mute">售前文档预审 · 登录</p>
-          </header>
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage:
+              "linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+          }}
+        />
+        <div className="absolute top-1/4 right-1/4 w-64 h-64 bg-gray-400/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-1/4 left-1/4 w-96 h-96 bg-gray-300/20 rounded-full blur-3xl pointer-events-none" />
+      </div>
 
-          <form onSubmit={onSubmit} noValidate className="space-y-6">
-            <UnderlineInput
-              id="email"
-              label="邮箱"
-              type="email"
-              value={email}
-              onChange={setEmail}
-              onFocus={() => setFocused("email")}
-              onBlur={() => setFocused(null)}
-              autoComplete="email"
-              autoFocus
-              error={emailErr}
-            />
+      {/* 右侧:登录表单 */}
+      <div className="flex items-center justify-center p-8 bg-surface">
+        <div className="w-full max-w-[420px]">
+          {/* 移动端 wordmark(lg- 隐藏) */}
+          <div className="lg:hidden flex items-center justify-center text-lg font-semibold mb-12">
+            <span className="font-display text-2xl tracking-tight">doc-scorer</span>
+          </div>
 
-            <UnderlineInput
-              id="password"
-              label="密码"
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={setPassword}
-              onFocus={() => setFocused("password")}
-              onBlur={() => setFocused(null)}
-              autoComplete="current-password"
-              error={passwordErr}
-              suffix={
+          {/* 标题 */}
+          <div className="text-center mb-10">
+            <h1 className="text-3xl font-bold tracking-tight text-ink mb-2">欢迎回来!</h1>
+            <p className="text-sm text-ink-mute">售前文档预审 · 请输入账号信息</p>
+          </div>
+
+          {/* 表单 */}
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+            {/* Email */}
+            <div className="space-y-2">
+              <label htmlFor="email" className="text-sm font-medium text-ink">
+                邮箱
+              </label>
+              <input
+                id="email"
+                type="email"
+                placeholder="you@example.com"
+                autoComplete="off"
+                {...form.register("email")}
+                onFocus={() => setIsTyping(true)}
+                onBlur={() => setIsTyping(false)}
+                className="w-full h-12 px-3 rounded-md bg-surface text-ink text-sm border border-rule focus:border-ink focus:outline-none transition-colors duration-150 ease-out placeholder:text-ink-mute"
+              />
+              {form.formState.errors.email && (
+                <p className="text-sm text-bad font-medium" role="alert">
+                  {form.formState.errors.email.message}
+                </p>
+              )}
+            </div>
+
+            {/* Password */}
+            <div className="space-y-2">
+              <label htmlFor="password" className="text-sm font-medium text-ink">
+                密码
+              </label>
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  placeholder="••••••••"
+                  {...form.register("password")}
+                  className="w-full h-12 pl-3 pr-10 rounded-md bg-surface text-ink text-sm border border-rule focus:border-ink focus:outline-none transition-colors duration-150 ease-out placeholder:text-ink-mute"
+                />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
+                  onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? "隐藏密码" : "显示密码"}
                   aria-pressed={showPassword}
-                  className="text-ink-mute hover:text-ink transition-colors duration-150 ease-out-quart"
                   tabIndex={-1}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink transition-colors duration-150 ease-out"
                 >
                   {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
-              }
-            />
+              </div>
+              {form.formState.errors.password && (
+                <p className="text-sm text-bad font-medium" role="alert">
+                  {form.formState.errors.password.message}
+                </p>
+              )}
+            </div>
 
             {/* Remember + Forget */}
-            <div className="flex items-center justify-between text-xs">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-ink-soft">
+            <div className="flex items-center justify-between">
+              <label className="inline-flex items-center gap-2 text-sm text-ink-soft cursor-pointer select-none">
                 <input
+                  id="remember"
                   type="checkbox"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-rule accent-ink"
+                  defaultChecked
+                  className="w-4 h-4 rounded border-rule accent-ink"
                 />
                 30 天内记住我
               </label>
-              <a
+              <Link
                 href="/reset-password"
-                className="text-ink-soft hover:text-ink transition-colors duration-150 ease-out-quart"
+                className="text-sm text-ink hover:underline font-medium"
               >
                 忘记密码?
-              </a>
+              </Link>
             </div>
 
-            {globalErr && (
-              <p className="text-sm text-bad font-medium" role="alert" aria-live="polite">
-                {globalErr}
-              </p>
+            {/* 登录失败错误 */}
+            {error && (
+              <div className="p-3 text-sm text-bad bg-bad/5 border border-bad/30 rounded-lg" role="alert">
+                {error}
+              </div>
             )}
 
+            {/* 登录按钮 */}
             <button
               type="submit"
-              disabled={phase === "submitting"}
-              className={[
-                "w-full h-12 rounded-full font-medium tracking-tight",
-                "bg-ink text-surface hover:bg-ink-soft active:bg-ink/95",
-                "disabled:bg-ink-faint disabled:cursor-wait",
-                "transition-colors duration-150 ease-out-quart",
-                "inline-flex items-center justify-center gap-2",
-              ].join(" ")}
+              disabled={isLoading}
+              className="w-full h-12 rounded-full font-medium tracking-tight bg-ink text-surface hover:bg-ink-soft active:bg-ink/95 disabled:bg-ink-faint disabled:cursor-wait transition-colors duration-150 ease-out inline-flex items-center justify-center gap-2"
             >
-              {phase === "submitting" ? (
-                <>
-                  <ArrowCursorIcon />
-                  登录中...
-                </>
-              ) : phase === "success" ? (
-                "登录成功"
-              ) : (
-                "登录"
-              )}
+              {isLoading ? "登录中..." : "登录"}
             </button>
           </form>
 
-          <p className="mt-12 text-xs text-ink-mute text-center">
+          {/* 注册链接 */}
+          <div className="text-center text-sm text-ink-mute mt-8">
             还没有账号?{" "}
-            <a
-              href="/register"
-              className="text-ink font-medium hover:underline"
-            >
+            <Link href="/register" className="text-ink font-medium hover:underline">
               立即注册
-            </a>
-          </p>
+            </Link>
+          </div>
         </div>
-      </section>
-    </main>
+      </div>
+    </div>
   );
 }
 
 /* ====================================================================== *
- * UnderlineInput —— spec §一 下划线输入框(label 在上)
+ * Pupil —— 纯瞳孔(无眼眶,跟随鼠标) — 1:1 careercompass
  * ====================================================================== */
 
-interface UnderlineInputProps {
-  id: string;
-  label: string;
-  type: string;
-  value: string;
-  onChange: (v: string) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-  autoComplete?: string;
-  autoFocus?: boolean;
-  error?: string | null;
-  suffix?: React.ReactNode;
+interface PupilProps {
+  size?: number;
+  maxDistance?: number;
+  pupilColor?: string;
+  forceLookX?: number;
+  forceLookY?: number;
 }
 
-function UnderlineInput({
-  id,
-  label,
-  type,
-  value,
-  onChange,
-  onFocus,
-  onBlur,
-  autoComplete,
-  autoFocus,
-  error,
-  suffix,
-}: UnderlineInputProps) {
-  const [focused, setFocused] = React.useState(false);
-  const hasError = Boolean(error);
+function Pupil({
+  size = 12,
+  maxDistance = 5,
+  pupilColor = "black",
+  forceLookX,
+  forceLookY,
+}: PupilProps) {
+  const [mouseX, setMouseX] = React.useState(0);
+  const [mouseY, setMouseY] = React.useState(0);
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      setMouseX(e.clientX);
+      setMouseY(e.clientY);
+    };
+    window.addEventListener("mousemove", handler);
+    return () => window.removeEventListener("mousemove", handler);
+  }, []);
+
+  const calc = () => {
+    if (!ref.current) return { x: 0, y: 0 };
+    if (forceLookX !== undefined && forceLookY !== undefined) {
+      return { x: forceLookX, y: forceLookY };
+    }
+    const rect = ref.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = mouseX - cx;
+    const dy = mouseY - cy;
+    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), maxDistance);
+    const angle = Math.atan2(dy, dx);
+    return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist };
+  };
+
+  const pos = calc();
+
   return (
-    <div>
-      <label
-        htmlFor={id}
-        className="block text-xs font-medium text-ink-soft mb-2 tracking-wide"
-      >
-        {label}
-      </label>
-      <div className="relative">
-        <input
-          id={id}
-          type={type}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onFocus={() => {
-            setFocused(true);
-            onFocus?.();
+    <div
+      ref={ref}
+      className="rounded-full"
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: pupilColor,
+        transform: `translate(${pos.x}px, ${pos.y}px)`,
+        transition: "transform 0.1s ease-out",
+      }}
+    />
+  );
+}
+
+/* ====================================================================== *
+ * EyeBall —— 眼眶 + 瞳孔 + blink — 1:1 careercompass
+ * ====================================================================== */
+
+interface EyeBallProps {
+  size?: number;
+  pupilSize?: number;
+  maxDistance?: number;
+  eyeColor?: string;
+  pupilColor?: string;
+  isBlinking?: boolean;
+  forceLookX?: number;
+  forceLookY?: number;
+}
+
+function EyeBall({
+  size = 48,
+  pupilSize = 16,
+  maxDistance = 10,
+  eyeColor = "white",
+  pupilColor = "black",
+  isBlinking = false,
+  forceLookX,
+  forceLookY,
+}: EyeBallProps) {
+  const [mouseX, setMouseX] = React.useState(0);
+  const [mouseY, setMouseY] = React.useState(0);
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      setMouseX(e.clientX);
+      setMouseY(e.clientY);
+    };
+    window.addEventListener("mousemove", handler);
+    return () => window.removeEventListener("mousemove", handler);
+  }, []);
+
+  const calc = () => {
+    if (!ref.current) return { x: 0, y: 0 };
+    if (forceLookX !== undefined && forceLookY !== undefined) {
+      return { x: forceLookX, y: forceLookY };
+    }
+    const rect = ref.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = mouseX - cx;
+    const dy = mouseY - cy;
+    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), maxDistance);
+    const angle = Math.atan2(dy, dx);
+    return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist };
+  };
+
+  const pos = calc();
+
+  return (
+    <div
+      ref={ref}
+      className="rounded-full flex items-center justify-center transition-all duration-150"
+      style={{
+        width: size,
+        height: isBlinking ? 2 : size,
+        backgroundColor: eyeColor,
+        overflow: "hidden",
+      }}
+    >
+      {!isBlinking && (
+        <div
+          className="rounded-full"
+          style={{
+            width: pupilSize,
+            height: pupilSize,
+            backgroundColor: pupilColor,
+            transform: `translate(${pos.x}px, ${pos.y}px)`,
+            transition: "transform 0.1s ease-out",
           }}
-          onBlur={() => {
-            setFocused(false);
-            onBlur?.();
-          }}
-          autoComplete={autoComplete}
-          autoFocus={autoFocus}
-          aria-invalid={hasError || undefined}
-          className={[
-            "w-full h-10 bg-transparent text-base text-ink",
-            "border-b transition-colors duration-200 ease-out-quart",
-            "focus:outline-none placeholder:text-ink-mute",
-            suffix ? "pr-10" : "",
-            hasError ? "border-bad" : focused ? "border-ink" : "border-rule",
-          ]
-            .filter(Boolean)
-            .join(" ")}
         />
-        {suffix && (
-          <div className="absolute right-0 top-1/2 -translate-y-1/2">{suffix}</div>
-        )}
-      </div>
-      {error && (
-        <p className="mt-1.5 text-xs text-bad font-medium" role="alert">
-          {error}
-        </p>
       )}
     </div>
   );
 }
 
 /* ====================================================================== *
- * LoadingSplash —— 状态 0:全屏紫色 + 2 白点呼吸
+ * AnimatedCharacters —— 1:1 careercompass(状态机 + 4 角色)
  * ====================================================================== */
 
-function LoadingSplash() {
-  return (
-    <main
-      className="min-h-screen flex items-center justify-center"
-      style={{ backgroundColor: "#7B5CF5" }}
-      aria-label="加载中"
-    >
-      <div className="flex gap-4">
-        <span className="w-3.5 h-3.5 rounded-full bg-white animate-[pulse_1.2s_ease-in-out_infinite]" />
-        <span
-          className="w-3.5 h-3.5 rounded-full bg-white animate-[pulse_1.2s_ease-in-out_infinite]"
-          style={{ animationDelay: "0.4s" }}
-        />
-      </div>
-    </main>
-  );
+interface AnimatedCharactersProps {
+  isTyping?: boolean;
+  showPassword?: boolean;
+  passwordLength?: number;
 }
 
-/* ====================================================================== *
- * AnimatedCharacters —— 4 个角色 + 8 状态行为
- * ====================================================================== */
-
-interface AnimChars {
-  mouseX: number;
-  mouseY: number;
-  phase: Phase;
-  focused: FocusField;
-  showPassword: boolean;
-}
-
-function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: AnimChars) {
+function AnimatedCharacters({
+  isTyping = false,
+  showPassword = false,
+  passwordLength = 0,
+}: AnimatedCharactersProps) {
+  const [mouseX, setMouseX] = React.useState(0);
+  const [mouseY, setMouseY] = React.useState(0);
+  const [isPurpleBlinking, setIsPurpleBlinking] = React.useState(false);
+  const [isBlackBlinking, setIsBlackBlinking] = React.useState(false);
+  const [isLookingAtEachOther, setIsLookingAtEachOther] = React.useState(false);
+  const [isPurplePeeking, setIsPurplePeeking] = React.useState(false);
   const purpleRef = React.useRef<HTMLDivElement>(null);
   const blackRef = React.useRef<HTMLDivElement>(null);
-  const orangeRef = React.useRef<HTMLDivElement>(null);
   const yellowRef = React.useRef<HTMLDivElement>(null);
+  const orangeRef = React.useRef<HTMLDivElement>(null);
 
-  function calc(ref: React.RefObject<HTMLElement>) {
-    if (!ref.current) return { faceX: 0, faceY: 0 };
+  // 鼠标共享(用于 face/body 偏移计算)
+  React.useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      setMouseX(e.clientX);
+      setMouseY(e.clientY);
+    };
+    window.addEventListener("mousemove", handler);
+    return () => window.removeEventListener("mousemove", handler);
+  }, []);
+
+  // 紫色随机眨眼 (3-7s 间隔,150ms 持续)
+  React.useEffect(() => {
+    let timeoutId: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timeoutId = setTimeout(() => {
+        setIsPurpleBlinking(true);
+        setTimeout(() => {
+          setIsPurpleBlinking(false);
+          schedule();
+        }, 150);
+      }, Math.random() * 4000 + 3000);
+    };
+    schedule();
+    return () => clearTimeout(timeoutId);
+  }, []);
+
+  // 黑色随机眨眼
+  React.useEffect(() => {
+    let timeoutId: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timeoutId = setTimeout(() => {
+        setIsBlackBlinking(true);
+        setTimeout(() => {
+          setIsBlackBlinking(false);
+          schedule();
+        }, 150);
+      }, Math.random() * 4000 + 3000);
+    };
+    schedule();
+    return () => clearTimeout(timeoutId);
+  }, []);
+
+  // isTyping 时紫黑互望 800ms
+  React.useEffect(() => {
+    if (isTyping) {
+      setIsLookingAtEachOther(true);
+      const t = setTimeout(() => setIsLookingAtEachOther(false), 800);
+      return () => clearTimeout(t);
+    } else {
+      setIsLookingAtEachOther(false);
+    }
+  }, [isTyping]);
+
+  // 显示密码 + 有内容时 → 紫色周期性偷看(2-5s 间隔,800ms 持续)
+  React.useEffect(() => {
+    if (passwordLength > 0 && showPassword) {
+      const t = setTimeout(() => {
+        setIsPurplePeeking(true);
+        setTimeout(() => setIsPurplePeeking(false), 800);
+      }, Math.random() * 3000 + 2000);
+      return () => clearTimeout(t);
+    } else {
+      setIsPurplePeeking(false);
+    }
+  }, [passwordLength, showPassword, isPurplePeeking]);
+
+  // face/body 偏移计算
+  function calc(ref: React.RefObject<HTMLDivElement>) {
+    if (!ref.current) return { faceX: 0, faceY: 0, bodySkew: 0 };
     const rect = ref.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 3;
@@ -443,389 +515,288 @@ function AnimatedCharacters({ mouseX, mouseY, phase, focused, showPassword }: An
     return {
       faceX: Math.max(-15, Math.min(15, dx / 20)),
       faceY: Math.max(-10, Math.min(10, dy / 30)),
+      bodySkew: Math.max(-6, Math.min(6, -dx / 120)),
     };
   }
 
-  const purple = calc(purpleRef);
-  const black = calc(blackRef);
-  const orange = calc(orangeRef);
-  const yellow = calc(yellowRef);
+  const purplePos = calc(purpleRef);
+  const blackPos = calc(blackRef);
+  const yellowPos = calc(yellowRef);
+  const orangePos = calc(orangeRef);
 
-  const isFocused = focused !== null; // 状态 3 / 4
-  const focusY = focused === "password" ? 5 : 0; // 4 视线下移
-  const isSubmitting = phase === "submitting";
-  const isFailed = phase === "failed";
-  const isSuccess = phase === "success";
-
-  // spec §六 角色状态总表
-  // 紫色 transform
-  const purpleStyle: React.CSSProperties = (() => {
-    if (isSuccess) return { transform: "translateY(-30px) scale(1.05)" };
-    if (showPassword) return { transform: "skewX(20deg) translateX(-25px)" }; // 背身转向
-    if (isFailed) return { transform: "translateY(15px) scale(0.95)" }; // 下沉
-    if (isSubmitting) return { transform: "translateY(-5px) scale(1.01)" }; // 微紧张
-    if (isFocused) return { transform: "skewX(-10deg) translateX(20px)" }; // 向右倾斜探头
-    return {};
-  })();
-
-  // 黑色 transform
-  const blackStyle: React.CSSProperties = (() => {
-    if (isSuccess) return { transform: "translateY(-30px)" };
-    if (showPassword) return { transform: "translateY(8px)" }; // 微低头(捂眼用 expression)
-    if (isFailed) return { transform: "translateY(15px) skewX(-3deg)" }; // 低头
-    if (isSubmitting) return { transform: "translateY(-3px)" };
-    if (isFocused) return { transform: "skewX(-6deg) translate(15px, 5px)" }; // 弯腰前倾朝右
-    return {};
-  })();
-
-  // 橙色:静止(spec §六 无变化)
-  const orangeStyle: React.CSSProperties = isSuccess
-    ? { transform: "translateY(-15px) scale(1.02)" }
-    : {};
-
-  // 黄色 transform
-  const yellowStyle: React.CSSProperties = (() => {
-    if (isSuccess) return { transform: "translateY(-30px)" };
-    if (showPassword) return { transform: "translateY(5px)" };
-    if (isFailed) return { transform: "translateY(8px)" };
-    if (isSubmitting) return { transform: "translateY(-3px)" };
-    if (isFocused) return { transform: "skewX(-8deg) translate(10px, 0)" }; // 朝右探头
-    return {};
-  })();
-
-  // 入场动画(状态 1):4 角色从顶部依次掉落
-  const introCls = phase === "intro" ? "animate-[drop_900ms_cubic-bezier(0.34,1.56,0.64,1)_both]" : "";
-  const introDelays = { black: "0ms", purple: "100ms", yellow: "200ms", orange: "300ms" };
-
-  // 眼睛 expression
-  function eyeExpr(char: "purple" | "black" | "yellow"): EyeExpression {
-    if (showPassword) return "closed"; // 状态 7:捂眼
-    if (isFailed) return "sad"; // 状态 6:耷拉
-    return "normal";
-  }
-
-  // 各角色 mouse-tracking 锚点(face)
-  const purpleFace = { x: 45 + purple.faceX, y: 40 + purple.faceY + focusY };
-  const blackFace = { x: 26 + black.faceX, y: 32 + black.faceY + focusY };
-  const yellowFace = { x: 52 + yellow.faceX, y: 40 + yellow.faceY + focusY };
-
-  const transitionAll = "all 700ms cubic-bezier(0.34, 1.56, 0.64, 1)";
-  const transitionFailed = "all 600ms cubic-bezier(0.25, 1, 0.5, 1)";
-  const trans = isFailed ? transitionFailed : transitionAll;
+  const isHidingPassword = passwordLength > 0 && !showPassword;
 
   return (
     <div className="relative" style={{ width: 550, height: 400 }}>
-      {/* 紫色 ④ 矩形(marker964/careercompass 精确尺寸) */}
+      {/* 紫色 ④ */}
       <div
         ref={purpleRef}
-        className={`absolute ${introCls}`}
+        className="absolute bottom-0 transition-all duration-700 ease-in-out"
         style={{
-          bottom: 0,
           left: 70,
           width: 180,
-          height: 400,
+          height: isTyping || isHidingPassword ? 440 : 400,
           backgroundColor: "#6C3FF5",
           borderRadius: "10px 10px 0 0",
           zIndex: 1,
+          transform:
+            passwordLength > 0 && showPassword
+              ? "skewX(0deg)"
+              : isTyping || isHidingPassword
+                ? `skewX(${purplePos.bodySkew - 12}deg) translateX(40px)`
+                : `skewX(${purplePos.bodySkew}deg)`,
           transformOrigin: "bottom center",
-          transition: trans,
-          animationDelay: introDelays.purple,
-          ...purpleStyle,
         }}
       >
         <div
-          className="absolute flex"
+          className="absolute flex transition-all duration-700 ease-in-out"
           style={{
             gap: 32,
-            left: purpleFace.x,
-            top: purpleFace.y,
-            transition: trans,
+            left:
+              passwordLength > 0 && showPassword
+                ? 20
+                : isLookingAtEachOther
+                  ? 55
+                  : 45 + purplePos.faceX,
+            top:
+              passwordLength > 0 && showPassword
+                ? 35
+                : isLookingAtEachOther
+                  ? 65
+                  : 40 + purplePos.faceY,
           }}
         >
-          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("purple")} />
-          <Eye size={18} pupilSize={7} maxDistance={5} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("purple")} />
+          <EyeBall
+            size={18}
+            pupilSize={7}
+            maxDistance={5}
+            eyeColor="white"
+            pupilColor="#2D2D2D"
+            isBlinking={isPurpleBlinking}
+            forceLookX={
+              passwordLength > 0 && showPassword
+                ? isPurplePeeking
+                  ? 4
+                  : -4
+                : isLookingAtEachOther
+                  ? 3
+                  : undefined
+            }
+            forceLookY={
+              passwordLength > 0 && showPassword
+                ? isPurplePeeking
+                  ? 5
+                  : -4
+                : isLookingAtEachOther
+                  ? 4
+                  : undefined
+            }
+          />
+          <EyeBall
+            size={18}
+            pupilSize={7}
+            maxDistance={5}
+            eyeColor="white"
+            pupilColor="#2D2D2D"
+            isBlinking={isPurpleBlinking}
+            forceLookX={
+              passwordLength > 0 && showPassword
+                ? isPurplePeeking
+                  ? 4
+                  : -4
+                : isLookingAtEachOther
+                  ? 3
+                  : undefined
+            }
+            forceLookY={
+              passwordLength > 0 && showPassword
+                ? isPurplePeeking
+                  ? 5
+                  : -4
+                : isLookingAtEachOther
+                  ? 4
+                  : undefined
+            }
+          />
         </div>
       </div>
 
-      {/* 黑色 ③ 高瘦长方形 */}
+      {/* 黑色 ③ */}
       <div
         ref={blackRef}
-        className={`absolute ${introCls}`}
+        className="absolute bottom-0 transition-all duration-700 ease-in-out"
         style={{
-          bottom: 0,
           left: 240,
           width: 120,
           height: 310,
           backgroundColor: "#2D2D2D",
           borderRadius: "8px 8px 0 0",
           zIndex: 2,
+          transform:
+            passwordLength > 0 && showPassword
+              ? "skewX(0deg)"
+              : isLookingAtEachOther
+                ? `skewX(${blackPos.bodySkew * 1.5 + 10}deg) translateX(20px)`
+                : isTyping || isHidingPassword
+                  ? `skewX(${blackPos.bodySkew * 1.5}deg)`
+                  : `skewX(${blackPos.bodySkew}deg)`,
           transformOrigin: "bottom center",
-          transition: trans,
-          animationDelay: introDelays.black,
-          ...blackStyle,
         }}
       >
         <div
-          className="absolute flex"
+          className="absolute flex transition-all duration-700 ease-in-out"
           style={{
             gap: 24,
-            left: blackFace.x,
-            top: blackFace.y,
-            transition: trans,
+            left:
+              passwordLength > 0 && showPassword
+                ? 10
+                : isLookingAtEachOther
+                  ? 32
+                  : 26 + blackPos.faceX,
+            top:
+              passwordLength > 0 && showPassword
+                ? 28
+                : isLookingAtEachOther
+                  ? 12
+                  : 32 + blackPos.faceY,
           }}
         >
-          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("black")} />
-          <Eye size={16} pupilSize={6} maxDistance={4} mouseX={mouseX} mouseY={mouseY} hasSocket expression={eyeExpr("black")} />
+          <EyeBall
+            size={16}
+            pupilSize={6}
+            maxDistance={4}
+            eyeColor="white"
+            pupilColor="#2D2D2D"
+            isBlinking={isBlackBlinking}
+            forceLookX={
+              passwordLength > 0 && showPassword ? -4 : isLookingAtEachOther ? 0 : undefined
+            }
+            forceLookY={
+              passwordLength > 0 && showPassword ? -4 : isLookingAtEachOther ? -4 : undefined
+            }
+          />
+          <EyeBall
+            size={16}
+            pupilSize={6}
+            maxDistance={4}
+            eyeColor="white"
+            pupilColor="#2D2D2D"
+            isBlinking={isBlackBlinking}
+            forceLookX={
+              passwordLength > 0 && showPassword ? -4 : isLookingAtEachOther ? 0 : undefined
+            }
+            forceLookY={
+              passwordLength > 0 && showPassword ? -4 : isLookingAtEachOther ? -4 : undefined
+            }
+          />
         </div>
       </div>
 
-      {/* 橙色 ① 大半圆 — 有眼睛跟随鼠标(marker964/careercompass 原版),
-          不参与 phase 行为(撇头/闭眼/羞愧),只 idle 跟随 */}
+      {/* 橙色 ① */}
       <div
         ref={orangeRef}
-        className={`absolute ${introCls}`}
+        className="absolute bottom-0 transition-all duration-700 ease-in-out"
         style={{
-          bottom: 0,
           left: 0,
           width: 240,
           height: 200,
           backgroundColor: "#FF9B6B",
           borderRadius: "120px 120px 0 0",
           zIndex: 3,
+          transform:
+            passwordLength > 0 && showPassword
+              ? "skewX(0deg)"
+              : `skewX(${orangePos.bodySkew}deg)`,
           transformOrigin: "bottom center",
-          transition: trans,
-          animationDelay: introDelays.orange,
-          ...orangeStyle,
         }}
       >
         <div
-          className="absolute flex"
+          className="absolute flex transition-all duration-200 ease-out"
           style={{
             gap: 32,
-            left: 82 + orange.faceX,
-            top: 90 + orange.faceY + focusY,
-            transition: trans,
+            left: passwordLength > 0 && showPassword ? 50 : 82 + orangePos.faceX,
+            top: passwordLength > 0 && showPassword ? 85 : 90 + orangePos.faceY,
           }}
         >
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} />
+          <Pupil
+            size={12}
+            maxDistance={5}
+            pupilColor="#2D2D2D"
+            forceLookX={passwordLength > 0 && showPassword ? -5 : undefined}
+            forceLookY={passwordLength > 0 && showPassword ? -4 : undefined}
+          />
+          <Pupil
+            size={12}
+            maxDistance={5}
+            pupilColor="#2D2D2D"
+            forceLookX={passwordLength > 0 && showPassword ? -5 : undefined}
+            forceLookY={passwordLength > 0 && showPassword ? -4 : undefined}
+          />
         </div>
       </div>
 
-      {/* 黄色 ② 半圆(marker964/careercompass 原版,非水滴 SVG) */}
+      {/* 黄色 ② */}
       <div
         ref={yellowRef}
-        className={`absolute ${introCls}`}
+        className="absolute bottom-0 transition-all duration-700 ease-in-out"
         style={{
-          bottom: 0,
           left: 310,
           width: 140,
           height: 230,
           backgroundColor: "#E8D754",
           borderRadius: "70px 70px 0 0",
           zIndex: 4,
+          transform:
+            passwordLength > 0 && showPassword
+              ? "skewX(0deg)"
+              : `skewX(${yellowPos.bodySkew}deg)`,
           transformOrigin: "bottom center",
-          transition: trans,
-          animationDelay: introDelays.yellow,
-          ...yellowStyle,
         }}
       >
         <div
-          className="absolute flex"
+          className="absolute flex transition-all duration-200 ease-out"
           style={{
             gap: 24,
-            left: yellowFace.x,
-            top: yellowFace.y,
-            transition: trans,
+            left: passwordLength > 0 && showPassword ? 20 : 52 + yellowPos.faceX,
+            top: passwordLength > 0 && showPassword ? 35 : 40 + yellowPos.faceY,
           }}
         >
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={eyeExpr("yellow")} />
-          <Eye size={12} pupilSize={12} maxDistance={5} mouseX={mouseX} mouseY={mouseY} expression={eyeExpr("yellow")} />
+          <Pupil
+            size={12}
+            maxDistance={5}
+            pupilColor="#2D2D2D"
+            forceLookX={passwordLength > 0 && showPassword ? -5 : undefined}
+            forceLookY={passwordLength > 0 && showPassword ? -4 : undefined}
+          />
+          <Pupil
+            size={12}
+            maxDistance={5}
+            pupilColor="#2D2D2D"
+            forceLookX={passwordLength > 0 && showPassword ? -5 : undefined}
+            forceLookY={passwordLength > 0 && showPassword ? -4 : undefined}
+          />
         </div>
-        <YellowMouth
-          left={40 + yellow.faceX}
-          top={88 + yellow.faceY + focusY}
-          mood={isSuccess ? "open" : isFailed ? "sad" : "neutral"}
+        {/* 黄色嘴(直线) */}
+        <div
+          className="absolute rounded-full transition-all duration-200 ease-out"
+          style={{
+            width: 80,
+            height: 4,
+            backgroundColor: "#2D2D2D",
+            left: passwordLength > 0 && showPassword ? 10 : 40 + yellowPos.faceX,
+            top: passwordLength > 0 && showPassword ? 88 : 88 + yellowPos.faceY,
+          }}
         />
       </div>
-
-      {/* 入场动画 keyframes(行内 style 注入,免动 tailwind config) */}
-      <style jsx>{`
-        @keyframes drop {
-          0% { transform: translateY(-600px); opacity: 0; }
-          70% { transform: translateY(20px); opacity: 1; }
-          100% { transform: translateY(0); opacity: 1; }
-        }
-      `}</style>
     </div>
   );
 }
 
-/* ====================================================================== *
- * Eye / YellowMouth(同 v4,加 sad expression)
- * ====================================================================== */
-
-type EyeExpression = "normal" | "closed" | "sad";
-
-interface EyeProps {
-  size: number;
-  pupilSize: number;
-  maxDistance: number;
-  mouseX: number;
-  mouseY: number;
-  hasSocket?: boolean;
-  expression?: EyeExpression;
-}
-
-function Eye({ size, pupilSize, maxDistance, mouseX, mouseY, hasSocket, expression = "normal" }: EyeProps) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const [pos, setPos] = React.useState({ x: 0, y: 0 });
-
-  React.useLayoutEffect(() => {
-    if (expression !== "normal") return;
-    if (!ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = mouseX - cx;
-    const dy = mouseY - cy;
-    const dist = Math.min(Math.sqrt(dx * dx + dy * dy), maxDistance);
-    const angle = Math.atan2(dy, dx);
-    setPos({
-      x: dist === 0 ? 0 : Math.cos(angle) * dist,
-      y: dist === 0 ? 0 : Math.sin(angle) * dist,
-    });
-  }, [mouseX, mouseY, maxDistance, expression]);
-
-  if (expression !== "normal") {
-    // closed:平直横线;sad:下弯弧线(耷拉)
-    const lineEl =
-      expression === "closed" ? (
-        <div
-          style={{
-            position: "absolute",
-            top: "50%",
-            left: "20%",
-            width: "60%",
-            height: 2,
-            backgroundColor: "#2D2D2D",
-            borderRadius: 1,
-            transform: "translateY(-50%)",
-          }}
-        />
-      ) : (
-        // sad:下弧 ⌒(180° 翻转的微笑 = 耷拉)
-        <svg
-          width={Math.max(10, size * 0.7)}
-          height={Math.max(4, size * 0.35)}
-          viewBox="0 0 14 6"
-          style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }}
-        >
-          <path d="M 1 1 Q 7 6 13 1" stroke="#2D2D2D" strokeWidth="1.5" fill="none" strokeLinecap="round" />
-        </svg>
-      );
-
-    if (hasSocket) {
-      return (
-        <div
-          ref={ref}
-          style={{
-            width: size,
-            height: size,
-            borderRadius: "50%",
-            backgroundColor: "white",
-            position: "relative",
-          }}
-        >
-          {lineEl}
-        </div>
-      );
-    }
-    return (
-      <div ref={ref} style={{ width: pupilSize, height: pupilSize, position: "relative" }}>
-        {lineEl}
-      </div>
-    );
-  }
-
-  if (hasSocket) {
-    return (
-      <div
-        ref={ref}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: "50%",
-          backgroundColor: "white",
-          position: "relative",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            width: pupilSize,
-            height: pupilSize,
-            borderRadius: "50%",
-            backgroundColor: "#2D2D2D",
-            position: "absolute",
-            top: "50%",
-            left: "50%",
-            transform: `translate(calc(-50% + ${pos.x}px), calc(-50% + ${pos.y}px))`,
-            transition: "transform 200ms ease-out",
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        width: pupilSize,
-        height: pupilSize,
-        borderRadius: "50%",
-        backgroundColor: "#2D2D2D",
-        transform: `translate(${pos.x}px, ${pos.y}px)`,
-        transition: "transform 200ms ease-out",
-      }}
-    />
-  );
-}
-
-function YellowMouth({ left, top, mood }: { left: number; top: number; mood: "neutral" | "sad" | "open" }) {
-  const paths = {
-    neutral: "M 5 10 L 55 10",
-    sad: "M 5 4 Q 30 22 55 4",
-    open: "M 18 5 Q 30 22 42 5 Q 30 18 18 5 Z",
-  };
-  return (
-    <div
-      style={{
-        position: "absolute",
-        left,
-        top,
-        transition: "all 300ms cubic-bezier(0.4, 0, 0.2, 1)",
-      }}
-    >
-      <svg width="60" height="22" viewBox="0 0 60 22">
-        <path
-          d={paths[mood]}
-          stroke="#2D2D2D"
-          strokeWidth="3"
-          fill={mood === "open" ? "#2D2D2D" : "none"}
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
-}
-
-/* ---------------- Icons ---------------- */
+/* ---------------- Eye icons (密码可见性) ---------------- */
 
 function EyeIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
@@ -834,20 +805,11 @@ function EyeIcon() {
 
 function EyeOffIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 4.06-5.06" />
       <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.45 18.45 0 0 1-2.16 3.19" />
       <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
       <line x1="2" y1="2" x2="22" y2="22" />
-    </svg>
-  );
-}
-
-/** 提交按钮内的箭头光标(spec §三 状态 5) */
-function ArrowCursorIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M3 2 L 3 18 L 8 14 L 11 22 L 14 21 L 11 13 L 18 13 Z" />
     </svg>
   );
 }
