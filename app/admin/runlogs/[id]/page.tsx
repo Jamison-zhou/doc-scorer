@@ -20,7 +20,8 @@ import type { DetectionReport, Issue } from "@/lib/domain/types";
 import { RunDetailGroups } from "@/components/admin/RunDetailGroups";
 import { RunDetailTraces } from "@/components/admin/RunDetailTraces";
 
-export const dynamic = "force-dynamic";
+// 单 run 数据基本不变 (除非 status=running),60s cache
+export const revalidate = 60;
 
 interface PageProps { params: Promise<{ id: string }> }
 

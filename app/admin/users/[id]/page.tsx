@@ -18,7 +18,8 @@ import { auth } from "@/lib/platform/auth";
 import type { Session } from "next-auth";
 import { UserDetailHeader } from "@/components/admin/UserDetailHeader";
 
-export const dynamic = "force-dynamic";
+// 详情数据相对静态, 30s cache 足以;router.refresh() 在编辑后强制刷新
+export const revalidate = 30;
 
 const SINCE_30D_MS = 30 * 86_400_000;
 

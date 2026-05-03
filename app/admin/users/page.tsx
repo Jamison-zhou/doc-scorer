@@ -10,7 +10,8 @@ import { db } from "@/lib/platform/db";
 import { UserTable } from "@/components/admin/UserTable";
 import type { Session } from "next-auth";
 
-export const dynamic = "force-dynamic";
+// 用户操作频繁, cache 短一点 (10s);SWR mutate 在 UserTable 内部覆盖更短窗口
+export const revalidate = 10;
 
 export default async function AdminUsersPage() {
   const session = (await auth()) as Session | null;

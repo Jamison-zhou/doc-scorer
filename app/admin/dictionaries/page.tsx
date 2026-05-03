@@ -19,7 +19,8 @@ import {
   DEFAULT_D10_DICT,
 } from "@/lib/domain/detectors/defaults";
 
-export const dynamic = "force-dynamic";
+// 字典改动少, 5min cache 足以
+export const revalidate = 300;
 
 const DETECTOR_META = [
   {

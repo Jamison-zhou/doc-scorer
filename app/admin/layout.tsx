@@ -18,25 +18,20 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
 import type { Session } from "next-auth";
-import { db } from "@/lib/platform/db";
 import { AdminBrand } from "@/components/admin/AdminBrand";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AdminTopBar } from "@/components/admin/AdminTopBar";
 import "./admin.css";
 
+// layout 必须 dynamic (auth() session 不能 cache)
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  // 只做必须的 auth gate;sidebar 角标由 AdminSidebar 自己用 SWR 异步拉,
+  // 不阻塞 layout 出第一屏。
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
   if (session.user.role !== "admin") redirect("/");
-
-  // 顺手聚合 sidebar 角标计数 (用户数 / 30 天 run 数),让 sidebar 不空着
-  const since = new Date(Date.now() - 30 * 86_400_000);
-  const [userCount, runCount30d] = await Promise.all([
-    db.user.count({ where: { is_active: true } }),
-    db.detectionRun.count({ where: { started_at: { gte: since } } }),
-  ]);
 
   const userName = session.user.name ?? session.user.email ?? "admin";
   const userEmail = session.user.email ?? "";
@@ -45,9 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="app">
       <AdminBrand />
       <AdminTopBar userName={userName} userEmail={userEmail} />
-      <AdminSidebar
-        counts={{ users: userCount, runs: runCount30d }}
-      />
+      <AdminSidebar />
       <main className="main">{children}</main>
     </div>
   );

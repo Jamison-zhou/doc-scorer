@@ -15,7 +15,8 @@
 
 import { db } from "@/lib/platform/db";
 
-export const dynamic = "force-dynamic";
+// 概览数据精度不敏感, cache 60s 让切回首页瞬时
+export const revalidate = 60;
 
 const THIRTY_DAYS = 30;
 const MS_PER_DAY = 86_400_000;

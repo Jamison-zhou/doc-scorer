@@ -15,6 +15,8 @@
 
 import * as React from "react";
 import Link from "next/link";
+import useSWR from "swr";
+import { swrFetcher } from "@/lib/platform/swrFetcher";
 
 interface RunRow {
   id: string;
@@ -98,10 +100,14 @@ function fmtTokenK(n: number | null): string {
 
 interface Props {
   initial: RunRow[];
-  stats: Stats;
 }
 
-export function RunLogsTable({ initial, stats }: Props) {
+export function RunLogsTable({ initial }: Props) {
+  const { data: stats } = useSWR<Stats>(
+    "/api/admin/runlogs/stats",
+    swrFetcher,
+    { revalidateOnFocus: false, dedupingInterval: 60_000 },
+  );
   const [statsOpen, setStatsOpen] = React.useState(true);
   const [statusFilter, setStatusFilter] = React.useState<"all" | string>("all");
   const [userFilter, setUserFilter] = React.useState<string>("all");
@@ -155,7 +161,9 @@ export function RunLogsTable({ initial, stats }: Props) {
           <span className="chev mono">›</span>
           <h4>30 天统计</h4>
           <span className="sub">
-            {stats.total.toLocaleString()} 次运行 · P95 {(stats.p95 / 1000).toFixed(1)}s · 失败 {stats.failRate.toFixed(1)}%
+            {stats
+              ? `${stats.total.toLocaleString()} 次运行 · P95 ${(stats.p95 / 1000).toFixed(1)}s · 失败 ${stats.failRate.toFixed(1)}%`
+              : "加载中…"}
           </span>
         </div>
         <div className="body">
@@ -171,17 +179,17 @@ export function RunLogsTable({ initial, stats }: Props) {
               <h5>耗时 · 分位</h5>
               <div className="pair">
                 <span className="k">P50</span>
-                <span className="v">{(stats.p50 / 1000).toFixed(1)}</span>
+                <span className="v">{stats ? (stats.p50 / 1000).toFixed(1) : "—"}</span>
                 <span className="u">s</span>
               </div>
               <div className="pair">
                 <span className="k">P95</span>
-                <span className="v">{(stats.p95 / 1000).toFixed(1)}</span>
+                <span className="v">{stats ? (stats.p95 / 1000).toFixed(1) : "—"}</span>
                 <span className="u">s</span>
               </div>
               <div className="pair">
                 <span className="k">P99</span>
-                <span className="v">{(stats.p99 / 1000).toFixed(1)}</span>
+                <span className="v">{stats ? (stats.p99 / 1000).toFixed(1) : "—"}</span>
                 <span className="u">s</span>
               </div>
               <div style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
@@ -190,7 +198,9 @@ export function RunLogsTable({ initial, stats }: Props) {
             </div>
             <div className="mini-card">
               <h5>Token 用量 · provider</h5>
-              {stats.providers.length === 0 ? (
+              {!stats ? (
+                <div style={{ fontSize: 11.5, color: "var(--ink-3)" }}>加载中…</div>
+              ) : stats.providers.length === 0 ? (
                 <div style={{ fontSize: 11.5, color: "var(--ink-3)" }}>近 30 天无 LLM 调用记录</div>
               ) : (
                 stats.providers.map((p) => {

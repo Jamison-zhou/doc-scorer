@@ -7,12 +7,15 @@
  * 每项可有 icon + label + 数字角标 (n) 或 P5 标签。
  * 底部 footer 显示 "api 正常 · HH:MM" 系统状态指示。
  *
- * 角标:由 layout SSR 聚合后通过 props.counts 推下来。
+ * 角标:用 SWR 异步拉 /api/admin/sidebar-counts (60s cache),
+ * 不阻塞 layout 出第一屏。
  */
 
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import useSWR from "swr";
+import { swrFetcher } from "@/lib/platform/swrFetcher";
 
 interface NavItem {
   id: string;
@@ -55,17 +58,20 @@ const I = {
   maint:  <Ico d='<path d="m14.7 6.3 3 3-9.4 9.4H5.3v-3z"/><path d="m12.5 8.5 3 3"/>' />,
 };
 
-interface Props {
-  counts: { users: number; runs: number };
-}
-
 function formatCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
 }
 
-export function AdminSidebar({ counts }: Props) {
+export function AdminSidebar() {
   const pathname = usePathname() ?? "";
+  const { data } = useSWR<{ users: number; runs: number }>(
+    "/api/admin/sidebar-counts",
+    swrFetcher,
+    { revalidateOnFocus: false, dedupingInterval: 60_000 },
+  );
+  const loaded = data != null;
+  const counts = data ?? { users: 0, runs: 0 };
   const NAV: NavGroup[] = [
     {
       group: "概览",
@@ -74,8 +80,8 @@ export function AdminSidebar({ counts }: Props) {
     {
       group: "运营",
       items: [
-        { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: counts.users },
-        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: formatCount(counts.runs) },
+        { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined },
+        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined },
       ],
     },
     {

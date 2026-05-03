@@ -14,7 +14,8 @@
 import { getConfig } from "@/lib/platform/config";
 import { LLMConfigView, type ProviderInfo } from "@/components/admin/LLMConfigView";
 
-export const dynamic = "force-dynamic";
+// 配置只读 (.env), 10min cache (.env 改动需要重启)
+export const revalidate = 600;
 
 function maskKey(key: string): string {
   if (!key) return "(未配置)";
