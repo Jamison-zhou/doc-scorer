@@ -55,7 +55,7 @@ const loginSchema = z.object({
     .string()
     .min(1, { message: "请输入账号。" })
     .refine((v) => EMAIL_RE.test(v.trim()) || PHONE_RE.test(v.trim()), {
-      message: "请输入有效的邮箱或 11 位手机号。",
+      message: "账号格式不正确,请检查后重试。",
     }),
   password: z.string().min(6, { message: "密码至少 6 位。" }),
 });
@@ -152,13 +152,13 @@ export default function LoginForm() {
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
         <div className="space-y-2">
           <label htmlFor="account" className="text-sm font-medium text-ink">
-            邮箱 / 手机号
+            账号
           </label>
           <input
             id="account"
             type="text"
             inputMode="email"
-            placeholder="you@example.com 或 13800138000"
+            placeholder="请输入账号"
             autoComplete="username"
             {...form.register("account")}
             onFocus={() => shell.setIsTyping(true)}
@@ -212,12 +212,12 @@ export default function LoginForm() {
             />
             30 天内记住我
           </label>
-          <Link
-            href="/reset-password"
-            className="text-sm text-ink hover:underline font-medium"
+          <span
+            className="text-sm text-ink-mute select-none"
+            title="忘记密码请联系管理员重置"
           >
-            忘记密码?
-          </Link>
+            忘记密码? <span className="text-ink font-medium">联系管理员</span>
+          </span>
         </div>
 
         {error && (
