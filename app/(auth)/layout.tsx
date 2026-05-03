@@ -1,35 +1,37 @@
 "use client";
 
 /**
- * (auth) 路由共享 layout —— /login + /register 双栏壳子(P4 W2 Wave 3)
+ * (auth) 路由共享 layout —— 浮起卡片双栏(P4 W2 Wave 5 重写)
  * ============================================================================
  *
- * 设计目标
+ * 二层结构(贴合 nortjobs 视觉,但配色按本项目 PRODUCT.md 调性):
+ *
+ *   ┌─────────────────────────────────────────────────────┐ 外层
+ *   │   surface 底色 + 极轻纸纹(reduced-motion 友好)     │
+ *   │                                                     │
+ *   │   ┌───────────────────────────────────────────┐ 内层
+ *   │   │   max-w-[1100px] 卡片                     │
+ *   │   │   bg-surface · rounded-2xl                │
+ *   │   │   border-rule + tiny shadow               │
+ *   │   │                                           │
+ *   │   │   ┌─────────────┬─────────────┐          │
+ *   │   │   │  表单 50%   │  装饰 50%   │  (login: 装饰在左)
+ *   │   │   │             │             │          │
+ *   │   │   └─────────────┴─────────────┘          │
+ *   │   └───────────────────────────────────────────┘
+ *   └─────────────────────────────────────────────────────┘
+ *
+ * 设计取舍
  * --------
- * /login 和 /register 共享同一个客户端 layout,导航不会 unmount,实现"无缝切换":
+ * - **不再做 left% 滑动切换**:卡片化后滑动观感别扭。改为 key={pathname}
+ *   触发 fadeIn 重放,login/register 间切换是淡入,不是滑动。
+ * - **装饰区配色按项目 token**:不用 nortjobs 的 #faf9f6(偏编辑刊纸面),
+ *   改用 surface-2(略深一档的中性灰),保持工程师工具调性。
+ * - **不再做大字号 hero**:PRODUCT.md 明确"不演戏,该多大就多大"。
+ *   register 装饰区改用低调的功能性文案,不是营销标语。
  *
- *   /login    → [角色 50%] | [表单 50%]   (角色在左)
- *   /register → [表单 50%] | [Mascot 50%] (角色在右,镜像翻转)
- *
- * 做法
- * ----
- * 1. **路由组** `app/(auth)/`:URL 不带 (auth),login/register URL 不变。
- * 2. **客户端 layout**:用 usePathname() 判定当前路由 → 决定哪边放角色 /
- *    哪边放表单。layout 本身不会随路由 unmount,只 re-render。
- * 3. **绝对定位 + transition: left**:两个 pane 各占 50% 宽,通过 left CSS 滑动
- *    互换位置(0% ↔ 50%),duration 500ms ease-out。
- * 4. **装饰区内容由 layout 决定**:
- *    - login:渲染 4 角色(components/business/AnimatedCharacters)
- *    - register:渲染单 Mascot(components/business/Mascot)
- *    - 切换路由 → 装饰内容 unmount/mount,用 fadeIn 动画淡入(出场不淡出 — 接受 React 即时 unmount)
- * 5. **AuthShellProvider**:表单的 isTyping / showPassword / passwordLength / mode
- *    通过 context 推到角色组件 — 它们不再是父子关系。
- *
- * 注意
- * ----
- * - layout 是 client → 不能 export metadata,各 page.tsx 自己 export。
- * - 已登录守卫(auth() + redirect)在 page.tsx server component 里做,layout 之前执行。
- * - 移动端(< lg):暂时只显示表单(隐藏装饰区),够用。
+ * AuthShell context 仍保留:DocCritique 装饰角色按 typing/showPassword/mode
+ * 切微小状态(如批改气泡显隐)。
  */
 
 import * as React from "react";
@@ -37,9 +39,7 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { AuthShellProvider, useAuthShell } from "./AuthShellContext";
 import AnimatedCharacters from "@/components/business/AnimatedCharacters";
-import Mascot from "@/components/business/Mascot";
-
-const SLIDE_MS = 500;
+import DocCritique from "@/components/business/DocCritique";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -49,54 +49,92 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   );
 }
 
-/** 拆 inner 是为了让 useAuthShell 在 Provider 之内可用 */
 function AuthShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const isRegister = pathname.startsWith("/register");
-
-  // 装饰区在哪边:login → 左 (left: 0)、register → 右 (left: 50%)
-  const decorativeLeft = isRegister ? "50%" : "0%";
-  const formLeft = isRegister ? "0%" : "50%";
+  // login(默认):装饰区在左 / register:装饰区在右
+  const decorRight = isRegister;
 
   return (
-    <div className="min-h-screen max-h-screen overflow-hidden relative bg-surface">
-      {/* === 装饰区(角色 / mascot)=== */}
+    <div
+      className="min-h-screen w-full flex items-center justify-center p-0 lg:p-8 relative"
+      style={{
+        backgroundColor: "oklch(0.93 0.006 60)",
+      }}
+    >
+      {/* 外层极轻网格(更明显的"页面背景"层次,与卡片白底对比) */}
       <div
-        className="absolute inset-y-0 hidden lg:block w-1/2 bg-gradient-to-br from-gray-400 via-gray-500 to-gray-600 text-white overflow-hidden"
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
         style={{
-          left: decorativeLeft,
-          transition: `left ${SLIDE_MS}ms cubic-bezier(0.25, 1, 0.5, 1)`,
+          backgroundImage:
+            "linear-gradient(oklch(0.20 0.012 60 / 0.03) 1px, transparent 1px), linear-gradient(90deg, oklch(0.20 0.012 60 / 0.03) 1px, transparent 1px)",
+          backgroundSize: "32px 32px",
         }}
-      >
-        <DecorativePane isRegister={isRegister} />
-      </div>
+      />
 
-      {/* === 表单区 === */}
+      {/* === 内层卡片 === */}
       <div
-        className="absolute inset-y-0 w-full lg:w-1/2 bg-surface overflow-y-auto"
+        className="
+          relative w-full max-w-[1100px] min-h-screen lg:min-h-[640px]
+          bg-surface lg:rounded-2xl
+          flex flex-col lg:flex-row overflow-hidden
+          lg:border lg:border-rule
+        "
         style={{
-          left: formLeft,
-          transition: `left ${SLIDE_MS}ms cubic-bezier(0.25, 1, 0.5, 1)`,
+          boxShadow:
+            "0 1px 0 oklch(0.88 0.005 60), 0 24px 48px -20px oklch(0.20 0.012 60 / 0.18), 0 8px 16px -8px oklch(0.20 0.012 60 / 0.08)",
         }}
       >
-        {/* key={pathname} 触发 fadeIn 动画在路由变化时重放 */}
+        {/* 表单列(register/reset: 左 / login: 右) */}
         <div
-          key={pathname}
-          className="min-h-screen flex items-center justify-center p-8"
+          className={`
+            w-full lg:w-1/2 flex flex-col items-center justify-center
+            px-5 py-8 lg:p-12
+            ${decorRight ? "order-1" : "order-1 lg:order-2"}
+          `}
+        >
+          <div
+            key={`form-${pathname}`}
+            className="w-full flex justify-center"
+            style={{ animation: "authPaneFadeIn 360ms cubic-bezier(0.25, 1, 0.5, 1) both" }}
+          >
+            {children}
+          </div>
+        </div>
+
+        {/* 装饰列(register/reset: 右 / login: 左) */}
+        <div
+          className={`
+            hidden lg:flex w-1/2 relative overflow-hidden
+            ${decorRight ? "order-2" : "order-2 lg:order-1"}
+          `}
           style={{
-            animation: `authPaneFadeIn ${SLIDE_MS}ms cubic-bezier(0.25, 1, 0.5, 1) both`,
+            backgroundColor: "oklch(0.97 0.004 60)",
+            borderLeft: decorRight ? "1px solid oklch(0.90 0.005 60)" : "none",
+            borderRight: !decorRight ? "1px solid oklch(0.90 0.005 60)" : "none",
           }}
         >
-          {children}
+          {/* 极轻纸纹(细灰点阵,opacity 极低) */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            aria-hidden="true"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 1px 1px, oklch(0.20 0.012 60 / 0.05) 1px, transparent 0)",
+              backgroundSize: "20px 20px",
+            }}
+          />
+
+          <DecorativePane isRegister={isRegister} />
         </div>
       </div>
 
-      {/* keyframes 内联 — 避免污染 globals.css(只此 layout 用) */}
       <style jsx>{`
         @keyframes authPaneFadeIn {
           0% {
             opacity: 0;
-            transform: translateY(8px);
+            transform: translateY(6px);
           }
           100% {
             opacity: 1;
@@ -109,40 +147,43 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * 装饰区内容:
- * - 顶部 wordmark
- * - 中央角色(login=4 角色 / register=Mascot)
- * - 底部 footer 链接
- * - 背景网格 + blur 装饰球
- *
- * key={isRegister ? "register" : "login"} 让 4 角色和 Mascot 切换时
- * 各自独立 mount/unmount,不串状态。
+ * 装饰区:
+ * - 顶部 wordmark + 一行小字定位说明(替代 hero)
+ * - 中部:register=DocCritique / login=4 角色
+ * - 底部占位
  */
-function DecorativePane({ isRegister }: { isRegister: boolean }) {
+function DecorativePane({
+  isRegister,
+}: {
+  isRegister: boolean;
+}) {
   const shell = useAuthShell();
 
   return (
-    <div className="relative w-full h-full flex flex-col justify-between p-12">
-      {/* 顶部 wordmark */}
-      <div className="relative z-20">
+    <div className="relative z-10 w-full h-full flex flex-col justify-between p-10 lg:p-12">
+      {/* 顶部 */}
+      <div className="flex flex-col gap-2">
         <Link
           href="/"
-          className="font-display text-xl font-semibold tracking-tight select-none hover:opacity-80 transition-opacity duration-150 ease-out"
+          className="font-display text-base font-semibold tracking-tight text-ink select-none hover:opacity-80 transition-opacity duration-150 ease-out self-start"
         >
           doc-scorer
         </Link>
+        <p className="text-xs text-ink-mute tracking-wide uppercase">
+          sales engineering · doc review
+        </p>
       </div>
 
-      {/* 中部角色 */}
+      {/* 中部 */}
       <div
-        key={isRegister ? "mascot" : "fourchars"}
-        className="relative z-20 flex items-end justify-center h-[500px]"
+        key={isRegister ? "doccritique" : "fourchars"}
+        className="flex items-center justify-center"
         style={{
-          animation: `authDecorFadeIn ${SLIDE_MS}ms cubic-bezier(0.25, 1, 0.5, 1) both`,
+          animation: "authDecorFadeIn 420ms cubic-bezier(0.25, 1, 0.5, 1) both",
         }}
       >
         {isRegister ? (
-          <Mascot
+          <DocCritique
             isTyping={shell.isTyping}
             showPassword={shell.showPassword}
             passwordLength={shell.passwordLength}
@@ -157,39 +198,14 @@ function DecorativePane({ isRegister }: { isRegister: boolean }) {
         )}
       </div>
 
-      {/* 底部链接 */}
-      <div className="relative z-20 flex items-center gap-6 text-sm text-white/70">
-        <Link
-          href="/privacy"
-          className="hover:text-white transition-colors duration-150 ease-out"
-        >
-          隐私政策
-        </Link>
-        <Link
-          href="/terms"
-          className="hover:text-white transition-colors duration-150 ease-out"
-        >
-          服务条款
-        </Link>
-      </div>
-
-      {/* 装饰元素:网格 + blur 球 */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px)",
-          backgroundSize: "20px 20px",
-        }}
-      />
-      <div className="absolute top-1/4 right-1/4 w-64 h-64 bg-gray-400/20 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 left-1/4 w-96 h-96 bg-gray-300/20 rounded-full blur-3xl pointer-events-none" />
+      {/* 底部占位(保持 justify-between 三段布局) */}
+      <div aria-hidden="true" />
 
       <style jsx>{`
         @keyframes authDecorFadeIn {
           0% {
             opacity: 0;
-            transform: translateY(12px);
+            transform: translateY(8px);
           }
           100% {
             opacity: 1;
