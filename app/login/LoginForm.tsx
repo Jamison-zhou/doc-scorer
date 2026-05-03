@@ -78,6 +78,10 @@ export default function LoginForm() {
   const mouseXInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseX");
   const mouseYInput = useStateMachineInput(rive, STATE_MACHINE_NAME, "mouseY");
 
+  // Rive container ref:用来把 viewport 坐标转换为 canvas 本地坐标
+  // (Rive 状态机的 mouseX/mouseY 期望 0-canvas_width 范围,不是 viewport 全局)
+  const riveContainerRef = React.useRef<HTMLDivElement>(null);
+
   React.useEffect(() => {
     if (displayInput) displayInput.value = showPassword;
     if (statusInput) statusInput.value = showPassword ? 2 : 1;
@@ -86,8 +90,13 @@ export default function LoginForm() {
   React.useEffect(() => {
     if (!mouseXInput || !mouseYInput) return;
     const handler = (e: MouseEvent) => {
-      mouseXInput.value = e.clientX;
-      mouseYInput.value = e.clientY;
+      const el = riveContainerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      // offset 相对 Rive canvas 左上角:鼠标在 canvas 外时为 negative 或 > width,
+      // Rive 状态机自己处理 clamp(角色眼睛朝向最远)
+      mouseXInput.value = e.clientX - rect.left;
+      mouseYInput.value = e.clientY - rect.top;
     };
     window.addEventListener("mousemove", handler);
     return () => window.removeEventListener("mousemove", handler);
@@ -141,12 +150,14 @@ export default function LoginForm() {
 
   return (
     <main className="min-h-screen flex bg-surface">
-      {/* 左 50%:深灰背景 + Rive 插画 */}
+      {/* 左 50%:浅灰背景 + Rive 插画
+          注:Rive .riv artboard 自带浅灰矩形背景,外层用 bg-surface-2 跟它一致,
+          避免"深-浅-深"夹心黑边(用户反馈) */}
       <aside
-        className="hidden lg:flex lg:w-1/2 items-center justify-center bg-ink relative overflow-hidden"
+        className="hidden lg:flex lg:w-1/2 items-center justify-center bg-surface-2 relative overflow-hidden"
         aria-hidden="true"
       >
-        <div className="w-full max-w-2xl aspect-square">
+        <div ref={riveContainerRef} className="w-full max-w-2xl aspect-square">
           <RiveComponent className="w-full h-full" />
         </div>
       </aside>
@@ -201,9 +212,9 @@ export default function LoginForm() {
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? "隐藏密码" : "显示密码"}
                 aria-pressed={showPassword}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-ink-soft hover:text-ink transition-colors duration-150 ease-out-quart tracking-wide"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink transition-colors duration-150 ease-out-quart"
               >
-                {showPassword ? "隐藏" : "显示"}
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
               </button>
             </div>
 
@@ -244,5 +255,27 @@ export default function LoginForm() {
         */}
       </section>
     </main>
+  );
+}
+
+/* ---------------- Eye icons(自写 SVG,无 icon 库) ---------------- */
+
+function EyeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function EyeOffIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.45 18.45 0 0 1 4.06-5.06" />
+      <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.45 18.45 0 0 1-2.16 3.19" />
+      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+      <line x1="2" y1="2" x2="22" y2="22" />
+    </svg>
   );
 }
