@@ -243,12 +243,16 @@ declare module "next-auth/jwt" {
 // =================================================================== //
 
 import { NextResponse } from "next/server";
+import type { Session } from "next-auth";
 
-export type AuthOk = { ok: true; session: NonNullable<Awaited<ReturnType<typeof auth>>> };
+// auth() 是 overloaded (零参 path 返回 Session | null;多参形式给 middleware 用)。
+// `Awaited<ReturnType<typeof auth>>` TS 会挑最后一个 overload (NextMiddleware),拿不到 Session。
+// 这里显式标注 Session 类型,避开 overload 选择问题。
+export type AuthOk = { ok: true; session: Session };
 export type AuthFail = { ok: false; response: NextResponse };
 
 export async function requireUser(): Promise<AuthOk | AuthFail> {
-  const session = await auth();
+  const session = (await auth()) as Session | null;
   if (!session?.user) {
     return { ok: false, response: new NextResponse("Unauthorized", { status: 401 }) };
   }
@@ -256,7 +260,7 @@ export async function requireUser(): Promise<AuthOk | AuthFail> {
 }
 
 export async function requireAdmin(): Promise<AuthOk | AuthFail> {
-  const session = await auth();
+  const session = (await auth()) as Session | null;
   if (!session?.user) {
     return { ok: false, response: new NextResponse("Unauthorized", { status: 401 }) };
   }
