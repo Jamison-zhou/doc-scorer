@@ -112,9 +112,13 @@ export default async function HomePage() {
             >
               最近检测
             </h2>
-            <span className="muted" style={{ fontSize: 11.5 }}>
-              显示最近 10 条
-            </span>
+            <a
+              href="/history"
+              className="muted"
+              style={{ fontSize: 11.5, color: "var(--ink-3)", textDecoration: "none" }}
+            >
+              查看全部 →
+            </a>
           </header>
           <HistoryList runs={runs} />
         </section>
