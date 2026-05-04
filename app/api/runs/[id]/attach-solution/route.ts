@@ -1,5 +1,5 @@
 /**
- * POST /api/runs/[runId]/attach-solution — 业务端给已完成 run 上传配套方案 docx
+ * POST /api/runs/[id]/attach-solution — 业务端给已完成 run 上传配套方案 docx
  *
  * P5 Phase A · Task 4
  *
@@ -48,7 +48,7 @@ function makeFileId(): string {
   return randomUUID().replace(/-/g, "");
 }
 
-type RouteCtx = { params: Promise<{ runId: string }> };
+type RouteCtx = { params: Promise<{ id: string }> };
 
 export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
   const session = await auth();
@@ -58,7 +58,7 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
   const userId = session.user.id;
   const isAdmin = session.user.role === "admin";
 
-  const { runId } = await ctx.params;
+  const { id: runId } = await ctx.params;
 
   // 1. run 校验 + 拉 case
   const run = await db.detectionRun.findUnique({
