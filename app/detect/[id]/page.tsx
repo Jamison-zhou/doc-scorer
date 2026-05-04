@@ -21,6 +21,7 @@ import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { ReportView } from "./ReportView";
 import { ProgressView } from "./ProgressView";
+import { SolutionAttachSection } from "@/components/business/SolutionAttachSection";
 import type { DetectionReport } from "@/lib/domain/types";
 
 export const metadata = {
@@ -43,7 +44,15 @@ export default async function ReportPage({ params }: PageProps) {
       detection_report: true,
       error_message: true,
       completed_at: true,
+      high_count: true,
       file: { select: { filename: true, uploaded_at: true } },
+      case: {
+        select: {
+          id: true,
+          outcome: true,
+          solution: { select: { id: true, title: true, source: true, file: { select: { filename: true } } } },
+        },
+      },
     },
   });
   if (!run) notFound();
@@ -71,12 +80,36 @@ export default async function ReportPage({ params }: PageProps) {
           return <FailedView runId={run.id} errorMessage="报告数据缺失,请联系管理员" />;
         }
         return (
-          <ReportView
-            runId={run.id}
-            report={report}
-            completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
-            filename={run.file.filename}
-          />
+          <>
+            <ReportView
+              runId={run.id}
+              report={report}
+              completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+              filename={run.file.filename}
+            />
+            {isOwner && (
+              <SolutionAttachSection
+                runId={run.id}
+                lintPassed={(run.high_count ?? 0) === 0}
+                initialCase={
+                  run.case
+                    ? {
+                        id: run.case.id,
+                        outcome: run.case.outcome,
+                        solution: run.case.solution
+                          ? {
+                              id: run.case.solution.id,
+                              title: run.case.solution.title,
+                              source: run.case.solution.source,
+                              filename: run.case.solution.file?.filename ?? null,
+                            }
+                          : null,
+                      }
+                    : null
+                }
+              />
+            )}
+          </>
         );
       })()}
     </>
