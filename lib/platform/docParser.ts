@@ -193,22 +193,42 @@ async function parseDocxWithImages(buf: Buffer): Promise<{
     }
   }
 
-  // 单次扫描: 提取 <w:t>文本</w:t> | <a:blip r:embed=".."/> | 段落分隔 <w:p
-  // 顺序处理,生成带 [图片N] 占位的文本
+  // 单次扫描: 提取 <w:t>文本</w:t> | <a:blip> | <w:sym> 复选框符号 | <w:checkBox> 旧表单 |
+  // <w14:checkbox> 现代 SDT | 段落 / tab / br
+  // 顺序处理,生成带 [图片N] + ☑/□ 占位的文本
   const segments: string[] = [];
   const imageOrder: string[] = []; // rId 列表 (按出现顺序)
-  const tokenRe = /<w:t[^>]*>([^<]*)<\/w:t>|<a:blip[^>]+r:embed="(rId\d+)"|<w:p\b|<w:tab\/>|<w:br\b/g;
+  const tokenRe = /<w:t[^>]*>([^<]*)<\/w:t>|<a:blip[^>]+r:embed="(rId\d+)"|<w:sym\s+([^/>]*)\/?>|<w:checkBox\b[^>]*>([\s\S]*?)<\/w:checkBox>|<w14:checkbox\b[^>]*>([\s\S]*?)<\/w14:checkbox>|<w:p\b|<w:tab\/>|<w:br\b/g;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(docXml)) !== null) {
     if (m[1] !== undefined) {
+      // <w:t> 普通文本
       segments.push(decodeXmlEntities(m[1]));
     } else if (m[2]) {
+      // <a:blip r:embed="rId..."> 图片
       const rid = m[2];
       if (ridToTarget.has(rid) && imageOrder.length < MAX_IMAGES_PER_DOC) {
         const idx = imageOrder.length + 1;
         imageOrder.push(rid);
         segments.push(`\n[图片${idx}]\n`);
       }
+    } else if (m[3] !== undefined) {
+      // <w:sym w:font="..." w:char="..."/> 字体符号 (Wingdings 等的复选框)
+      const cb = parseSymCheckbox(m[3]);
+      if (cb) segments.push(cb);
+    } else if (m[4] !== undefined) {
+      // <w:checkBox> 旧版 FORMCHECKBOX
+      // 内部含 <w:checked/> 表已勾选 (无 attribute 时也可能表已勾选,看 default)
+      const inner = m[4];
+      const isChecked = /<w:checked\b[^/]*\/?>/i.test(inner);
+      segments.push(isChecked ? "☑" : "□");
+    } else if (m[5] !== undefined) {
+      // <w14:checkbox> 现代 SDT 复选框
+      // 内部 <w14:checked w14:val="1"/> 表已勾选,val="0" 未勾选
+      const inner = m[5];
+      const checkedMatch = inner.match(/<w14:checked\b[^>]*w14:val="([01])"/i);
+      const isChecked = checkedMatch ? checkedMatch[1] === "1" : false;
+      segments.push(isChecked ? "☑" : "□");
     } else if (m[0]?.startsWith("<w:p")) {
       segments.push("\n");
     } else if (m[0] === "<w:tab/>") {
@@ -245,6 +265,36 @@ async function parseDocxWithImages(buf: Buffer): Promise<{
   }
 
   return { text, textWithMarkers, images };
+}
+
+/**
+ * 解析 <w:sym w:font="..." w:char="..."/> 中的复选框符号 → "☑" / "□" / null。
+ * Word 复选框最常见的 3 种字体编码:
+ *   - Wingdings 2: 0xA3=☑(已勾) | 0xA1/0xA2=□(未勾)
+ *   - Wingdings:   0xFE=☑       | 0xA8=□
+ *   - 直接 Unicode: 0x2611/0x2612=☑ | 0x2610=□
+ * 其他符号返 null (不污染文本流)。
+ */
+function parseSymCheckbox(symAttrs: string): string | null {
+  const fontMatch = symAttrs.match(/w:font="([^"]*)"/i);
+  const charMatch = symAttrs.match(/w:char="([0-9A-Fa-f]+)"/i);
+  if (!charMatch) return null;
+  const code = parseInt(charMatch[1]!, 16);
+  const font = (fontMatch?.[1] ?? "").toLowerCase();
+  // Unicode 标准复选框 (任何字体都成立)
+  if (code === 0x2611 || code === 0x2612) return "☑";
+  if (code === 0x2610) return "□";
+  // Wingdings 2
+  if (font.includes("wingdings 2")) {
+    if (code === 0xA3 || code === 0xA5) return "☑";
+    if (code === 0xA1 || code === 0xA2) return "□";
+  }
+  // Wingdings (1)
+  if (font.includes("wingdings")) {
+    if (code === 0xFE || code === 0xFC) return "☑";
+    if (code === 0xA8 || code === 0xA3) return "□";
+  }
+  return null;
 }
 
 function guessImageContentType(filename: string): string {
