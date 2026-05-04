@@ -43,6 +43,20 @@ export default async function MePage() {
   });
   if (!user) redirect("/login");
 
+  // 个人 30 天用量(检测次数 + token 总量)
+  const since30 = new Date(Date.now() - 30 * 86_400_000);
+  const since7 = new Date(Date.now() - 7 * 86_400_000);
+  const [runs30, runs7, tokenAgg] = await Promise.all([
+    db.detectionRun.count({ where: { user_id: user.id, started_at: { gte: since30 } } }),
+    db.detectionRun.count({ where: { user_id: user.id, started_at: { gte: since7 } } }),
+    db.lLMCallTrace.aggregate({
+      where: { run: { user_id: user.id }, called_at: { gte: since30 } },
+      _sum: { tokens_input: true, tokens_output: true },
+    }),
+  ]);
+  const tokensIn = Number(tokenAgg._sum.tokens_input ?? 0);
+  const tokensOut = Number(tokenAgg._sum.tokens_output ?? 0);
+
   return (
     <>
       <TopNav
@@ -126,6 +140,21 @@ export default async function MePage() {
           </div>
         </div>
 
+        {/* 个人用量 */}
+        <div className="section-title" style={{ marginBottom: 8 }}>我的用量</div>
+        <div
+          className="kpi-grid"
+          style={{ gridTemplateColumns: "repeat(4, 1fr)", marginBottom: 24 }}
+        >
+          <UsageKpi label="近 30 天检测" num={runs30.toLocaleString()} sub="次" />
+          <UsageKpi label="近 7 天检测" num={runs7.toLocaleString()} sub="次" />
+          <UsageKpi label="近 30 天输入 tokens" num={tokensIn.toLocaleString()} sub="累计" />
+          <UsageKpi label="近 30 天输出 tokens" num={tokensOut.toLocaleString()} sub="累计" />
+        </div>
+        <div className="muted-2" style={{ fontSize: 11.5, marginTop: -16, marginBottom: 24, lineHeight: 1.6 }}>
+          tokens 是 AI 模型的计费单位。当日检测次数上限由管理员配置,如需调整请联系管理员。
+        </div>
+
         {/* 改密码 */}
         <ChangePasswordForm />
       </main>
@@ -150,6 +179,15 @@ function Field({ k, v }: { k: string; v: React.ReactNode }) {
       </dt>
       <dd style={{ color: "var(--ink)", margin: 0 }}>{v}</dd>
     </>
+  );
+}
+
+function UsageKpi({ label, num, sub }: { label: string; num: string; sub?: string }) {
+  return (
+    <div className="kpi">
+      <div className="lbl">{label}</div>
+      <div className="num tnum">{num}{sub && <small style={{ marginLeft: 4 }}>{sub}</small>}</div>
+    </div>
   );
 }
 

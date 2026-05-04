@@ -48,24 +48,62 @@ const SEV_LABEL: Record<string, string> = {
 
 export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
   const totalItems = report.themes.reduce((n, t) => n + t.items.length, 0);
+  const [copied, setCopied] = React.useState(false);
+
+  async function copyReview(): Promise<void> {
+    const md = renderReviewMarkdown(report);
+    const html = renderReviewHtml(report);
+    try {
+      if (typeof window !== "undefined" && "ClipboardItem" in window) {
+        const item = new ClipboardItem({
+          "text/plain": new Blob([md], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
+        });
+        await navigator.clipboard.write([item]);
+      } else {
+        await navigator.clipboard.writeText(md);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* noop */
+    }
+  }
 
   return (
     <div style={{ paddingBottom: 40 }}>
-      {/* 顶部小字: 综述报告说明 */}
+      {/* 顶部:综述报告说明 + 复制按钮 */}
       <div
-        className="muted"
         style={{
-          fontSize: 11.5,
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 12,
           marginBottom: 18,
-          padding: "8px 12px",
-          background: "var(--panel-2)",
-          border: "1px solid var(--line-soft, var(--line))",
-          borderRadius: "var(--r)",
-          color: "var(--ink-3)",
         }}
       >
-        💼 这是一份综合审稿报告(AI 通读全文,并综合了规则检测结果)。
-        共 <b>{report.themes.length}</b> 个主题、<b>{totalItems}</b> 条问题。
+        <div
+          className="muted"
+          style={{
+            flex: 1,
+            fontSize: 11.5,
+            padding: "8px 12px",
+            background: "var(--panel-2)",
+            border: "1px solid var(--line-soft, var(--line))",
+            borderRadius: "var(--r)",
+            color: "var(--ink-3)",
+          }}
+        >
+          💼 这是一份综合审稿报告(AI 通读全文,并综合了规则检测结果)。
+          共 <b>{report.themes.length}</b> 个主题、<b>{totalItems}</b> 条问题。
+        </div>
+        <button
+          type="button"
+          className="btn"
+          onClick={copyReview}
+          title="把整份综述以富文本格式复制到剪贴板,可粘到 Word / 飞书 / 云效保留格式"
+        >
+          {copied ? "✓ 已复制" : "📋 复制综述(富文本)"}
+        </button>
       </div>
 
       {/* 主题分组卡片 */}
@@ -322,4 +360,67 @@ function RichText({ text }: { text: string }) {
       })}
     </>
   );
+}
+
+/* ============ markdown / html 渲染 (用于剪贴板复制综述) ============ */
+
+const SEV_ZH: Record<string, string> = { high: "严重", mid: "中等", low: "轻微" };
+
+function stripMd(s: string): string {
+  return s.replace(/\*\*([^*]+)\*\*/g, "$1");
+}
+
+function renderReviewMarkdown(r: HolisticReviewReport): string {
+  const lines: string[] = [];
+  lines.push(`# 综合审稿报告`);
+  lines.push("");
+  for (const theme of r.themes) {
+    lines.push(`## ${theme.title}`);
+    lines.push("");
+    for (const item of theme.items) {
+      const sev = item.severity ? `[${SEV_ZH[item.severity] ?? item.severity}] ` : "";
+      lines.push(`### ${sev}${item.title}`);
+      if (item.evidence) lines.push(`> ${item.evidence}`);
+      if (item.consequence) lines.push(`- **后果:** ${item.consequence}`);
+      if (item.ask) lines.push(`- **需要明确:** ${item.ask}`);
+      lines.push("");
+    }
+  }
+  if (r.closing) {
+    lines.push(`## 总评`);
+    lines.push("");
+    lines.push(r.closing);
+  }
+  return lines.join("\n");
+}
+
+function renderReviewHtml(r: HolisticReviewReport): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // markdown **bold** → <b>
+  const md = (s: string) => {
+    const parts = s.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((p) => p.startsWith("**") && p.endsWith("**")
+      ? `<b>${esc(p.slice(2, -2))}</b>`
+      : esc(p)
+    ).join("");
+  };
+  const parts: string[] = [];
+  parts.push(`<h1>综合审稿报告</h1>`);
+  for (const theme of r.themes) {
+    parts.push(`<h2>${esc(theme.title)}</h2>`);
+    for (const item of theme.items) {
+      const sev = item.severity ? `[${SEV_ZH[item.severity] ?? item.severity}] ` : "";
+      parts.push(`<h3>${esc(sev)}${md(item.title)}</h3>`);
+      if (item.evidence) parts.push(`<blockquote>${esc(item.evidence)}</blockquote>`);
+      if (item.consequence) parts.push(`<p><b>后果:</b> ${md(item.consequence)}</p>`);
+      if (item.ask) parts.push(`<p><b>需要明确:</b> ${md(item.ask)}</p>`);
+    }
+  }
+  if (r.closing) {
+    parts.push(`<h2>总评</h2>`);
+    parts.push(`<p>${md(r.closing)}</p>`);
+  }
+  return parts.join("\n");
+  void stripMd; // 保留 markdown 段使用 (避免 lint 警告)
 }
