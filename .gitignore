@@ -35,6 +35,9 @@ logs/
 # 样本集匿名化对照（仅本地 admin）
 samples/.anonymization-map.md
 
+# 真实售前需求原始文档（含客户/项目敏感信息，仅本地用于知识库标注 / Phase A 案例累积）
+samples/raw-requirements/
+
 # 其他
 *.tsbuildinfo
 next-env.d.ts
