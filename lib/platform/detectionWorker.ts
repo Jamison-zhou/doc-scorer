@@ -170,6 +170,8 @@ export async function processDetectionJob(
         llm_calls: report.meta.llm_calls,
         total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
         total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
+        // P5 Phase A: 持久化 docx 全文,给"Word 批注式"文档视角用
+        extracted_text: parsed.text,
       },
     });
 

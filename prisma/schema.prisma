@@ -159,6 +159,7 @@ model DetectionRun {
   total_tokens_input  Int?
   total_tokens_output Int?
   detection_report    Json?
+  extracted_text      String?         @db.Text  // P5 Phase A: docx 解析后的纯文本,给"Word 批注式"文档视角用
   error_message       String?
 
   user       User            @relation(fields: [user_id], references: [id])

@@ -42,6 +42,7 @@ export default async function ReportPage({ params }: PageProps) {
       user_id: true,
       status: true,
       detection_report: true,
+      extracted_text: true,
       error_message: true,
       completed_at: true,
       high_count: true,
@@ -86,6 +87,7 @@ export default async function ReportPage({ params }: PageProps) {
               report={report}
               completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
               filename={run.file.filename}
+              extractedText={run.extracted_text}
             />
             {isOwner && (
               <SolutionAttachSection

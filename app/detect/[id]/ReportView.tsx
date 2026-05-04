@@ -18,6 +18,7 @@
 import * as React from "react";
 import type { DetectionReport, Issue, Severity } from "@/lib/domain/types";
 import { IssueItem } from "./IssueItem";
+import { DocumentAnnotatedView } from "./DocumentAnnotatedView";
 import { useCountUp } from "./useCountUp";
 
 interface Props {
@@ -25,6 +26,9 @@ interface Props {
   report: DetectionReport;
   completedAt: string;
   filename: string;
+  /** P5 Phase A: pipeline 解析后的 docx 全文,给"Word 批注式"文档视角用。
+   *  null 时降级到原 DocumentEvidenceRow 摘抄列表(老 run 没存全文) */
+  extractedText: string | null;
 }
 
 const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
@@ -37,7 +41,7 @@ function fmtFull(iso: string): string {
 
 type ViewMode = "analysis" | "document";
 
-export function ReportView({ runId, report, completedAt, filename }: Props) {
+export function ReportView({ runId, report, completedAt, filename, extractedText }: Props) {
   const high = useCountUp(report.meta.severity_counts.high);
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
@@ -292,6 +296,7 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
               passes={passes}
               filterActive={filterActive}
               setRef={setRef}
+              extractedText={extractedText}
             />
           ) : (
           <>
@@ -440,6 +445,8 @@ interface DocumentViewProps {
   passes: (det: string) => boolean;
   filterActive: boolean;
   setRef: (id: number | "global", el: HTMLElement | null) => void;
+  /** P5 Phase A: docx 全文,有则用 Word 批注式渲染,无则降级到 evidence 摘抄列表 */
+  extractedText: string | null;
 }
 
 const SEV_COLOR: Record<Severity, string> = {
@@ -453,7 +460,22 @@ const SEV_BG: Record<Severity, string> = {
   low: "var(--low-soft)",
 };
 
-function DocumentView({ runId, report, passes, filterActive, setRef }: DocumentViewProps) {
+function DocumentView({ runId, report, passes, filterActive, setRef, extractedText }: DocumentViewProps) {
+  // P5 Phase A: 有 extractedText → 用 Word 批注式视图(全文 + 内联高亮 + 右侧浮动批注)
+  if (extractedText) {
+    const allIssues = [
+      ...report.global_warnings,
+      ...report.requirement_groups.flatMap((g) => g.issues),
+    ].filter((i) => passes(i.detector));
+    return (
+      <DocumentAnnotatedView
+        runId={runId}
+        extractedText={extractedText}
+        issues={allIssues}
+      />
+    );
+  }
+  // 旧 run(没存全文) → 降级到原 evidence 摘抄列表
   const visGW = report.global_warnings.filter((i) => passes(i.detector));
   return (
     <div>
