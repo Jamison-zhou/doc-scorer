@@ -50,36 +50,7 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
 
-  /* ---- view mode: 综述(默认) / 文档批注 ---- */
-  const [viewMode, setViewMode] = React.useState<ViewMode>(holisticReport ? "review" : "document");
-
-  /* ---- 跨 tab 跳转: 综述里点"→ 跳到原文" → 切到 document tab + 滚到对应 mark ---- */
-  const [pendingJumpId, setPendingJumpId] = React.useState<string | null>(null);
-  function handleJumpToAnchor(issueId: string): void {
-    setViewMode("document");
-    setPendingJumpId(issueId);
-  }
-  // 切换到 document tab 后等下一帧再 scroll
-  React.useEffect(() => {
-    if (viewMode !== "document" || !pendingJumpId) return;
-    const t = setTimeout(() => {
-      const el = document.querySelector<HTMLElement>(
-        `[data-issue-mark="${CSS.escape(pendingJumpId)}"]`,
-      );
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        // 短暂高亮一下
-        el.style.outline = "3px solid var(--accent-strong)";
-        el.style.outlineOffset = "2px";
-        setTimeout(() => {
-          el.style.outline = "";
-          el.style.outlineOffset = "";
-        }, 1500);
-      }
-      setPendingJumpId(null);
-    }, 150);
-    return () => clearTimeout(t);
-  }, [viewMode, pendingJumpId]);
+  /* P5 Phase A 简化:业务端只保留「综述审查」单 tab,文档批注 tab 用户已确认不需要 */
 
   /* ---- detector filter ---- */
   const detectorList = React.useMemo(() => collectDetectors(report), [report]);
@@ -211,88 +182,14 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
         </p>
       </section>
 
-      {/* View mode tab */}
-      <div
-        style={{
-          marginTop: 18,
-          display: "flex",
-          alignItems: "center",
-          gap: 4,
-          borderBottom: "1px solid var(--line)",
-          paddingBottom: 0,
-        }}
-      >
-        {holisticReport && (
-          <ViewTab active={viewMode === "review"} onClick={() => setViewMode("review")}>
-            📝 综述审查
-          </ViewTab>
-        )}
-        <ViewTab active={viewMode === "document"} onClick={() => setViewMode("document")}>
-          📄 文档批注
-        </ViewTab>
-        <span className="muted-2" style={{ fontSize: 11, marginLeft: 12 }}>
-          {viewMode === "review"
-            ? "全文综述 + 主题分组 + 后果论证 (LLM 通读结果)"
-            : "原文全文 + 内联高亮 + 右侧批注气泡 (Word 批注风格)"}
-        </span>
-      </div>
-
-      {/* Toolbar: detector filter + copy markdown (两个视角都用) */}
-      <div className="filter-bar" style={{ marginTop: 0, marginBottom: 0 }}>
-        <span className="muted" style={{ fontSize: 11.5 }}>按 detector</span>
-        <div className="chip-row">
-          {detectorList.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              className={`chip ${activeDetectors.has(d.id) ? "on" : ""}`}
-              onClick={() => toggleDetector(d.id)}
-              title={`${d.id}:${d.count} 个 issue`}
-            >
-              <span className="mono">{d.id.split("_")[0]}</span>
-              <span className="n tnum">{d.count}</span>
-            </button>
-          ))}
-          {filterActive && (
-            <button
-              type="button"
-              className="chip"
-              onClick={() => setActiveDetectors(new Set())}
-              style={{ borderRadius: "var(--r)", marginLeft: 4 }}
-            >
-              清除
-            </button>
-          )}
-        </div>
-        <span className="spacer" />
-        <button className="btn" type="button" onClick={copyAllAsMarkdown}>
-          {copyState === "copied"
-            ? "✓ 已复制"
-            : copyState === "error"
-              ? "复制失败"
-              : filterActive
-                ? `复制 ${activeDetectorIssueCount(report, activeDetectors)} 条建议 (Markdown)`
-                : "全部复制建议 (Markdown)"}
-        </button>
-      </div>
-
-      {/* 主区:综述 / 文档批注 (P5 Phase A 简化:移除原 sticky 章节 nav) */}
+      {/* P5 Phase A 简化:业务端只剩「综述审查」单 tab,直接渲染 */}
       <div style={{ marginTop: 24 }}>
         <section style={{ minWidth: 0 }}>
-          {viewMode === "document" ? (
-            <DocumentView
-              runId={runId}
-              report={report}
-              passes={passes}
-              filterActive={filterActive}
-              setRef={setRef}
-              extractedText={extractedText}
-            />
-          ) : holisticReport ? (
-            <HolisticReviewView report={holisticReport} onJumpToAnchor={handleJumpToAnchor} />
+          {holisticReport ? (
+            <HolisticReviewView report={holisticReport} />
           ) : (
             <div className="muted" style={{ fontSize: 12.5, padding: "40px 20px", textAlign: "center" }}>
-              本次检测未生成综述报告 (LLM 综述失败或老 run 没数据)。请切到「文档批注」tab 查看。
+              本次检测未生成综述报告(LLM 综述失败或老 run 数据缺失)。
             </div>
           )}
         </section>

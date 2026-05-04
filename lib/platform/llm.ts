@@ -7,6 +7,13 @@ export interface LLMTraceContext {
   runId?: string;
 }
 
+export interface LLMVisionImage {
+  /** mime type, e.g. "image/png" / "image/jpeg" */
+  contentType: string;
+  /** 纯 base64 字符串 (不带 data: prefix) */
+  dataBase64: string;
+}
+
 export interface LLMCallOptions {
   system: string;
   user: string;
@@ -17,6 +24,8 @@ export interface LLMCallOptions {
   retries?: number;
   cacheKey?: string;
   traceContext?: LLMTraceContext;
+  /** P5 Phase A 多模态: 用 OpenAI vision 协议 (image_url + data URI) 把图片附加到 user message */
+  images?: LLMVisionImage[];
 }
 
 export interface LLMCallResult<T = unknown> {
@@ -210,7 +219,20 @@ export class MoonshotLLMClient implements LLMClient {
             model: this.cfg.defaultModel,
             messages: [
               { role: "system", content: opts.system },
-              { role: "user", content: opts.user },
+              {
+                role: "user",
+                // P5 Phase A 多模态: 有 images → 用 vision content 数组,无 → 普通 string
+                content:
+                  opts.images && opts.images.length > 0
+                    ? [
+                        { type: "text", text: opts.user },
+                        ...opts.images.map((img) => ({
+                          type: "image_url" as const,
+                          image_url: { url: `data:${img.contentType};base64,${img.dataBase64}` },
+                        })),
+                      ]
+                    : opts.user,
+              },
             ],
             temperature: opts.temperature ?? this.cfg.defaultTemperature ?? 0,
             max_tokens: opts.maxTokens,

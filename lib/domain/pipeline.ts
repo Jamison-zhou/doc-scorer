@@ -5,13 +5,20 @@ import type { CodeDetectorDicts } from "./detectors";
 import { aggregateReport } from "./aggregator";
 import { applyRewrites } from "./rewriter";
 import { runD0HolisticReview, type HolisticReviewReport } from "./detectors/d0_holisticReview";
-import type { LLMClient } from "@/lib/platform/llm";
+import type { LLMClient, LLMVisionImage } from "@/lib/platform/llm";
 import type { DetectionReport, Issue } from "./types";
 
 export interface PipelineResult {
   report: DetectionReport;
   /** P5 Phase A: D0 综述报告 (Layer 2),失败/跳过时为 null */
   holisticReport: HolisticReviewReport | null;
+}
+
+export interface PipelineFullOptions {
+  /** P5 Phase A 多模态: docx 抽出的图片 (按出现顺序),传给 D0 让 vision LLM 看图 */
+  images?: LLMVisionImage[];
+  /** P5 Phase A 多模态: 带 [图片N] 占位的文本 (跟 images 同源),给 D0 用以维持图文位置关系 */
+  textWithImageMarkers?: string;
 }
 
 /**
@@ -42,7 +49,8 @@ export async function runDetectionPipeline(
 export async function runDetectionPipelineFull(
   rawText: string,
   llm: LLMClient,
-  dicts?: CodeDetectorDicts
+  dicts?: CodeDetectorDicts,
+  multimodalOpts?: PipelineFullOptions,
 ): Promise<PipelineResult> {
   const t0 = Date.now();
 
@@ -68,16 +76,19 @@ export async function runDetectionPipelineFull(
   // Stage 5(改写填空)
   await applyRewrites(report, llm);
 
-  // Stage 6(D0 综述,Layer 2) — 拿 Layer 1 全部 issue + 全文综合
+  // Stage 6(D0 综述,Layer 2) — 拿 Layer 1 全部 issue + 全文综合,P5 多模态附图
   const allLayer1Issues: Issue[] = [
     ...report.global_warnings,
     ...report.requirement_groups.flatMap((g) => g.issues),
   ];
+  // 优先用 textWithImageMarkers (含 [图片N] 占位),让 LLM 知道图位置;无则 fallback 到 rawText
+  const d0Text = multimodalOpts?.textWithImageMarkers ?? rawText;
   const holisticReport = await runD0HolisticReview(
-    rawText,
+    d0Text,
     allLayer1Issues,
     report.project_name,
     llm,
+    multimodalOpts?.images,
   );
   if (holisticReport) {
     report.meta.llm_calls += 1;

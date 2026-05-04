@@ -146,8 +146,11 @@ export async function processDetectionJob(
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
     const llm = bindLLMToRun(baseLlm, job.runId, bucket);
 
-    // Step 6:跑 P2 pipeline (含 P5 Phase A 三层架构 Layer 2 D0 综述)
-    const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm);
+    // Step 6:跑 P2 pipeline (含 P5 Phase A 三层架构 Layer 2 D0 综述 + 多模态图)
+    const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm, undefined, {
+      images: parsed.images?.map((i) => ({ contentType: i.contentType, dataBase64: i.dataBase64 })),
+      textWithImageMarkers: parsed.textWithImageMarkers,
+    });
 
     // Step 7:聚合 token 用量(spec §4.2 LLMCallTrace 表)
     const tokenAgg = await db.lLMCallTrace.aggregate({

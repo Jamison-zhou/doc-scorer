@@ -25,7 +25,7 @@
 // few-shot 用真实 DeepSeek 对绍兴京华 + 国电南瑞两份 docx 的审稿做种子。
 // (内联在常量里,长但稳定。如果 prompt 太长可拆到独立文件。)
 
-import type { LLMClient } from "@/lib/platform/llm";
+import type { LLMClient, LLMVisionImage } from "@/lib/platform/llm";
 import type { Issue } from "../types";
 
 export interface ReviewItem {
@@ -81,17 +81,25 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
   "closing": "这份相比上一份在 X 上更好, 但在 Y 上还有大坑..."
 }
 
-# 主题分组规则
+# 主题分组规则 (重要 — 严格遵守)
 
-主题数 4~6 个, 题目用「一、二、三、...」开头。常见分类:
-  - 基础信息缺失 (交付日期 / 联系方式 / 签字栏 / 硬件清单)
-  - 需求描述模糊 (按需求名分子节, 占最大篇幅)
-  - 业务规则缺口 (流程后续动作 / 边界 / 失败处理)
-  - 跨章节冲突 / 字段定义重叠 (同术语含义反转、相互依赖未说清)
-  - 技术与交付风险 (工作量空 / 报价空 / 替代流程)
-  - 全局性问题 (放最后)
+主题题目用「一、二、三、...」开头。**每个独立需求必须单独成一个主题**,不要把多个需求的问题揉在"需求描述模糊"一个 theme 下。
 
-不要硬凑 4 类。如果文档写得好就少几类。如果某类只有 1 条不够分量, 合并到相近主题。
+标准结构:
+
+  一、基础信息缺失              ← 跨需求的元信息 (交付日期 / 联系方式 / 签字栏 / 硬件清单 / 历史定制说明)
+  二、需求 1: <第一个需求名>     ← 每个需求一个 theme,标题必须含序号 + 真实需求名
+  三、需求 2: <第二个需求名>
+  四、需求 N: <第 N 个需求名>
+  ...
+  N+1、跨需求/全局性问题       ← 字段定义冲突 / 报表只列名不列内容 / 同术语含义反转 / 数据联动未说
+  N+2、技术与交付风险          ← 工作量空 / 报价空 / 替代流程缺失 / 商业后果
+
+如果某个需求写得很完整、没什么问题, 也要为它出一个 theme, items 里写 1 条 "✅ 描述基本完整, 仅 X 处可优化" 这种。**绝对不要**把 3 个不同需求的问题都丢在一个"需求描述模糊"主题里 — 那样售前不知道哪条问题对应哪个需求。
+
+如果文档只有一个需求, 那就只有"基础信息 / 需求 1: xxx / 全局/风险"3-4 个 theme。
+
+主题数随文档真实需求数变, 不强求固定数量。
 
 # 单条 item 写作规则 (重要)
 
@@ -224,21 +232,28 @@ export async function runD0HolisticReview(
   layer1Issues: Issue[],
   projectName: string,
   llm: LLMClient,
+  images?: LLMVisionImage[],
 ): Promise<HolisticReviewReport | null> {
   if (!fullText || fullText.trim().length < 50) {
     // 太短的文档不值得跑 D0
     return null;
   }
   try {
+    const hasImages = images && images.length > 0;
+    const userPrompt = D0_USER_PROMPT_TEMPLATE(projectName, fullText, layer1Issues)
+      + (hasImages
+        ? `\n\n# 附图 (${images.length} 张)\n\n文档里嵌入了 ${images.length} 张图,按出现顺序附在 messages 末尾。文本中的「[图片1]」「[图片2]」占位标记了它们在文档中的位置。请通读文+图,识别:\n  - 流程图 / 状态图: 是否覆盖所有分支(失败/异常路径)?节点是否有定义?\n  - UI 原型 / 截图: 是否跟需求文字一致?有没有需求里没提到的字段/按钮?\n  - 表格截图: 字段类型/单位是否一致?是否有未说明的列?\n  - 设备照片: 型号/接口是否清晰可识别?\n图问题也归到对应的需求 theme 下,evidence 里写「(图片N) ...简述...」`
+        : "");
     const result = await llm.call<HolisticReviewReport>({
       system: D0_SYSTEM_PROMPT + D0_FEW_SHOT,
-      user: D0_USER_PROMPT_TEMPLATE(projectName, fullText, layer1Issues),
+      user: userPrompt,
       jsonSchema: { type: "object" },
       temperature: 0,
       maxTokens: 4000,
-      timeout: 60_000,
+      timeout: hasImages ? 120_000 : 60_000, // 多模态更慢,放宽 timeout
       retries: 1,
       traceContext: { stage: "d0_holistic" },
+      images, // P5 Phase A 多模态: 把 docx 抽出的图传给 vision LLM
     });
 
     if (
