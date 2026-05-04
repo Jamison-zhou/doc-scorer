@@ -40,6 +40,14 @@ enum CaseSource {
   manual // PM 在 admin 手动新建
 }
 
+/// PatternCandidate 状态机
+/// pending → promoted (变成 StandardModule) | rejected (PM 拒)
+enum PatternStatus {
+  pending
+  promoted
+  rejected
+}
+
 model User {
   id            String    @id @default(cuid())
   email         String?   @unique
@@ -62,6 +70,7 @@ model User {
   roster         EmployeeRoster?
   solutions      Solution[]
   reviewed_cases ProjectCase[]
+  pattern_reviews PatternCandidate[]
 }
 
 /// 员工花名册 —— 注册前 admin 录入,用户注册时校验"部门 + 姓名"是否在册
@@ -297,4 +306,49 @@ model ProjectCase {
   @@index([outcome])
   @@index([client_name])
   @@index([created_at])
+}
+
+/// PatternCandidate —— "标准方案模式"候选种子
+/// Phase C 提前:sonnet 扫了 199 份真实需求 docx 后,产出 14 份"反复出现的方案模式" .md
+/// (.scratch/pattern-candidates/*.md, gitignored),用 importPatternCandidates 脚本灌库。
+/// PM 在 /admin/standard-modules 审批 → promote 为 StandardModule (status="promoted") 或 reject。
+/// 每个候选有 reuse_count (出现频次) 用于排序。
+model PatternCandidate {
+  id           String        @id @default(cuid())
+  name         String // 短标题,如 "视频汇聚 / 摄像头接入"
+  topic        String        @unique // 短码,等于源文件名 (.md 去后缀),如 "video-aggregation"
+  content      String        @db.Text // 整个 markdown body
+  source_files Json // string[] 来源文档列表 (从 markdown table 第一列抽出)
+  reuse_count  Int // 出现次数 N (从 markdown 头部 "在 N/199 份" 抽出)
+  industries   Json? // string[] 行业分布 (从 markdown 出现频次段抽出,可空)
+  status       PatternStatus @default(pending)
+  promoted_to  String?       @unique // → StandardModule.id;promoted 时回填
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  reviewer_id  String?
+  reviewed_at  DateTime?
+
+  reviewer User?           @relation(fields: [reviewer_id], references: [id])
+  module   StandardModule? @relation(fields: [promoted_to], references: [id])
+
+  @@index([status])
+  @@index([reuse_count])
+}
+
+/// StandardModule —— PM 审批通过的"标准方案模块"
+/// 由 PatternCandidate.promote 创建。一旦发布,is_active=true 进入"在用"集合。
+/// 不实现 DELETE,仅支持 is_active=false 下线 (保留追溯)。
+model StandardModule {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  version     String   @default("v1.0")
+  description String   @db.Text
+  content     String   @db.Text // markdown 全文 (从 PatternCandidate 拷贝)
+  is_active   Boolean  @default(true)
+  promoted_at DateTime @default(now())
+  promoted_by String // session.user.email (字符串,不外键)
+
+  candidate PatternCandidate? // 反向 1:1
+
+  @@index([is_active])
 }

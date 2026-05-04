@@ -89,7 +89,7 @@ export function AdminSidebar() {
           icon: I.cases,
           badge: loaded ? (counts.casesDraft > 0 ? counts.casesDraft : undefined) : undefined,
         },
-        { id: "std", label: "标准系统", icon: I.std, p5: true },
+        { id: "std", label: "标准系统", href: "/admin/standard-modules", icon: I.std },
       ],
     },
     {
