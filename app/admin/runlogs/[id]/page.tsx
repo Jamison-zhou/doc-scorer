@@ -19,6 +19,7 @@ import type { Session } from "next-auth";
 import type { DetectionReport, Issue } from "@/lib/domain/types";
 import { RunDetailGroups } from "@/components/admin/RunDetailGroups";
 import { RunDetailTraces } from "@/components/admin/RunDetailTraces";
+import { RunActions } from "@/components/admin/RunActions";
 
 // 单 run 数据基本不变 (除非 status=running),60s cache
 export const revalidate = 60;
@@ -119,12 +120,7 @@ export default async function RunDetailPage({ params }: PageProps) {
           </div>
         </div>
         <div className="flex gap8">
-          <button className="btn" type="button" disabled title="diff 上一次 — 待 Phase 3 实现">
-            diff 上一次
-          </button>
-          <button className="btn" type="button" disabled title="rerun 接 enqueue — 待后续 Phase">
-            重跑
-          </button>
+          <RunActions runId={run.id} />
         </div>
       </div>
 
