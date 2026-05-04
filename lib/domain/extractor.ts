@@ -15,15 +15,32 @@ export const EXTRACTOR_SYSTEM_PROMPT = `你是结构化抽取助手。读入售�
     reason: string            // 新增原因（背景）
   }
 
-平台规范化：
-- "☑web" / "后台管理" / "PC 端" / "网页" → "web"
-- "☑移动端" / "小程序" / "H5" / "App" → "mobile"
-- "☑管理端 App" → "admin-app"
+【极重要】复选框解析规则 (优先级最高,会直接影响下游误报):
+售前需求确认单的"涉及哪些端"是一组复选框,可能有 5~6 个候选端。**只把已勾选的端写进 platforms[],未勾选的必须排除**。
+
+已勾选符号 (这些符号后面跟的端 → 收): ☑ ✓ ✔ ☒ ■ ●(实心)
+未勾选符号 (这些符号后面跟的端 → 必须跳过): □ ☐ ▢ ○(空心)
+
+完整例子:
+原文「新增的功能涉及哪些端: ☑web ☑api □管理端APP □设备 □网页点餐」
+→ platforms: ["web"]
+   理由: web 前是 ☑ 收;api 不是合法 platform 值跳过;后 3 项前是 □ 必须排除
+
+原文「新增的功能涉及哪些端: ☑web ☐移动端 ☑管理端App ☐设备 ☐网页点餐」
+→ platforms: ["web", "admin-app"]
+
+如果整行只列了 5 个端但**没有任何符号**(纯文本),才把整行所有合法端收进 platforms。
+如果某行**全是 □** (一个 ☑ 都没),返回 platforms: [] 空数组。
+
+平台规范化 (必须严格 ☑ + 关键词联用):
+- "☑web" / "☑后台管理" / "☑PC 端" / "☑网页" → "web"
+- "☑移动端" / "☑小程序" / "☑H5" / "☑App" → "mobile"
+- "☑管理端 App" / "☑管理端App" → "admin-app"
 - "☑设备" → "device"
 - "☑网页点餐" → "web-ordering"
 
-严禁输出其他字段（steps / trigger / report / biz_manager / engineer / software_versions / deploy_env / hardware / history）。
-严禁省略需求条目；如原文有 9 条需求，requirements 数组必须有 9 项。
+严禁输出其他字段(steps / trigger / report / biz_manager / engineer / software_versions / deploy_env / hardware / history)。
+严禁省略需求条目;如原文有 9 条需求,requirements 数组必须有 9 项。
 `;
 
 const VALID_PLATFORMS = new Set<Platform>(["web", "mobile", "admin-app", "device", "web-ordering"]);
