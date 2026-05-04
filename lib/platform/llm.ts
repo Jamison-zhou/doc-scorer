@@ -7,6 +7,13 @@ export interface LLMTraceContext {
   runId?: string;
 }
 
+export interface LLMVisionImage {
+  /** mime type, e.g. "image/png" / "image/jpeg" */
+  contentType: string;
+  /** 纯 base64 字符串 (不带 data: prefix) */
+  dataBase64: string;
+}
+
 export interface LLMCallOptions {
   system: string;
   user: string;
@@ -17,6 +24,8 @@ export interface LLMCallOptions {
   retries?: number;
   cacheKey?: string;
   traceContext?: LLMTraceContext;
+  /** P5 Phase A 多模态: 用 OpenAI vision 协议 (image_url + data URI) 把图片附加到 user message */
+  images?: LLMVisionImage[];
 }
 
 export interface LLMCallResult<T = unknown> {
@@ -96,6 +105,70 @@ class NonRetryableHTTPError extends Error {
   }
 }
 
+/**
+ * 启发式修复 LLM 给的"几乎合法"JSON。专治两类常见翻车:
+ *   1. 外层包了 ```json ... ``` markdown fence
+ *   2. 字符串值里嵌入了未转义的 ASCII 双引号(模型抄了原文档里的引号但没 escape)
+ *      例: "name": "通知中心-新增"操作日志"" → "name": "通知中心-新增\"操作日志\""
+ *
+ * 修复策略: 单次扫描 + 前瞻 — 在 string 内遇到 `"`,看下一个非空白字符:
+ *   是 `,` `}` `]` `:` 或 EOF → 真正的 string 结尾
+ *   否则 → 嵌入引号,替换为 `\"`
+ *
+ * 修复成功返回新串,失败返回 null。
+ */
+export function tryRepairJson(text: string): string | null {
+  let s = text.trim();
+  // 1. 剥 markdown fence
+  s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/i, "");
+  // 2. 截到第一个 `{` 或 `[` 开始
+  const firstObj = s.indexOf("{");
+  const firstArr = s.indexOf("[");
+  const start =
+    firstObj === -1 ? firstArr : firstArr === -1 ? firstObj : Math.min(firstObj, firstArr);
+  if (start === -1) return null;
+  s = s.slice(start);
+
+  // 3. 扫一遍,修嵌入引号
+  let out = "";
+  let inStr = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (c === "\\" && inStr) {
+      // 转义序列原样保留两个字符
+      out += c + (s[i + 1] ?? "");
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      if (!inStr) {
+        inStr = true;
+        out += c;
+      } else {
+        // 前瞻找下一个非空白字符
+        let j = i + 1;
+        while (j < s.length && /\s/.test(s[j]!)) j++;
+        const next = s[j];
+        if (next === "," || next === "}" || next === "]" || next === ":" || next === undefined) {
+          inStr = false;
+          out += c;
+        } else {
+          out += '\\"';
+        }
+      }
+    } else {
+      out += c;
+    }
+  }
+
+  try {
+    JSON.parse(out);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 // ===== API Key AES 加密 =====
 
 export function encryptApiKey(plaintext: string, base64Key: string): string {
@@ -146,7 +219,20 @@ export class MoonshotLLMClient implements LLMClient {
             model: this.cfg.defaultModel,
             messages: [
               { role: "system", content: opts.system },
-              { role: "user", content: opts.user },
+              {
+                role: "user",
+                // P5 Phase A 多模态: 有 images → 用 vision content 数组,无 → 普通 string
+                content:
+                  opts.images && opts.images.length > 0
+                    ? [
+                        { type: "text", text: opts.user },
+                        ...opts.images.map((img) => ({
+                          type: "image_url" as const,
+                          image_url: { url: `data:${img.contentType};base64,${img.dataBase64}` },
+                        })),
+                      ]
+                    : opts.user,
+              },
             ],
             temperature: opts.temperature ?? this.cfg.defaultTemperature ?? 0,
             max_tokens: opts.maxTokens,
@@ -181,11 +267,25 @@ export class MoonshotLLMClient implements LLMClient {
         if (opts.jsonSchema) {
           try {
             json = JSON.parse(text) as T;
-          } catch (e) {
-            // JSON 解析失败 → non-retryable（重试也是同样输出）
-            throw new NonRetryableHTTPError(
-              `LLM returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`
-            );
+          } catch {
+            // 第一次失败 → 尝试启发式修复(剥 ```json fence + escape 嵌入引号)
+            const repaired = tryRepairJson(text);
+            if (repaired !== null) {
+              try {
+                json = JSON.parse(repaired) as T;
+                console.warn(
+                  `[llm] jsonSchema 输出 parse 失败，启发式修复成功 (stage=${opts.traceContext?.stage ?? "?"})`
+                );
+              } catch {
+                throw new NonRetryableHTTPError(
+                  `LLM returned non-JSON despite jsonSchema (repair attempted): ${text.slice(0, 200)}`
+                );
+              }
+            } else {
+              throw new NonRetryableHTTPError(
+                `LLM returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`
+              );
+            }
           }
         }
         return {

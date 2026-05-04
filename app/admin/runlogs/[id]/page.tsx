@@ -20,6 +20,8 @@ import type { DetectionReport, Issue } from "@/lib/domain/types";
 import { RunDetailGroups } from "@/components/admin/RunDetailGroups";
 import { RunDetailTraces } from "@/components/admin/RunDetailTraces";
 import { RunActions } from "@/components/admin/RunActions";
+import { HolisticReviewView } from "@/app/detect/[id]/HolisticReviewView";
+import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 
 // 单 run 数据基本不变 (除非 status=running),60s cache
 export const revalidate = 60;
@@ -141,6 +143,40 @@ export default async function RunDetailPage({ params }: PageProps) {
           <span className="mono" style={{ marginLeft: 8 }}>{run.error_message}</span>
         </div>
       )}
+
+      {/* P5 Phase A: D0 综述 (只读,管理员视角) */}
+      {run.holistic_report ? (
+        <details
+          style={{
+            marginBottom: 14,
+            border: "1px solid var(--line)",
+            borderRadius: "var(--r-md)",
+            padding: 0,
+            overflow: "hidden",
+            background: "var(--panel)",
+          }}
+        >
+          <summary
+            style={{
+              padding: "10px 14px",
+              cursor: "pointer",
+              fontSize: 12.5,
+              fontWeight: 500,
+              color: "var(--ink)",
+              background: "var(--panel-2)",
+              borderBottom: "1px solid var(--line)",
+              userSelect: "none",
+            }}
+          >
+            📝 D0 综述报告 (Layer 2 · {((run.holistic_report as unknown as { themes?: unknown[] }).themes?.length ?? 0)} 个主题) — 点击展开
+          </summary>
+          <div style={{ padding: "12px 16px" }}>
+            <HolisticReviewView
+              report={run.holistic_report as unknown as HolisticReviewReport}
+            />
+          </div>
+        </details>
+      ) : null}
 
       {/* 2-col body */}
       <div className="detail-grid">

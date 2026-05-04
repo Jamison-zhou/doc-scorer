@@ -23,19 +23,36 @@ enum DetectionStatus {
   failed
 }
 
+enum SolutionSource {
+  paired // 跟某个需求 run 绑定上传的方案 docx (业务端补传)
+  manual // PM 在 admin 手动创建 (textarea 贴文本)
+}
+
+enum CaseOutcome {
+  draft // 刚归档,PM 还没复盘 (默认)
+  standard // 用了标准模块,方案合理
+  custom // 大量定制,未走标准
+  failed // 失败/被否
+}
+
+enum CaseSource {
+  auto // 业务端 lint 通过自动归档
+  manual // PM 在 admin 手动新建
+}
+
 model User {
-  id             String    @id @default(cuid())
-  email          String?   @unique
-  phone          String?   @unique
-  name           String
-  role           Role
-  password_hash  String
-  is_active      Boolean   @default(true)
-  daily_quota    Int       @default(100)
-  created_at     DateTime  @default(now())
-  last_login_at  DateTime?
-  org_id         String?
-  emailVerified  DateTime?
+  id            String    @id @default(cuid())
+  email         String?   @unique
+  phone         String?   @unique
+  name          String
+  role          Role
+  password_hash String
+  is_active     Boolean   @default(true)
+  daily_quota   Int       @default(100)
+  created_at    DateTime  @default(now())
+  last_login_at DateTime?
+  org_id        String?
+  emailVerified DateTime?
 
   uploaded_files UploadedFile[]
   detection_runs DetectionRun[]
@@ -43,19 +60,21 @@ model User {
   accounts       Account[]
   sessions       Session[]
   roster         EmployeeRoster?
+  solutions      Solution[]
+  reviewed_cases ProjectCase[]
 }
 
 /// 员工花名册 —— 注册前 admin 录入,用户注册时校验"部门 + 姓名"是否在册
 /// (P4 W2 register 用,代替开放注册)
 model EmployeeRoster {
-  id          String   @id @default(cuid())
-  department  String   // 完整层级路径,如 "销售部-华东大区-华东技术"
-  name        String   // 员工姓名
-  user_id     String?  @unique  // 注册后绑定的 User id;null 表示尚未注册
-  is_active   Boolean  @default(true)  // 离职后 admin 设 false
-  created_at  DateTime @default(now())
+  id         String   @id @default(cuid())
+  department String // 完整层级路径,如 "销售部-华东大区-华东技术"
+  name       String // 员工姓名
+  user_id    String?  @unique // 注册后绑定的 User id;null 表示尚未注册
+  is_active  Boolean  @default(true) // 离职后 admin 设 false
+  created_at DateTime @default(now())
 
-  user        User?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  user User? @relation(fields: [user_id], references: [id], onDelete: SetNull)
 
   // 不加 unique([department, name]) — Q1=B 允许同名,
   // 后端在同名场景返 ROSTER_AMBIGUOUS 让 admin 处理
@@ -122,6 +141,7 @@ model UploadedFile {
 
   user           User           @relation(fields: [user_id], references: [id])
   detection_runs DetectionRun[]
+  solutions      Solution[]
 }
 
 model DetectionRun {
@@ -139,12 +159,15 @@ model DetectionRun {
   total_tokens_input  Int?
   total_tokens_output Int?
   detection_report    Json?
+  extracted_text      String?         @db.Text  // P5 Phase A: docx 解析后的纯文本,给"Word 批注式"文档视角用
+  holistic_report     Json?           // P5 Phase A: D0 全文 LLM 综述报告(主题分组 + 后果论证)
   error_message       String?
 
   user       User            @relation(fields: [user_id], references: [id])
   file       UploadedFile    @relation(fields: [file_id], references: [id])
   llm_traces LLMCallTrace[]
   feedbacks  IssueFeedback[]
+  case       ProjectCase?
 
   @@index([user_id, completed_at])
 }
@@ -166,31 +189,9 @@ model LLMCallTrace {
   run DetectionRun @relation(fields: [run_id], references: [id])
 }
 
-model Dictionary {
-  id          String   @id @default(cuid())
-  detector_id String
-  name        String
-  content     Json
-  version     Int      @default(1)
-  updated_by  String
-  updated_at  DateTime @updatedAt
-
-  history DictionaryHistory[]
-
-  @@unique([detector_id, name])
-}
-
-model DictionaryHistory {
-  id            String   @id @default(cuid())
-  dictionary_id String
-  version       Int
-  content       Json
-  diff          Json
-  changed_by    String
-  changed_at    DateTime @default(now())
-
-  dictionary Dictionary @relation(fields: [dictionary_id], references: [id])
-}
+// Dictionary + DictionaryHistory 已于 P5 简化(2026-05-04)删除。
+// 产品方向定型为 D0 全文 LLM 综述,D2-D10 字典化 detector 全砍,字典体系不再使用。
+// 历史 migration 留作版本溯源。
 
 model LLMConfig {
   id                String   @id @default(cuid())
@@ -243,4 +244,53 @@ model IssueFeedback {
   user User         @relation(fields: [user_id], references: [id])
 
   @@unique([run_id, issue_id, user_id])
+}
+
+/// 方案文档 — 跟需求 run 绑定 (paired) 或由 PM 在 admin 手动创建 (manual)
+/// Phase A: 不抽全文 embedding (Phase B 加),只存元信息 + 可选纯文本
+model Solution {
+  id         String         @id @default(cuid())
+  user_id    String // 谁上传 (业务端售前) 或谁创建 (admin PM)
+  file_id    String? // paired 模式关联 UploadedFile;manual 模式可空
+  title      String // paired 取自文件名,manual 由 PM 填
+  body       String?        @db.Text // manual 模式直接贴的方案文本
+  source     SolutionSource @default(paired)
+  created_at DateTime       @default(now())
+  updated_at DateTime       @updatedAt
+
+  user User          @relation(fields: [user_id], references: [id])
+  file UploadedFile? @relation(fields: [file_id], references: [id])
+  case ProjectCase? // 1:1 反向 (每个 Solution 最多绑一个 case)
+
+  @@index([user_id, created_at])
+}
+
+/// 项目案例 — 一个完整 case = 需求 + 方案 + 客户元信息 + PM 复盘
+/// 4 种关联组合 (req x sol):
+///   (run, sol)            完整 case (理想态)
+///   (run, null)           需求归档,方案待补
+///   (null, sol)           罕见,先有方案后补需求 (Phase A 不主动支持)
+///   (null, null)          不允许 — 至少要有 manual_requirement
+model ProjectCase {
+  id                 String      @id @default(cuid())
+  requirement_run_id String?     @unique // 1:1 关联 DetectionRun
+  solution_id        String?     @unique // 1:1 关联 Solution
+  manual_requirement String?     @db.Text // 手动 case 不挂 run 时存需求文本
+  client_name        String?
+  industry_tag       String?
+  title              String // 必填,显示用
+  outcome            CaseOutcome @default(draft)
+  outcome_note       String?     @db.Text
+  reviewer_id        String? // 谁打的 outcome
+  source             CaseSource  @default(auto)
+  created_at         DateTime    @default(now())
+  updated_at         DateTime    @updatedAt
+
+  requirement_run DetectionRun? @relation(fields: [requirement_run_id], references: [id])
+  solution        Solution?     @relation(fields: [solution_id], references: [id])
+  reviewer        User?         @relation(fields: [reviewer_id], references: [id])
+
+  @@index([outcome])
+  @@index([client_name])
+  @@index([created_at])
 }

@@ -44,6 +44,78 @@ function badgeClass(s: Status): string {
   return s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
 }
 
+interface MyCasesResp {
+  items: Array<{
+    caseId: string;
+    runId: string | null;
+    title: string;
+    outcome: "draft" | "standard" | "custom" | "failed";
+    hasSolution: boolean;
+    createdAt: string;
+  }>;
+}
+
+const CASE_OUTCOME_LBL: Record<string, string> = {
+  draft: "待复盘",
+  standard: "标准",
+  custom: "定制",
+  failed: "失败",
+};
+const CASE_OUTCOME_COLOR: Record<string, string> = {
+  draft: "var(--ink-3)",
+  standard: "var(--ok)",
+  custom: "var(--warn)",
+  failed: "var(--high)",
+};
+
+function CaseCell({
+  run,
+  caseInfo,
+}: {
+  run: HistoryRun;
+  caseInfo: MyCasesResp["items"][number] | null;
+}) {
+  if (!caseInfo) {
+    if (run.status !== "completed") {
+      return <span className="muted-2" style={{ fontSize: 11 }}>—</span>;
+    }
+    if (run.severity && run.severity.high > 0) {
+      return (
+        <span className="muted-2" style={{ fontSize: 11 }} title="高严重度 issues > 0,未自动归档">
+          未归档
+        </span>
+      );
+    }
+    return <span className="muted-2" style={{ fontSize: 11 }}>—</span>;
+  }
+  return (
+    <Link
+      href={`/admin/cases/${caseInfo.caseId}`}
+      style={{ textDecoration: "none", display: "inline-flex", gap: 6, alignItems: "center" }}
+      onClick={(e) => e.stopPropagation()}
+      title={`查看案例详情 (admin only)`}
+    >
+      <span
+        style={{
+          padding: "1px 6px",
+          fontSize: 10.5,
+          fontWeight: 500,
+          borderRadius: "var(--r)",
+          color: CASE_OUTCOME_COLOR[caseInfo.outcome],
+          border: `1px solid ${CASE_OUTCOME_COLOR[caseInfo.outcome]}`,
+        }}
+      >
+        {CASE_OUTCOME_LBL[caseInfo.outcome]}
+      </span>
+      {caseInfo.hasSolution && (
+        <span title="已挂方案" style={{ color: "var(--ok)", fontSize: 11 }}>
+          📎
+        </span>
+      )}
+    </Link>
+  );
+}
+
 function fmtRelative(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   if (ms < 60_000) return "刚刚";
@@ -62,6 +134,20 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
     { fallbackData: { runs: initial }, revalidateOnFocus: false },
   );
   const runs = data?.runs ?? initial;
+
+  // P5 Phase A: 拉当前用户的 case 列表 → 按 runId 索引,在行尾显示 chip
+  const { data: casesData } = useSWR<MyCasesResp>(
+    "/api/cases/mine?limit=200",
+    swrFetcher,
+    { revalidateOnFocus: false },
+  );
+  const caseByRunId = React.useMemo(() => {
+    const m = new Map<string, MyCasesResp["items"][number]>();
+    casesData?.items.forEach((c) => {
+      if (c.runId) m.set(c.runId, c);
+    });
+    return m;
+  }, [casesData]);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [flash, setFlash] = React.useState<string | null>(null);
 
@@ -112,10 +198,11 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
       <table className="tbl">
         <thead>
           <tr>
-            <th style={{ width: "36%" }}>项目</th>
-            <th style={{ width: "12%" }}>状态</th>
-            <th style={{ width: "20%" }}>高 / 中 / 低</th>
-            <th style={{ width: "10%", textAlign: "right" }}>问题数</th>
+            <th style={{ width: "30%" }}>项目</th>
+            <th style={{ width: "10%" }}>状态</th>
+            <th style={{ width: "16%" }}>高 / 中 / 低</th>
+            <th style={{ width: "8%", textAlign: "right" }}>问题数</th>
+            <th style={{ width: "14%" }}>案例</th>
             <th style={{ width: "14%", textAlign: "right" }}>提交时间</th>
             <th style={{ width: "8%", textAlign: "right" }}> </th>
           </tr>
@@ -161,6 +248,9 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
                 <span className="numcell tnum">
                   {r.totalIssues != null ? r.totalIssues : "—"}
                 </span>
+              </td>
+              <td>
+                <CaseCell run={r} caseInfo={caseByRunId.get(r.runId) ?? null} />
               </td>
               <td
                 className="mono-cell"

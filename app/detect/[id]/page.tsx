@@ -21,7 +21,9 @@ import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { ReportView } from "./ReportView";
 import { ProgressView } from "./ProgressView";
+import { SolutionAttachSection } from "@/components/business/SolutionAttachSection";
 import type { DetectionReport } from "@/lib/domain/types";
+import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 
 export const metadata = {
   title: "检测报告 · doc-scorer",
@@ -41,9 +43,19 @@ export default async function ReportPage({ params }: PageProps) {
       user_id: true,
       status: true,
       detection_report: true,
+      extracted_text: true,
+      holistic_report: true,
       error_message: true,
       completed_at: true,
+      high_count: true,
       file: { select: { filename: true, uploaded_at: true } },
+      case: {
+        select: {
+          id: true,
+          outcome: true,
+          solution: { select: { id: true, title: true, source: true, file: { select: { filename: true } } } },
+        },
+      },
     },
   });
   if (!run) notFound();
@@ -71,12 +83,38 @@ export default async function ReportPage({ params }: PageProps) {
           return <FailedView runId={run.id} errorMessage="报告数据缺失,请联系管理员" />;
         }
         return (
-          <ReportView
-            runId={run.id}
-            report={report}
-            completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
-            filename={run.file.filename}
-          />
+          <>
+            <ReportView
+              runId={run.id}
+              report={report}
+              completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+              filename={run.file.filename}
+              extractedText={run.extracted_text}
+              holisticReport={run.holistic_report as unknown as HolisticReviewReport | null}
+            />
+            {isOwner && (
+              <SolutionAttachSection
+                runId={run.id}
+                lintPassed={(run.high_count ?? 0) === 0}
+                initialCase={
+                  run.case
+                    ? {
+                        id: run.case.id,
+                        outcome: run.case.outcome,
+                        solution: run.case.solution
+                          ? {
+                              id: run.case.solution.id,
+                              title: run.case.solution.title,
+                              source: run.case.solution.source,
+                              filename: run.case.solution.file?.filename ?? null,
+                            }
+                          : null,
+                      }
+                    : null
+                }
+              />
+            )}
+          </>
         );
       })()}
     </>

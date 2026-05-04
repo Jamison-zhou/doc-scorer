@@ -19,7 +19,6 @@ import path from "node:path";
 import { parseDocument } from "../lib/platform/docParser";
 import { createLLMFromEnv } from "../lib/platform/llm";
 import { runDetectionPipeline } from "../lib/domain/pipeline";
-import { DEFAULT_DICTS } from "../lib/domain/detectors/defaults";
 import { matchExpected } from "./lib/regressionMatcher";
 import type { ExpectedSpec, MatchResult } from "./lib/regressionMatcher";
 import type { DetectionReport } from "../lib/domain/types";
@@ -71,7 +70,7 @@ async function runOne(
   const rawText = parsed.text;
 
   const llm = createLLMFromEnv();
-  const report = await runDetectionPipeline(rawText, llm, DEFAULT_DICTS);
+  const report = await runDetectionPipeline(rawText, llm);
 
   const expRaw = JSON.parse(await fs.readFile(expectedPath, "utf-8")) as ExpectedSpec;
   const result = matchExpected(report, expRaw);

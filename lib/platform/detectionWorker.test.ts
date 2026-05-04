@@ -36,6 +36,9 @@ vi.mock("./db", () => {
         create: vi.fn(),
         aggregate: vi.fn(),
       },
+      projectCase: {
+        create: vi.fn(),
+      },
     },
   };
 });
@@ -54,10 +57,11 @@ vi.mock("./docParser", () => {
   };
 });
 
-// ---- mock P2 pipeline ----
+// ---- mock P2 pipeline (含 P5 Phase A D0) ----
 vi.mock("@/lib/domain/pipeline", () => {
   return {
     runDetectionPipeline: vi.fn(),
+    runDetectionPipelineFull: vi.fn(),
   };
 });
 
@@ -88,7 +92,7 @@ import {
 import { db } from "./db";
 import { getStorage } from "./storage";
 import { parseDocument } from "./docParser";
-import { runDetectionPipeline } from "@/lib/domain/pipeline";
+import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
 import { notifyAdmin } from "./notifier";
 import { _resetDetectionQueueSingletonForTest } from "./queue";
 
@@ -97,9 +101,10 @@ const mockFindMany = db.detectionRun.findMany as unknown as ReturnType<typeof vi
 const mockFileFind = db.uploadedFile.findUnique as unknown as ReturnType<typeof vi.fn>;
 const mockTraceCreate = db.lLMCallTrace.create as unknown as ReturnType<typeof vi.fn>;
 const mockTraceAgg = db.lLMCallTrace.aggregate as unknown as ReturnType<typeof vi.fn>;
+const mockCaseCreate = db.projectCase.create as unknown as ReturnType<typeof vi.fn>;
 const mockGetStorage = getStorage as unknown as ReturnType<typeof vi.fn>;
 const mockParse = parseDocument as unknown as ReturnType<typeof vi.fn>;
-const mockPipeline = runDetectionPipeline as unknown as ReturnType<typeof vi.fn>;
+const mockPipeline = runDetectionPipelineFull as unknown as ReturnType<typeof vi.fn>;
 const mockNotify = notifyAdmin as unknown as ReturnType<typeof vi.fn>;
 
 /** 测试 helper:noop bucket(不限流,记录 consume 调用次数) */
@@ -157,6 +162,7 @@ beforeEach(() => {
   });
   mockTraceCreate.mockResolvedValue({});
   mockTraceAgg.mockResolvedValue({ _sum: { tokens_input: 200, tokens_output: 100 } });
+  mockCaseCreate.mockResolvedValue({ id: "case-1" });
   mockGetStorage.mockReturnValue({
     read: vi.fn().mockResolvedValue(Buffer.from("hello")),
     save: vi.fn(),
@@ -166,16 +172,19 @@ beforeEach(() => {
   });
   mockParse.mockResolvedValue({ text: "需求一:用户管理。", format: "docx" });
   mockPipeline.mockResolvedValue({
-    project_name: "测试",
-    global_warnings: [],
-    requirement_groups: [],
-    meta: {
-      total_issues: 3,
-      severity_counts: { high: 1, mid: 1, low: 1 },
-      elapsed_ms: 100,
-      llm_calls: 2,
-      detector_versions: {},
+    report: {
+      project_name: "测试",
+      global_warnings: [],
+      requirement_groups: [],
+      meta: {
+        total_issues: 3,
+        severity_counts: { high: 1, mid: 1, low: 1 },
+        elapsed_ms: 100,
+        llm_calls: 2,
+        detector_versions: {},
+      },
     },
+    holisticReport: null,
   });
 });
 
@@ -233,16 +242,19 @@ describe("processDetectionJob — 成功流程", () => {
         traceContext: { stage: "d3", seq: 1 },
       });
       return {
-        project_name: "x",
-        global_warnings: [],
-        requirement_groups: [],
-        meta: {
-          total_issues: 0,
-          severity_counts: { high: 0, mid: 0, low: 0 },
-          elapsed_ms: 0,
-          llm_calls: 2,
-          detector_versions: {},
+        report: {
+          project_name: "x",
+          global_warnings: [],
+          requirement_groups: [],
+          meta: {
+            total_issues: 0,
+            severity_counts: { high: 0, mid: 0, low: 0 },
+            elapsed_ms: 0,
+            llm_calls: 2,
+            detector_versions: {},
+          },
         },
+        holisticReport: null,
       };
     });
 
@@ -280,16 +292,19 @@ describe("processDetectionJob — 成功流程", () => {
       mockPipeline.mockImplementation(async (_text: string, llm: LLMClient) => {
         await llm.call({ system: "s", user: "u", traceContext: { stage: "extract" } });
         return {
-          project_name: "x",
-          global_warnings: [],
-          requirement_groups: [],
-          meta: {
-            total_issues: 0,
-            severity_counts: { high: 0, mid: 0, low: 0 },
-            elapsed_ms: 0,
-            llm_calls: 1,
-            detector_versions: {},
+          report: {
+            project_name: "x",
+            global_warnings: [],
+            requirement_groups: [],
+            meta: {
+              total_issues: 0,
+              severity_counts: { high: 0, mid: 0, low: 0 },
+              elapsed_ms: 0,
+              llm_calls: 1,
+              detector_versions: {},
+            },
           },
+          holisticReport: null,
         };
       });
 
@@ -485,5 +500,97 @@ describe("queueBootstrap — restart recovery + idempotent", () => {
     const q1 = ensureQueue();
     const q2 = ensureQueue();
     expect(q1).toBe(q2);
+  });
+});
+
+describe("processDetectionJob — Phase A 知识库自动归档", () => {
+  it("high_count===0 完成 → 自动建 ProjectCase(draft + auto)", async () => {
+    mockPipeline.mockResolvedValue({
+      report: {
+        project_name: "国电南瑞",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 2,
+          severity_counts: { high: 0, mid: 1, low: 1 },
+          elapsed_ms: 100,
+          llm_calls: 1,
+          detector_versions: {},
+        },
+      },
+      holisticReport: null,
+    });
+    mockFileFind.mockResolvedValue({
+      id: JOB.fileId,
+      user_id: JOB.userId,
+      filename: "国电南瑞需求2026-04.docx",
+      storage_path: "user-1/file-1.docx",
+      size: 1234,
+      mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(makeMockClient()),
+      tokenBucket: makeNoopBucket(),
+    });
+
+    expect(mockCaseCreate).toHaveBeenCalledTimes(1);
+    const caseArg = mockCaseCreate.mock.calls[0][0];
+    expect(caseArg.data).toEqual({
+      requirement_run_id: JOB.runId,
+      title: "国电南瑞需求2026-04", // 去掉 .docx 后缀
+      source: "auto",
+      outcome: "draft",
+    });
+  });
+
+  it("high_count>0 完成 → 不建 case (lint 未通过)", async () => {
+    // 默认 mockPipeline 给的是 high=1,直接用
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(makeMockClient()),
+      tokenBucket: makeNoopBucket(),
+    });
+    expect(mockCaseCreate).not.toHaveBeenCalled();
+  });
+
+  it("case create 抛错 (重跑 unique 冲突) → 只 warn,主流程仍 completed", async () => {
+    mockPipeline.mockResolvedValue({
+      report: {
+        project_name: "x",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 0,
+          severity_counts: { high: 0, mid: 0, low: 0 },
+          elapsed_ms: 50,
+          llm_calls: 1,
+          detector_versions: {},
+        },
+      },
+      holisticReport: null,
+    });
+    mockCaseCreate.mockRejectedValue(
+      new Error("Unique constraint failed on the fields: (`requirement_run_id`)")
+    );
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      await expect(
+        processDetectionJob(JOB, {
+          llmFactory: makeLlmFactory(makeMockClient()),
+          tokenBucket: makeNoopBucket(),
+        })
+      ).resolves.toBeUndefined();
+      // status 仍写 completed (第二次 update)
+      const completedCall = mockUpdate.mock.calls.find(
+        (c) => c[0]?.data?.status === "completed"
+      );
+      expect(completedCall).toBeDefined();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("[case-archive] failed for run=run-1")
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

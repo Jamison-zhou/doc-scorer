@@ -43,7 +43,7 @@
 import { db } from "./db";
 import { getStorage } from "./storage";
 import { parseDocument } from "./docParser";
-import { runDetectionPipeline } from "@/lib/domain/pipeline";
+import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
 import {
   createLLMFromActiveConfig,
   type LLMClient,
@@ -146,8 +146,11 @@ export async function processDetectionJob(
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
     const llm = bindLLMToRun(baseLlm, job.runId, bucket);
 
-    // Step 6:跑 P2 pipeline
-    const report = await runDetectionPipeline(parsed.text, llm);
+    // Step 6:跑 P5 简化 pipeline (D1 数值规则 + D0 综述 + 多模态图)
+    const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm, {
+      images: parsed.images?.map((i) => ({ contentType: i.contentType, dataBase64: i.dataBase64 })),
+      textWithImageMarkers: parsed.textWithImageMarkers,
+    });
 
     // Step 7:聚合 token 用量(spec §4.2 LLMCallTrace 表)
     const tokenAgg = await db.lLMCallTrace.aggregate({
@@ -170,8 +173,35 @@ export async function processDetectionJob(
         llm_calls: report.meta.llm_calls,
         total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
         total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
+        // P5 Phase A: 持久化 docx 全文,给"Word 批注式"文档视角用
+        extracted_text: parsed.text,
+        // P5 Phase A: D0 综述报告 (Layer 2),失败/跳过时不写(列默认 NULL)
+        ...(holisticReport
+          ? { holistic_report: holisticReport as unknown as object }
+          : {}),
       },
     });
+
+    // Step 9:Phase A 知识库 — lint 通过(high_count===0)自动归档为 ProjectCase(draft)
+    // 决策 P-1: requirement_run_id 是 @unique,重跑同 run 已有 case 时由 unique 顶住,
+    // catch 后 warn 不阻断主流程(失败也不抛,detection 仍算 completed)
+    if ((report.meta.severity_counts.high ?? 0) === 0) {
+      await db.projectCase
+        .create({
+          data: {
+            requirement_run_id: job.runId,
+            title: file.filename.replace(/\.docx?$/i, ""),
+            source: "auto",
+            outcome: "draft",
+          },
+        })
+        .catch((e: Error) => {
+          // unique 冲突 (重跑) 或其他异常都只 warn,不阻断
+          console.warn(
+            `[case-archive] failed for run=${job.runId}: ${e.message}`
+          );
+        });
+    }
   } catch (err) {
     const msg = (err as Error)?.message ?? String(err);
     // 区分阶段便于运维排查 — parse 错误来自 docParser

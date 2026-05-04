@@ -1,5 +1,34 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { MockLLMClient, MoonshotLLMClient, isLLMResultJson } from "./llm";
+import { MockLLMClient, MoonshotLLMClient, isLLMResultJson, tryRepairJson } from "./llm";
+
+describe("platform/llm — tryRepairJson", () => {
+  it("修复中文字符串内未转义的 ASCII 双引号(真实失败 case)", () => {
+    const broken = `{ "project_name": "国电南瑞集团", "requirements": [ { "seq": 1, "name": "通知中心-新增"操作日志"" } ] }`;
+    const fixed = tryRepairJson(broken);
+    expect(fixed).not.toBeNull();
+    const parsed = JSON.parse(fixed!) as { requirements: Array<{ seq: number; name: string }> };
+    expect(parsed.requirements[0]!.seq).toBe(1);
+    expect(parsed.requirements[0]!.name).toBe('通知中心-新增"操作日志"');
+  });
+
+  it("剥 markdown fence 后能 parse", () => {
+    const wrapped = '```json\n{"a":1,"b":"x"}\n```';
+    const fixed = tryRepairJson(wrapped);
+    expect(fixed).not.toBeNull();
+    expect(JSON.parse(fixed!)).toEqual({ a: 1, b: "x" });
+  });
+
+  it("已经合法的 JSON 不被破坏", () => {
+    const ok = '{"a":1,"b":"with \\"escaped\\" quote"}';
+    const fixed = tryRepairJson(ok);
+    expect(fixed).not.toBeNull();
+    expect(JSON.parse(fixed!)).toEqual({ a: 1, b: 'with "escaped" quote' });
+  });
+
+  it("无 JSON 起始字符返回 null", () => {
+    expect(tryRepairJson("Sorry I can't do that")).toBeNull();
+  });
+});
 
 describe("platform/llm — MockLLMClient", () => {
   it("按预设响应返回文本", async () => {
