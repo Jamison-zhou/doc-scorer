@@ -15,11 +15,12 @@ export async function GET(): Promise<Response> {
   const a = await requireAdmin();
   if (!a.ok) return a.response;
   const since = new Date(Date.now() - 30 * 86_400_000);
-  const [users, runs] = await Promise.all([
+  const [users, runs, casesDraft] = await Promise.all([
     db.user.count({ where: { is_active: true } }),
     db.detectionRun.count({ where: { started_at: { gte: since } } }),
+    db.projectCase.count({ where: { outcome: "draft" } }),
   ]);
-  return NextResponse.json({ users, runs }, {
+  return NextResponse.json({ users, runs, casesDraft }, {
     headers: { "Cache-Control": "private, max-age=60" },
   });
 }

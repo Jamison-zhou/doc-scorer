@@ -56,6 +56,8 @@ const I = {
   snap:   <Ico d='<path d="M5 7h3l1.5-2h5L16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/>' />,
   usage:  <Ico d='<path d="M3 17V8m4 9V5m4 12v-7m4 7V8m4 9v-4"/>' />,
   maint:  <Ico d='<path d="m14.7 6.3 3 3-9.4 9.4H5.3v-3z"/><path d="m12.5 8.5 3 3"/>' />,
+  cases:  <Ico d='<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/>' />,
+  std:    <Ico d='<path d="M4 4h6v6H4z"/><path d="M14 4h6v6h-6z"/><path d="M4 14h6v6H4z"/><path d="M14 14h6v6h-6z"/>' />,
 };
 
 function formatCount(n: number): string {
@@ -65,17 +67,30 @@ function formatCount(n: number): string {
 
 export function AdminSidebar() {
   const pathname = usePathname() ?? "";
-  const { data } = useSWR<{ users: number; runs: number }>(
+  const { data } = useSWR<{ users: number; runs: number; casesDraft: number }>(
     "/api/admin/sidebar-counts",
     swrFetcher,
     { revalidateOnFocus: false, dedupingInterval: 60_000 },
   );
   const loaded = data != null;
-  const counts = data ?? { users: 0, runs: 0 };
+  const counts = data ?? { users: 0, runs: 0, casesDraft: 0 };
   const NAV: NavGroup[] = [
     {
       group: "概览",
       items: [{ id: "dash", label: "概览首页", href: "/admin", icon: I.home }],
+    },
+    {
+      group: "知识库",
+      items: [
+        {
+          id: "cases",
+          label: "项目案例库",
+          href: "/admin/cases",
+          icon: I.cases,
+          badge: loaded ? (counts.casesDraft > 0 ? counts.casesDraft : undefined) : undefined,
+        },
+        { id: "std", label: "标准系统", icon: I.std, p5: true },
+      ],
     },
     {
       group: "运营",
