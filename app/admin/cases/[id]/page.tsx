@@ -1,0 +1,116 @@
+/**
+ * /admin/cases/[id] —— P5 Phase A 案例详情 (Server Component)
+ *
+ * 拉:case + run(含 detection_report) + solution
+ * 委托给 CaseDetail (Client) 渲染 + 处理交互
+ */
+
+import { auth } from "@/lib/platform/auth";
+import { db } from "@/lib/platform/db";
+import { redirect, notFound } from "next/navigation";
+import type { Session } from "next-auth";
+import { CaseDetail } from "@/components/admin/CaseDetail";
+
+export const dynamic = "force-dynamic";
+
+type RouteCtx = { params: Promise<{ id: string }> };
+
+export default async function AdminCaseDetailPage({ params }: RouteCtx) {
+  const session = (await auth()) as Session | null;
+  if (!session?.user) redirect("/login");
+  if (session.user.role !== "admin") redirect("/");
+
+  const { id } = await params;
+  const c = await db.projectCase.findUnique({
+    where: { id },
+    include: {
+      requirement_run: {
+        select: {
+          id: true,
+          status: true,
+          completed_at: true,
+          high_count: true,
+          mid_count: true,
+          low_count: true,
+          total_issues: true,
+          detection_report: true,
+          file: { select: { id: true, filename: true, uploaded_at: true } },
+          user: { select: { id: true, name: true, email: true } },
+        },
+      },
+      solution: {
+        select: {
+          id: true,
+          title: true,
+          body: true,
+          source: true,
+          created_at: true,
+          file: { select: { id: true, filename: true, uploaded_at: true } },
+        },
+      },
+      reviewer: { select: { id: true, name: true, email: true } },
+    },
+  });
+  if (!c) notFound();
+
+  const reportProjectName =
+    c.requirement_run?.detection_report &&
+    typeof c.requirement_run.detection_report === "object" &&
+    !Array.isArray(c.requirement_run.detection_report)
+      ? (c.requirement_run.detection_report as Record<string, unknown>).project_name
+      : null;
+
+  return (
+    <CaseDetail
+      data={{
+        id: c.id,
+        title: c.title,
+        client_name: c.client_name,
+        industry_tag: c.industry_tag,
+        outcome: c.outcome,
+        outcome_note: c.outcome_note,
+        manual_requirement: c.manual_requirement,
+        source: c.source,
+        created_at: c.created_at.toISOString(),
+        updated_at: c.updated_at.toISOString(),
+        requirement_run: c.requirement_run
+          ? {
+              id: c.requirement_run.id,
+              status: c.requirement_run.status,
+              completed_at: c.requirement_run.completed_at?.toISOString() ?? null,
+              high_count: c.requirement_run.high_count,
+              mid_count: c.requirement_run.mid_count,
+              low_count: c.requirement_run.low_count,
+              total_issues: c.requirement_run.total_issues,
+              project_name: typeof reportProjectName === "string" ? reportProjectName : null,
+              file: c.requirement_run.file
+                ? {
+                    id: c.requirement_run.file.id,
+                    filename: c.requirement_run.file.filename,
+                    uploaded_at: c.requirement_run.file.uploaded_at.toISOString(),
+                  }
+                : null,
+              user: c.requirement_run.user,
+            }
+          : null,
+        solution: c.solution
+          ? {
+              id: c.solution.id,
+              title: c.solution.title,
+              body: c.solution.body,
+              source: c.solution.source,
+              created_at: c.solution.created_at.toISOString(),
+              file: c.solution.file
+                ? {
+                    id: c.solution.file.id,
+                    filename: c.solution.file.filename,
+                    uploaded_at: c.solution.file.uploaded_at.toISOString(),
+                  }
+                : null,
+            }
+          : null,
+        reviewer: c.reviewer,
+      }}
+    />
+  );
+}
