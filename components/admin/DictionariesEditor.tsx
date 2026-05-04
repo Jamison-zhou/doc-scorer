@@ -115,8 +115,9 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
   const originalText = prettyJson(currentContent);
   const dirty = draft.trim() !== originalText.trim();
 
-  // D1 试点:仅 D4_vague_word 支持"用人话改字典"
-  const supportsTranslate = cur.detector_id === "D4_vague_word";
+  // D1:支持自然语言规则的 detector 白名单 (P5 phase = D4 + D10 flat list,D5 多类别)
+  const TRANSLATABLE = new Set(["D4_vague_word", "D10_empty_reason", "D5_boundary_handling"]);
+  const supportsTranslate = TRANSLATABLE.has(cur.detector_id);
 
   function trySwitchTab(nextId: string): void {
     if (dirty && !confirm("有未保存的改动,确定切换?")) return;
@@ -412,7 +413,8 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
       {translateOpen && supportsTranslate && (
         <TranslateModal
           detectorId={cur.detector_id}
-          currentWords={(currentContent as { words?: string[] })?.words ?? []}
+          detectorLabel={`${cur.id} · ${cur.name}`}
+          currentContent={currentContent}
           onClose={() => setTranslateOpen(false)}
           onApplied={async () => {
             setTranslateOpen(false);
@@ -434,14 +436,53 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
  *   2. preview: patch diff + before/after list + [应用并保存] / [改一下] / [取消]
  *   3. (失败) error banner
  * ============================================================ */
+interface TranslateResult {
+  patch: { added: string[]; removed: string[]; category?: string };
+  preview: { before: string[]; after: string[]; category?: string; nextContent: unknown };
+}
+
+const EXAMPLES_BY_DETECTOR: Record<string, string[]> = {
+  D4_vague_word: [
+    "加『差不多』『大致上』到模糊词列表",
+    "删掉『一些』和『若干』,这两个不模糊",
+    "把所有跟时间相关的模糊词去掉",
+  ],
+  D10_empty_reason: [
+    "加『按用户要求』到 reason 黑名单",
+    "删掉『提升体验』,这个其实合理",
+    "把所有『行业』开头的兜底短语都加进去",
+  ],
+  D5_boundary_handling: [
+    "加『超时回滚』到失败关键词",
+    "把『审批中』加到多用户场景标识",
+    "删掉 read_verbs 里的『搜索』",
+  ],
+};
+
+function summarizeContent(content: unknown): { totalWords: number; categories?: Array<{ name: string; count: number }> } {
+  if (!content || typeof content !== "object") return { totalWords: 0 };
+  const obj = content as Record<string, unknown>;
+  const cats: Array<{ name: string; count: number }> = [];
+  let total = 0;
+  for (const [k, v] of Object.entries(obj)) {
+    if (Array.isArray(v)) {
+      cats.push({ name: k, count: v.length });
+      total += v.length;
+    }
+  }
+  return { totalWords: total, categories: cats.length > 1 ? cats : undefined };
+}
+
 function TranslateModal({
   detectorId,
-  currentWords,
+  detectorLabel,
+  currentContent,
   onClose,
   onApplied,
 }: {
   detectorId: string;
-  currentWords: string[];
+  detectorLabel: string;
+  currentContent: unknown;
   onClose: () => void;
   onApplied: () => void;
 }) {
@@ -449,10 +490,9 @@ function TranslateModal({
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
   const [llmRaw, setLlmRaw] = React.useState<string | null>(null);
-  const [result, setResult] = React.useState<{
-    patch: { added: string[]; removed: string[] };
-    preview: { before: string[]; after: string[] };
-  } | null>(null);
+  const [result, setResult] = React.useState<TranslateResult | null>(null);
+  const summary = React.useMemo(() => summarizeContent(currentContent), [currentContent]);
+  const examples = EXAMPLES_BY_DETECTOR[detectorId] ?? EXAMPLES_BY_DETECTOR.D4_vague_word;
 
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -475,8 +515,8 @@ function TranslateModal({
       });
       const j = (await res.json()) as {
         ok: boolean;
-        patch?: { added: string[]; removed: string[] };
-        preview?: { before: string[]; after: string[] };
+        patch?: TranslateResult["patch"];
+        preview?: TranslateResult["preview"];
         error?: string;
         llm_raw?: string;
       };
@@ -502,7 +542,7 @@ function TranslateModal({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          content: { words: result.preview.after },
+          content: result.preview.nextContent,
           note: `nl: ${instruction.trim().slice(0, 80)}`,
         }),
       });
@@ -554,12 +594,23 @@ function TranslateModal({
             <div className="modal-body">
               <div className="banner info" style={{ marginBottom: 14, alignItems: "flex-start", lineHeight: 1.6 }}>
                 <div>
-                  <b>怎么写指令</b>
+                  <b>{detectorLabel} · 怎么写指令</b>
                   <ul style={{ margin: "6px 0 0 16px", padding: 0, fontSize: 12, color: "var(--ink-2)" }}>
-                    <li>"加『差不多』『大致上』到模糊词列表"</li>
-                    <li>"删掉『一些』和『若干』,这两个不模糊"</li>
-                    <li>"把所有跟时间相关的模糊词去掉"</li>
+                    {examples.map((ex, i) => (
+                      <li key={i}>&quot;{ex}&quot;</li>
+                    ))}
                   </ul>
+                  {summary.categories && (
+                    <div className="muted-2 mono" style={{ fontSize: 11, marginTop: 8 }}>
+                      该字典含 {summary.categories.length} 类:
+                      {summary.categories.map((c, i) => (
+                        <span key={c.name}>
+                          {i > 0 && " · "}
+                          {c.name}({c.count})
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="field">
@@ -567,7 +618,7 @@ function TranslateModal({
                 <textarea
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
-                  placeholder="加『差不多』『大致上』到模糊词列表"
+                  placeholder={examples[0]}
                   style={{
                     width: "100%",
                     minHeight: 90,
@@ -580,7 +631,9 @@ function TranslateModal({
                     outline: "none",
                   }}
                 />
-                <span className="hint">当前字典 {currentWords.length} 个词;LLM 会输出 added/removed patch,你审核后再保存</span>
+                <span className="hint">
+                  当前共 {summary.totalWords} 个词;LLM 输出 added/removed patch,你审核后再保存
+                </span>
               </div>
               {err && (
                 <div className="banner warn" style={{ marginTop: 8 }}>
@@ -622,7 +675,23 @@ function TranslateModal({
               ) : (
                 <>
                   <div style={{ fontSize: 12, color: "var(--ink-2)", marginBottom: 10 }}>
-                    LLM 翻译结果(将 {result.preview.before.length} 个词 → {result.preview.after.length} 个词)
+                    LLM 翻译结果
+                    {result.patch.category && (
+                      <>
+                        ,目标类别{" "}
+                        <span className="mono" style={{
+                          fontSize: 11,
+                          padding: "1px 6px",
+                          background: "var(--accent-soft)",
+                          border: "1px solid var(--accent-line)",
+                          borderRadius: 3,
+                          color: "var(--accent-strong)",
+                        }}>
+                          {result.patch.category}
+                        </span>
+                      </>
+                    )}
+                    (该类别 {result.preview.before.length} → {result.preview.after.length} 个词)
                   </div>
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
