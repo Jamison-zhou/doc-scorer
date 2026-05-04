@@ -58,8 +58,22 @@ export async function runD3OnRequirement(req: Requirement, llm: LLMClient): Prom
     scope: "single",
     affected_seqs: [req.seq],
     evidence: typeof json.evidence === "string" ? json.evidence : "",
-    message: `逻辑不闭环:缺失 ${aspects.length > 0 ? aspects.join("/") : "未知"} 维度`,
+    message:
+      aspects.length > 0
+        ? `这条需求没说清:${aspects.map(aspectLabel).map((s) => `「${s}」`).join("、")}`
+        : `这条需求逻辑不完整,需要补全"谁/何时/做什么/结果"`,
   }];
+}
+
+/** 把 LLM 返的英文 aspect 翻成售前能看懂的中文标签 */
+function aspectLabel(a: string): string {
+  switch (a) {
+    case "actor": return "谁来操作";
+    case "trigger": return "什么时候触发";
+    case "behavior": return "系统做什么";
+    case "result": return "执行后的结果";
+    default: return a;
+  }
 }
 
 export async function runD3Batch(reqs: Requirement[], llm: LLMClient): Promise<Issue[]> {

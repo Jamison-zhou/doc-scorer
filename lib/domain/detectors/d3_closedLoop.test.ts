@@ -26,8 +26,9 @@ describe("D3 LLM detector", () => {
     expect(issues[0].severity).toBe("high");
     expect(issues[0].scope).toBe("single");
     expect(issues[0].affected_seqs).toEqual([5]);
-    expect(issues[0].message).toContain("actor");
-    expect(issues[0].message).toContain("trigger");
+    // 改写后:aspects 翻译成中文标签
+    expect(issues[0].message).toContain("谁来操作");
+    expect(issues[0].message).toContain("什么时候触发");
   });
 
   it("LLM 返回 closed_loop=true → 不报", async () => {

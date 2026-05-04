@@ -43,9 +43,21 @@ export function detectD7Platform(req: Requirement, dict: D7PlatformDict): Issue[
         scope: "single",
         affected_seqs: [req.seq],
         evidence: evidenceByPlatform.get(p) ?? "",
-        message: `描述提及 ${p} 端的功能,但 platforms[] 未声明 ${p}`,
+        message: `描述里提到「${platformLabel(p)}」相关功能,但需求顶部「涉及哪些端」一栏没勾选`,
       });
     }
   });
   return issues;
+}
+
+/** Platform → 售前能看懂的中文标签 */
+function platformLabel(p: Platform): string {
+  switch (p) {
+    case "web": return "网页端";
+    case "mobile": return "移动端 (App / 小程序 / H5)";
+    case "admin-app": return "管理端 App";
+    case "device": return "硬件设备";
+    case "web-ordering": return "网页点餐";
+    default: return p;
+  }
 }

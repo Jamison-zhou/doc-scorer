@@ -37,7 +37,9 @@ describe("D7 端一致性", () => {
     expect(issues[0].severity).toBe("mid");
     expect(issues[0].scope).toBe("single");
     expect(issues[0].affected_seqs).toEqual([3]);
-    expect(issues[0].message).toContain("web");
+    // 改写后:message 用中文标签,但 issue.id 仍含原始 platform 字符串
+    expect(issues[0].message).toContain("网页端");
+    expect(issues[0].id).toContain("_web");
   });
 
   it("description 含'小程序'但 platforms 不含 mobile → 报", () => {
@@ -45,7 +47,8 @@ describe("D7 端一致性", () => {
     const issues = detectD7Platform(req, dict);
     // "小程序" 与 "扫码" 都期望 mobile → 期望 mobile 一次（去重）
     expect(issues).toHaveLength(1);
-    expect(issues[0].message).toContain("mobile");
+    expect(issues[0].message).toContain("移动端");
+    expect(issues[0].id).toContain("_mobile");
   });
 
   it("description 含'后台'且 platforms 含 web → 不报", () => {
@@ -64,7 +67,8 @@ describe("D7 端一致性", () => {
   it("description 含'管理端 App'但 platforms 不含 admin-app → 报 admin-app", () => {
     const req = baseReq({ description: "管理端 App 推送通知", platforms: ["mobile"] });
     const issues = detectD7Platform(req, dict);
-    expect(issues.some((i) => i.message.includes("admin-app"))).toBe(true);
+    expect(issues.some((i) => i.id.endsWith("_admin-app"))).toBe(true);
+    expect(issues.some((i) => i.message.includes("管理端 App"))).toBe(true);
   });
 
   it("多个缺失端 → 每端一条 issue", () => {
@@ -73,7 +77,8 @@ describe("D7 端一致性", () => {
       platforms: [],
     });
     const issues = detectD7Platform(req, dict);
-    const platforms = new Set(issues.flatMap((i) => i.message.match(/web|mobile|device|admin-app|web-ordering/g) || []));
+    // 改写后 message 是中文,改用 issue.id 后缀判定 platform
+    const platforms = new Set(issues.map((i) => i.id.split("_").pop()));
     expect(platforms.has("web")).toBe(true);
     expect(platforms.has("mobile")).toBe(true);
   });
