@@ -19,7 +19,6 @@
     "db:reset": "node scripts/with-node.cjs node_modules/prisma/build/index.js migrate reset --force",
     "db:seed": "node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs prisma/seed.ts",
     "db:studio": "node scripts/with-node.cjs node_modules/prisma/build/index.js studio",
-    "p1:check": "node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runP1AcceptanceCheck.ts",
     "regression": "node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runRegression.ts"
   },
   "prisma": {
