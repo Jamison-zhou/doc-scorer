@@ -96,23 +96,24 @@ export function AdminSidebar() {
       group: "运营",
       items: [
         { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined },
+        { id: "roster", label: "注册花名册", href: "/admin/roster", icon: I.users },
         { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined },
       ],
     },
     {
       group: "调优",
       items: [
-        // P5 简化:字典维护 + Detector 健康度已删 (D2-D10 + 字典体系不再使用,仅留 D1)
         { id: "llm", label: "LLM 配置", href: "/admin/llm", icon: I.llm },
         { id: "samples", label: "样本与回归", href: "/admin/samples", icon: I.sample },
       ],
     },
     {
-      group: "P5",
+      group: "运维",
       items: [
-        { id: "snap", label: "Snapshots", icon: I.snap, p5: true },
-        { id: "usage", label: "用量与账单", icon: I.usage, p5: true },
-        { id: "maint", label: "维护", icon: I.maint, p5: true },
+        { id: "snap", label: "配置快照", href: "/admin/snapshots", icon: I.snap },
+        { id: "usage", label: "用量与账单", href: "/admin/usage", icon: I.usage },
+        { id: "maint", label: "维护", href: "/admin/maintenance", icon: I.maint },
+        { id: "settings", label: "系统设置", href: "/admin/settings", icon: I.detect },
       ],
     },
   ];
