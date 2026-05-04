@@ -23,6 +23,7 @@ import { ReportView } from "./ReportView";
 import { ProgressView } from "./ProgressView";
 import { SolutionAttachSection } from "@/components/business/SolutionAttachSection";
 import type { DetectionReport } from "@/lib/domain/types";
+import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 
 export const metadata = {
   title: "检测报告 · doc-scorer",
@@ -43,6 +44,7 @@ export default async function ReportPage({ params }: PageProps) {
       status: true,
       detection_report: true,
       extracted_text: true,
+      holistic_report: true,
       error_message: true,
       completed_at: true,
       high_count: true,
@@ -88,6 +90,7 @@ export default async function ReportPage({ params }: PageProps) {
               completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
               filename={run.file.filename}
               extractedText={run.extracted_text}
+              holisticReport={run.holistic_report as unknown as HolisticReviewReport | null}
             />
             {isOwner && (
               <SolutionAttachSection

@@ -19,6 +19,8 @@ import * as React from "react";
 import type { DetectionReport, Issue, Severity } from "@/lib/domain/types";
 import { IssueItem } from "./IssueItem";
 import { DocumentAnnotatedView } from "./DocumentAnnotatedView";
+import { HolisticReviewView } from "./HolisticReviewView";
+import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 import { useCountUp } from "./useCountUp";
 
 interface Props {
@@ -29,6 +31,8 @@ interface Props {
   /** P5 Phase A: pipeline 解析后的 docx 全文,给"Word 批注式"文档视角用。
    *  null 时降级到原 DocumentEvidenceRow 摘抄列表(老 run 没存全文) */
   extractedText: string | null;
+  /** P5 Phase A: D0 综述报告 (Layer 2),null 时综述 tab 不显示 */
+  holisticReport: HolisticReviewReport | null;
 }
 
 const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
@@ -39,15 +43,43 @@ function fmtFull(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-type ViewMode = "analysis" | "document";
+type ViewMode = "review" | "document";
 
-export function ReportView({ runId, report, completedAt, filename, extractedText }: Props) {
+export function ReportView({ runId, report, completedAt, filename, extractedText, holisticReport }: Props) {
   const high = useCountUp(report.meta.severity_counts.high);
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
 
-  /* ---- view mode (P5 用户痛点:Word 批注式查看) ---- */
-  const [viewMode, setViewMode] = React.useState<ViewMode>("analysis");
+  /* ---- view mode: 综述(默认) / 文档批注 ---- */
+  const [viewMode, setViewMode] = React.useState<ViewMode>(holisticReport ? "review" : "document");
+
+  /* ---- 跨 tab 跳转: 综述里点"→ 跳到原文" → 切到 document tab + 滚到对应 mark ---- */
+  const [pendingJumpId, setPendingJumpId] = React.useState<string | null>(null);
+  function handleJumpToAnchor(issueId: string): void {
+    setViewMode("document");
+    setPendingJumpId(issueId);
+  }
+  // 切换到 document tab 后等下一帧再 scroll
+  React.useEffect(() => {
+    if (viewMode !== "document" || !pendingJumpId) return;
+    const t = setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-issue-mark="${CSS.escape(pendingJumpId)}"]`,
+      );
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        // 短暂高亮一下
+        el.style.outline = "3px solid var(--accent-strong)";
+        el.style.outlineOffset = "2px";
+        setTimeout(() => {
+          el.style.outline = "";
+          el.style.outlineOffset = "";
+        }, 1500);
+      }
+      setPendingJumpId(null);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [viewMode, pendingJumpId]);
 
   /* ---- detector filter ---- */
   const detectorList = React.useMemo(() => collectDetectors(report), [report]);
@@ -190,16 +222,18 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
           paddingBottom: 0,
         }}
       >
-        <ViewTab active={viewMode === "analysis"} onClick={() => setViewMode("analysis")}>
-          ⊞ 分析视角
-        </ViewTab>
+        {holisticReport && (
+          <ViewTab active={viewMode === "review"} onClick={() => setViewMode("review")}>
+            📝 综述审查
+          </ViewTab>
+        )}
         <ViewTab active={viewMode === "document"} onClick={() => setViewMode("document")}>
-          ▤ 文档视角
+          📄 文档批注
         </ViewTab>
         <span className="muted-2" style={{ fontSize: 11, marginLeft: 12 }}>
-          {viewMode === "analysis"
-            ? "按 detector 类别 + severity 列表"
-            : "按需求章节聚合,贴近 Word 批注 — 看到原句 + 旁边的标注 + 改写建议"}
+          {viewMode === "review"
+            ? "全文综述 + 主题分组 + 后果论证 (LLM 通读结果)"
+            : "原文全文 + 内联高亮 + 右侧批注气泡 (Word 批注风格)"}
         </span>
       </div>
 
@@ -242,52 +276,8 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
         </button>
       </div>
 
-      {/* 主区:两种视角 */}
-      <div
-        style={{
-          marginTop: 24,
-          display: "grid",
-          gridTemplateColumns: viewMode === "document" ? "200px 1fr" : "220px 1fr",
-          gap: 24,
-          alignItems: "flex-start",
-        }}
-      >
-        {/* 左 sticky 需求 nav */}
-        <aside style={{ position: "sticky", top: 72, alignSelf: "flex-start" }}>
-          <h3
-            style={{
-              fontSize: 10.5,
-              fontWeight: 600,
-              color: "var(--ink-3)",
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
-              marginBottom: 8,
-            }}
-          >
-            需求清单
-          </h3>
-          <nav>
-            {report.global_warnings.length > 0 && (
-              <NavItem
-                active={activeSeq === "global"}
-                label="跨需求问题"
-                onClick={() => jumpTo("global")}
-                badge={<MiniSev sevs={rolledSev(report.global_warnings)} />}
-              />
-            )}
-            {report.requirement_groups.map((g) => (
-              <NavItem
-                key={g.seq}
-                active={activeSeq === g.seq}
-                label={`${g.seq}. ${g.name}`}
-                onClick={() => jumpTo(g.seq)}
-                badge={<MiniSev sevs={g.severity_counts} />}
-              />
-            ))}
-          </nav>
-        </aside>
-
-        {/* 主区 */}
+      {/* 主区:综述 / 文档批注 (P5 Phase A 简化:移除原 sticky 章节 nav) */}
+      <div style={{ marginTop: 24 }}>
         <section style={{ minWidth: 0 }}>
           {viewMode === "document" ? (
             <DocumentView
@@ -298,107 +288,12 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
               setRef={setRef}
               extractedText={extractedText}
             />
+          ) : holisticReport ? (
+            <HolisticReviewView report={holisticReport} onJumpToAnchor={handleJumpToAnchor} />
           ) : (
-          <>
-          {(() => {
-            const visGW = report.global_warnings.filter((i) => passes(i.detector));
-            if (visGW.length === 0) return null;
-            return (
-              <article
-                ref={(el) => setRef("global", el)}
-                data-section-id="global"
-                style={{ marginBottom: 32, scrollMarginTop: 80 }}
-              >
-                <header style={{ marginBottom: 12 }}>
-                  <h2
-                    style={{
-                      fontSize: 16,
-                      fontWeight: 600,
-                      letterSpacing: "-0.01em",
-                      color: "var(--ink)",
-                      margin: 0,
-                    }}
-                  >
-                    跨需求问题
-                  </h2>
-                  <p className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                    影响多个需求的全局性问题(主要来自 D2 术语漂移)
-                    {filterActive && ` · 显示 ${visGW.length} / ${report.global_warnings.length}`}
-                  </p>
-                </header>
-                <div className="panel" style={{ padding: "4px 16px" }}>
-                  {visGW.map((issue) => (
-                    <IssueItem key={issue.id} runId={runId} issue={issue} />
-                  ))}
-                </div>
-              </article>
-            );
-          })()}
-
-          {report.requirement_groups.map((g) => {
-            const visIssues = g.issues.filter((i) => passes(i.detector));
-            // filter 激活时,无可见 issue 的 group 整体隐藏
-            if (filterActive && visIssues.length === 0) return null;
-            return (
-              <article
-                key={g.seq}
-                ref={(el) => setRef(g.seq, el)}
-                data-section-id={g.seq}
-                style={{ marginBottom: 32, scrollMarginTop: 80 }}
-              >
-                <header
-                  style={{
-                    marginBottom: 12,
-                    display: "flex",
-                    alignItems: "baseline",
-                    justifyContent: "space-between",
-                    gap: 12,
-                  }}
-                >
-                  <h2
-                    style={{
-                      fontSize: 16,
-                      fontWeight: 600,
-                      letterSpacing: "-0.01em",
-                      color: "var(--ink)",
-                      margin: 0,
-                    }}
-                  >
-                    <span
-                      className="mono"
-                      style={{
-                        color: "var(--ink-3)",
-                        marginRight: 6,
-                        fontVariantNumeric: "tabular-nums",
-                        fontWeight: 500,
-                      }}
-                    >
-                      {g.seq}.
-                    </span>
-                    {g.name}
-                    {filterActive && g.issues.length !== visIssues.length && (
-                      <span className="muted" style={{ fontSize: 11.5, fontWeight: 400, marginLeft: 8 }}>
-                        ({visIssues.length} / {g.issues.length})
-                      </span>
-                    )}
-                  </h2>
-                  <MiniSev sevs={g.severity_counts} />
-                </header>
-                {visIssues.length === 0 ? (
-                  <p className="muted" style={{ fontSize: 12, padding: "12px 4px" }}>
-                    本需求未发现问题
-                  </p>
-                ) : (
-                  <div className="panel" style={{ padding: "4px 16px" }}>
-                    {visIssues.map((issue) => (
-                      <IssueItem key={issue.id} runId={runId} issue={issue} />
-                    ))}
-                  </div>
-                )}
-              </article>
-            );
-          })}
-          </>
+            <div className="muted" style={{ fontSize: 12.5, padding: "40px 20px", textAlign: "center" }}>
+              本次检测未生成综述报告 (LLM 综述失败或老 run 没数据)。请切到「文档批注」tab 查看。
+            </div>
           )}
         </section>
       </div>

@@ -43,7 +43,7 @@
 import { db } from "./db";
 import { getStorage } from "./storage";
 import { parseDocument } from "./docParser";
-import { runDetectionPipeline } from "@/lib/domain/pipeline";
+import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
 import {
   createLLMFromActiveConfig,
   type LLMClient,
@@ -146,8 +146,8 @@ export async function processDetectionJob(
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
     const llm = bindLLMToRun(baseLlm, job.runId, bucket);
 
-    // Step 6:跑 P2 pipeline
-    const report = await runDetectionPipeline(parsed.text, llm);
+    // Step 6:跑 P2 pipeline (含 P5 Phase A 三层架构 Layer 2 D0 综述)
+    const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm);
 
     // Step 7:聚合 token 用量(spec §4.2 LLMCallTrace 表)
     const tokenAgg = await db.lLMCallTrace.aggregate({
@@ -172,6 +172,10 @@ export async function processDetectionJob(
         total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
         // P5 Phase A: 持久化 docx 全文,给"Word 批注式"文档视角用
         extracted_text: parsed.text,
+        // P5 Phase A: D0 综述报告 (Layer 2),失败/跳过时不写(列默认 NULL)
+        ...(holisticReport
+          ? { holistic_report: holisticReport as unknown as object }
+          : {}),
       },
     });
 

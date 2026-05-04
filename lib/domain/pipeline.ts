@@ -4,8 +4,15 @@ import { runCodeDetectors, runLLMDetectors, loadDictsFromConfigStore } from "./d
 import type { CodeDetectorDicts } from "./detectors";
 import { aggregateReport } from "./aggregator";
 import { applyRewrites } from "./rewriter";
+import { runD0HolisticReview, type HolisticReviewReport } from "./detectors/d0_holisticReview";
 import type { LLMClient } from "@/lib/platform/llm";
-import type { DetectionReport } from "./types";
+import type { DetectionReport, Issue } from "./types";
+
+export interface PipelineResult {
+  report: DetectionReport;
+  /** P5 Phase A: D0 综述报告 (Layer 2),失败/跳过时为 null */
+  holisticReport: HolisticReviewReport | null;
+}
 
 /**
  * 端到端检测流水线(spec §2.2)。
@@ -20,6 +27,23 @@ export async function runDetectionPipeline(
   llm: LLMClient,
   dicts?: CodeDetectorDicts
 ): Promise<DetectionReport> {
+  const r = await runDetectionPipelineFull(rawText, llm, dicts);
+  return r.report;
+}
+
+/**
+ * 含 D0 综述的完整 pipeline (P5 Phase A 三层架构)
+ *   - Layer 1 (D1~D10) 跑出 issue 列表 (规则/LLM 细粒度)
+ *   - Layer 2 (D0) 拿全文 + Layer 1 issues 综合写"专家审稿报告"
+ *   - 返回 { report, holisticReport },上游 (worker) 分别落 detection_report 和 holistic_report
+ *
+ * D0 失败/跳过 → holisticReport=null,主 report 不受影响
+ */
+export async function runDetectionPipelineFull(
+  rawText: string,
+  llm: LLMClient,
+  dicts?: CodeDetectorDicts
+): Promise<PipelineResult> {
   const t0 = Date.now();
 
   const resolvedDicts = dicts ?? (await loadDictsFromConfigStore());
@@ -35,13 +59,29 @@ export async function runDetectionPipeline(
   const llmIssues = await runLLMDetectors(extracted.requirements, llm);
   llmCalls += extracted.requirements.length;
 
-  // Stage 4(聚合)——P1 aggregateReport 签名为 (doc, issues, meta)，meta 必传
+  // Stage 4(聚合)
   const report = aggregateReport(extracted, [...codeIssues, ...llmIssues], {
     llm_calls: llmCalls,
     elapsed_ms: Date.now() - t0,
   });
 
-  // Stage 5(改写填空)——applyRewrites 内部 += report.meta.llm_calls 与 elapsed_ms
+  // Stage 5(改写填空)
   await applyRewrites(report, llm);
-  return report;
+
+  // Stage 6(D0 综述,Layer 2) — 拿 Layer 1 全部 issue + 全文综合
+  const allLayer1Issues: Issue[] = [
+    ...report.global_warnings,
+    ...report.requirement_groups.flatMap((g) => g.issues),
+  ];
+  const holisticReport = await runD0HolisticReview(
+    rawText,
+    allLayer1Issues,
+    report.project_name,
+    llm,
+  );
+  if (holisticReport) {
+    report.meta.llm_calls += 1;
+  }
+
+  return { report, holisticReport };
 }

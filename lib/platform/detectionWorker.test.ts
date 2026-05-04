@@ -57,10 +57,11 @@ vi.mock("./docParser", () => {
   };
 });
 
-// ---- mock P2 pipeline ----
+// ---- mock P2 pipeline (含 P5 Phase A D0) ----
 vi.mock("@/lib/domain/pipeline", () => {
   return {
     runDetectionPipeline: vi.fn(),
+    runDetectionPipelineFull: vi.fn(),
   };
 });
 
@@ -91,7 +92,7 @@ import {
 import { db } from "./db";
 import { getStorage } from "./storage";
 import { parseDocument } from "./docParser";
-import { runDetectionPipeline } from "@/lib/domain/pipeline";
+import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
 import { notifyAdmin } from "./notifier";
 import { _resetDetectionQueueSingletonForTest } from "./queue";
 
@@ -103,7 +104,7 @@ const mockTraceAgg = db.lLMCallTrace.aggregate as unknown as ReturnType<typeof v
 const mockCaseCreate = db.projectCase.create as unknown as ReturnType<typeof vi.fn>;
 const mockGetStorage = getStorage as unknown as ReturnType<typeof vi.fn>;
 const mockParse = parseDocument as unknown as ReturnType<typeof vi.fn>;
-const mockPipeline = runDetectionPipeline as unknown as ReturnType<typeof vi.fn>;
+const mockPipeline = runDetectionPipelineFull as unknown as ReturnType<typeof vi.fn>;
 const mockNotify = notifyAdmin as unknown as ReturnType<typeof vi.fn>;
 
 /** 测试 helper:noop bucket(不限流,记录 consume 调用次数) */
@@ -171,16 +172,19 @@ beforeEach(() => {
   });
   mockParse.mockResolvedValue({ text: "需求一:用户管理。", format: "docx" });
   mockPipeline.mockResolvedValue({
-    project_name: "测试",
-    global_warnings: [],
-    requirement_groups: [],
-    meta: {
-      total_issues: 3,
-      severity_counts: { high: 1, mid: 1, low: 1 },
-      elapsed_ms: 100,
-      llm_calls: 2,
-      detector_versions: {},
+    report: {
+      project_name: "测试",
+      global_warnings: [],
+      requirement_groups: [],
+      meta: {
+        total_issues: 3,
+        severity_counts: { high: 1, mid: 1, low: 1 },
+        elapsed_ms: 100,
+        llm_calls: 2,
+        detector_versions: {},
+      },
     },
+    holisticReport: null,
   });
 });
 
@@ -238,16 +242,19 @@ describe("processDetectionJob — 成功流程", () => {
         traceContext: { stage: "d3", seq: 1 },
       });
       return {
-        project_name: "x",
-        global_warnings: [],
-        requirement_groups: [],
-        meta: {
-          total_issues: 0,
-          severity_counts: { high: 0, mid: 0, low: 0 },
-          elapsed_ms: 0,
-          llm_calls: 2,
-          detector_versions: {},
+        report: {
+          project_name: "x",
+          global_warnings: [],
+          requirement_groups: [],
+          meta: {
+            total_issues: 0,
+            severity_counts: { high: 0, mid: 0, low: 0 },
+            elapsed_ms: 0,
+            llm_calls: 2,
+            detector_versions: {},
+          },
         },
+        holisticReport: null,
       };
     });
 
@@ -285,16 +292,19 @@ describe("processDetectionJob — 成功流程", () => {
       mockPipeline.mockImplementation(async (_text: string, llm: LLMClient) => {
         await llm.call({ system: "s", user: "u", traceContext: { stage: "extract" } });
         return {
-          project_name: "x",
-          global_warnings: [],
-          requirement_groups: [],
-          meta: {
-            total_issues: 0,
-            severity_counts: { high: 0, mid: 0, low: 0 },
-            elapsed_ms: 0,
-            llm_calls: 1,
-            detector_versions: {},
+          report: {
+            project_name: "x",
+            global_warnings: [],
+            requirement_groups: [],
+            meta: {
+              total_issues: 0,
+              severity_counts: { high: 0, mid: 0, low: 0 },
+              elapsed_ms: 0,
+              llm_calls: 1,
+              detector_versions: {},
+            },
           },
+          holisticReport: null,
         };
       });
 
@@ -496,16 +506,19 @@ describe("queueBootstrap — restart recovery + idempotent", () => {
 describe("processDetectionJob — Phase A 知识库自动归档", () => {
   it("high_count===0 完成 → 自动建 ProjectCase(draft + auto)", async () => {
     mockPipeline.mockResolvedValue({
-      project_name: "国电南瑞",
-      global_warnings: [],
-      requirement_groups: [],
-      meta: {
-        total_issues: 2,
-        severity_counts: { high: 0, mid: 1, low: 1 },
-        elapsed_ms: 100,
-        llm_calls: 1,
-        detector_versions: {},
+      report: {
+        project_name: "国电南瑞",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 2,
+          severity_counts: { high: 0, mid: 1, low: 1 },
+          elapsed_ms: 100,
+          llm_calls: 1,
+          detector_versions: {},
+        },
       },
+      holisticReport: null,
     });
     mockFileFind.mockResolvedValue({
       id: JOB.fileId,
@@ -542,16 +555,19 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
 
   it("case create 抛错 (重跑 unique 冲突) → 只 warn,主流程仍 completed", async () => {
     mockPipeline.mockResolvedValue({
-      project_name: "x",
-      global_warnings: [],
-      requirement_groups: [],
-      meta: {
-        total_issues: 0,
-        severity_counts: { high: 0, mid: 0, low: 0 },
-        elapsed_ms: 50,
-        llm_calls: 1,
-        detector_versions: {},
+      report: {
+        project_name: "x",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 0,
+          severity_counts: { high: 0, mid: 0, low: 0 },
+          elapsed_ms: 50,
+          llm_calls: 1,
+          detector_versions: {},
+        },
       },
+      holisticReport: null,
     });
     mockCaseCreate.mockRejectedValue(
       new Error("Unique constraint failed on the fields: (`requirement_run_id`)")
