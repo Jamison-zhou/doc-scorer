@@ -88,12 +88,13 @@ function CaseCell({
     }
     return <span className="muted-2" style={{ fontSize: 11 }}>—</span>;
   }
+  // 链接到 run 详情(售前能进),不能链接到 /admin/cases/[id](售前会被拒)
   return (
     <Link
-      href={`/admin/cases/${caseInfo.caseId}`}
+      href={`/detect/${run.runId}`}
       style={{ textDecoration: "none", display: "inline-flex", gap: 6, alignItems: "center" }}
       onClick={(e) => e.stopPropagation()}
-      title={`查看案例详情 (admin only)`}
+      title={`案例已归档 (查看检测报告)`}
     >
       <span
         style={{

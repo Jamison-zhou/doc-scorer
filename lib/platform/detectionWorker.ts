@@ -182,10 +182,19 @@ export async function processDetectionJob(
       },
     });
 
-    // Step 9:Phase A 知识库 — lint 通过(high_count===0)自动归档为 ProjectCase(draft)
-    // 决策 P-1: requirement_run_id 是 @unique,重跑同 run 已有 case 时由 unique 顶住,
-    // catch 后 warn 不阻断主流程(失败也不抛,detection 仍算 completed)
-    if ((report.meta.severity_counts.high ?? 0) === 0) {
+    // Step 9:lint 通过自动归档为 ProjectCase(draft)
+    // P5 简化后判据更新:
+    //   优先看 D0 综述 high-sev item 数 == 0 → 通过(D0 是产品主舞台)
+    //   如果 D0 跳过/失败 (holisticReport=null),fallback 到老判据 D1 high_count===0
+    //   这样大部分纯 D1 数值矛盾(轻微)都不阻止归档
+    const d0HighCount = holisticReport
+      ? holisticReport.themes
+          .flatMap((t) => t.items)
+          .filter((i) => i.severity === "high").length
+      : null;
+    const passByD0 = d0HighCount !== null && d0HighCount === 0;
+    const passByD1Fallback = d0HighCount === null && (report.meta.severity_counts.high ?? 0) === 0;
+    if (passByD0 || passByD1Fallback) {
       await db.projectCase
         .create({
           data: {
