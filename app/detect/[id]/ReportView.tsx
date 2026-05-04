@@ -35,10 +35,15 @@ function fmtFull(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+type ViewMode = "analysis" | "document";
+
 export function ReportView({ runId, report, completedAt, filename }: Props) {
   const high = useCountUp(report.meta.severity_counts.high);
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
+
+  /* ---- view mode (P5 用户痛点:Word 批注式查看) ---- */
+  const [viewMode, setViewMode] = React.useState<ViewMode>("analysis");
 
   /* ---- detector filter ---- */
   const detectorList = React.useMemo(() => collectDetectors(report), [report]);
@@ -170,8 +175,32 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
         </p>
       </section>
 
-      {/* Toolbar: detector filter + copy markdown */}
-      <div className="filter-bar" style={{ marginTop: 16, marginBottom: 0 }}>
+      {/* View mode tab */}
+      <div
+        style={{
+          marginTop: 18,
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          borderBottom: "1px solid var(--line)",
+          paddingBottom: 0,
+        }}
+      >
+        <ViewTab active={viewMode === "analysis"} onClick={() => setViewMode("analysis")}>
+          ⊞ 分析视角
+        </ViewTab>
+        <ViewTab active={viewMode === "document"} onClick={() => setViewMode("document")}>
+          ▤ 文档视角
+        </ViewTab>
+        <span className="muted-2" style={{ fontSize: 11, marginLeft: 12 }}>
+          {viewMode === "analysis"
+            ? "按 detector 类别 + severity 列表"
+            : "按需求章节聚合,贴近 Word 批注 — 看到原句 + 旁边的标注 + 改写建议"}
+        </span>
+      </div>
+
+      {/* Toolbar: detector filter + copy markdown (两个视角都用) */}
+      <div className="filter-bar" style={{ marginTop: 0, marginBottom: 0 }}>
         <span className="muted" style={{ fontSize: 11.5 }}>按 detector</span>
         <div className="chip-row">
           {detectorList.map((d) => (
@@ -209,12 +238,12 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
         </button>
       </div>
 
-      {/* 三栏 */}
+      {/* 主区:两种视角 */}
       <div
         style={{
           marginTop: 24,
           display: "grid",
-          gridTemplateColumns: "220px 1fr",
+          gridTemplateColumns: viewMode === "document" ? "200px 1fr" : "220px 1fr",
           gap: 24,
           alignItems: "flex-start",
         }}
@@ -256,6 +285,16 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
 
         {/* 主区 */}
         <section style={{ minWidth: 0 }}>
+          {viewMode === "document" ? (
+            <DocumentView
+              runId={runId}
+              report={report}
+              passes={passes}
+              filterActive={filterActive}
+              setRef={setRef}
+            />
+          ) : (
+          <>
           {(() => {
             const visGW = report.global_warnings.filter((i) => passes(i.detector));
             if (visGW.length === 0) return null;
@@ -354,9 +393,333 @@ export function ReportView({ runId, report, completedAt, filename }: Props) {
               </article>
             );
           })}
+          </>
+          )}
         </section>
       </div>
     </main>
+  );
+}
+
+/* ============================================================
+ * ViewTab + DocumentView —— 文档视角(P5 用户痛点 #1)
+ * ============================================================ */
+function ViewTab({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        background: "transparent",
+        border: 0,
+        padding: "8px 14px",
+        fontSize: 13,
+        fontWeight: active ? 600 : 500,
+        color: active ? "var(--ink)" : "var(--ink-3)",
+        cursor: "pointer",
+        borderBottom: active ? "2px solid var(--ink)" : "2px solid transparent",
+        marginBottom: -1,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface DocumentViewProps {
+  runId: string;
+  report: DetectionReport;
+  passes: (det: string) => boolean;
+  filterActive: boolean;
+  setRef: (id: number | "global", el: HTMLElement | null) => void;
+}
+
+const SEV_COLOR: Record<Severity, string> = {
+  high: "var(--high)",
+  mid: "oklch(0.55 0.14 80)",
+  low: "var(--ink-mute)",
+};
+const SEV_BG: Record<Severity, string> = {
+  high: "var(--high-soft)",
+  mid: "var(--mid-soft)",
+  low: "var(--low-soft)",
+};
+
+function DocumentView({ runId, report, passes, filterActive, setRef }: DocumentViewProps) {
+  const visGW = report.global_warnings.filter((i) => passes(i.detector));
+  return (
+    <div>
+      {visGW.length > 0 && (
+        <article
+          ref={(el) => setRef("global", el)}
+          data-section-id="global"
+          style={{ marginBottom: 28, scrollMarginTop: 80 }}
+        >
+          <div style={{ marginBottom: 8 }}>
+            <span
+              className="mono"
+              style={{
+                fontSize: 11,
+                color: "var(--ink-3)",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+              }}
+            >
+              跨需求 · GLOBAL
+            </span>
+          </div>
+          <div className="panel" style={{ padding: "16px 20px" }}>
+            {visGW.map((iss) => (
+              <DocumentEvidenceRow key={iss.id} runId={runId} issue={iss} />
+            ))}
+          </div>
+        </article>
+      )}
+
+      {report.requirement_groups.map((g) => {
+        const visIssues = g.issues.filter((i) => passes(i.detector));
+        if (filterActive && visIssues.length === 0) return null;
+        return (
+          <article
+            key={g.seq}
+            ref={(el) => setRef(g.seq, el)}
+            data-section-id={g.seq}
+            style={{ marginBottom: 28, scrollMarginTop: 80 }}
+          >
+            <header style={{ marginBottom: 8, display: "flex", alignItems: "baseline", gap: 10 }}>
+              <h3
+                style={{
+                  fontSize: 14,
+                  fontWeight: 600,
+                  letterSpacing: "-0.005em",
+                  color: "var(--ink)",
+                  margin: 0,
+                }}
+              >
+                <span
+                  className="mono"
+                  style={{
+                    color: "var(--ink-3)",
+                    marginRight: 8,
+                    fontWeight: 500,
+                  }}
+                >
+                  §{g.seq}
+                </span>
+                {g.name}
+              </h3>
+              <span style={{ marginLeft: "auto" }}>
+                <SevMiniInline sevs={g.severity_counts} />
+              </span>
+            </header>
+
+            {visIssues.length === 0 ? (
+              <p
+                className="muted"
+                style={{
+                  fontSize: 12,
+                  padding: "16px 20px",
+                  background: "var(--ok-soft)",
+                  border: "1px solid oklch(0.85 0.05 150)",
+                  borderRadius: "var(--r-md)",
+                  color: "var(--ok)",
+                  margin: 0,
+                }}
+              >
+                ✓ 本章节未发现问题
+              </p>
+            ) : (
+              <div className="panel" style={{ padding: "12px 20px" }}>
+                {visIssues.map((iss) => (
+                  <DocumentEvidenceRow key={iss.id} runId={runId} issue={iss} />
+                ))}
+              </div>
+            )}
+          </article>
+        );
+      })}
+
+      <p className="muted-2" style={{ fontSize: 11, marginTop: 14, lineHeight: 1.6 }}>
+        💡 文档视角:每条原句旁边的标注 + 改写建议;打开你的 docx,对照本页一段一段改。
+      </p>
+    </div>
+  );
+}
+
+function DocumentEvidenceRow({ runId, issue }: { runId: string; issue: Issue }) {
+  const [copied, setCopied] = React.useState(false);
+  const [marked, setMarked] = React.useState(false);
+
+  async function copySuggestion(): Promise<void> {
+    if (!issue.suggestion) return;
+    try {
+      await navigator.clipboard.writeText(issue.suggestion);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    } catch {
+      /* noop */
+    }
+  }
+
+  async function markFp(): Promise<void> {
+    if (marked) return;
+    setMarked(true);
+    try {
+      await fetch(`/api/detect/${runId}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ issueId: issue.id, isFalsePositive: true }),
+      });
+    } catch {
+      setMarked(false);
+    }
+  }
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        padding: "12px 0",
+        borderBottom: "1px solid var(--line)",
+        opacity: marked ? 0.45 : 1,
+        transition: "opacity 200ms",
+      }}
+    >
+      {/* 原句 — 引用风格,左侧 sev 色条 */}
+      <blockquote
+        style={{
+          margin: 0,
+          padding: "10px 14px",
+          borderLeft: `3px solid ${SEV_COLOR[issue.severity]}`,
+          background: SEV_BG[issue.severity],
+          borderRadius: "0 var(--r) var(--r) 0",
+          fontSize: 13,
+          lineHeight: 1.7,
+          color: "var(--ink)",
+          fontFamily: "var(--font-mono)",
+          textDecoration: marked ? "line-through" : "none",
+        }}
+      >
+        「{issue.evidence || "(无原文摘录)"}」
+      </blockquote>
+
+      {/* 标注 chip + message + suggestion */}
+      <div style={{ marginTop: 8, display: "flex", gap: 10, alignItems: "flex-start" }}>
+        <span
+          style={{
+            flexShrink: 0,
+            fontSize: 10,
+            fontFamily: "var(--font-mono)",
+            fontWeight: 600,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            padding: "2px 6px",
+            borderRadius: 3,
+            color: SEV_COLOR[issue.severity],
+            background: SEV_BG[issue.severity],
+            whiteSpace: "nowrap",
+            marginTop: 2,
+          }}
+        >
+          {issue.severity === "high" ? "HIGH" : issue.severity === "mid" ? "MED" : "LOW"} · {issue.detector.split("_")[0]}
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 12.5, color: "var(--ink-2)", lineHeight: 1.55 }}>
+            {issue.message}
+          </div>
+          {issue.suggestion && (
+            <div
+              style={{
+                marginTop: 6,
+                padding: "8px 10px",
+                background: "var(--accent-soft)",
+                border: "1px solid var(--accent-line)",
+                borderRadius: "var(--r)",
+                fontSize: 12.5,
+                color: "var(--ink)",
+                lineHeight: 1.55,
+                display: "flex",
+                gap: 8,
+                alignItems: "flex-start",
+              }}
+            >
+              <span
+                style={{
+                  flexShrink: 0,
+                  fontSize: 10,
+                  fontFamily: "var(--font-mono)",
+                  fontWeight: 600,
+                  color: "var(--ink-3)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  marginTop: 2,
+                }}
+              >
+                💡 建议
+              </span>
+              <div style={{ flex: 1 }}>{issue.suggestion}</div>
+              <button
+                type="button"
+                onClick={copySuggestion}
+                style={{
+                  flexShrink: 0,
+                  background: "transparent",
+                  border: 0,
+                  cursor: "pointer",
+                  fontSize: 11,
+                  color: copied ? "var(--ok)" : "var(--ink-3)",
+                  padding: "2px 6px",
+                  borderRadius: 3,
+                }}
+                title={copied ? "已复制" : "复制建议"}
+              >
+                {copied ? "✓" : "复制"}
+              </button>
+            </div>
+          )}
+        </div>
+        {!marked && (
+          <button
+            type="button"
+            onClick={markFp}
+            style={{
+              flexShrink: 0,
+              fontSize: 10.5,
+              color: "var(--ink-mute)",
+              background: "transparent",
+              border: 0,
+              padding: "2px 6px",
+              cursor: "pointer",
+              marginTop: 2,
+            }}
+            title="标为误报"
+          >
+            标误报
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SevMiniInline({ sevs }: { sevs: { high: number; mid: number; low: number } }) {
+  if (sevs.high === 0 && sevs.mid === 0 && sevs.low === 0) {
+    return <span className="muted-2" style={{ fontSize: 10.5 }}>—</span>;
+  }
+  return (
+    <span className="sev-mini">
+      <span className={`h ${sevs.high === 0 ? "zero" : ""}`}>H {sevs.high}</span>
+      <span className={`m ${sevs.mid === 0 ? "zero" : ""}`}>M {sevs.mid}</span>
+      <span className={`l ${sevs.low === 0 ? "zero" : ""}`}>L {sevs.low}</span>
+    </span>
   );
 }
 
