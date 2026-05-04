@@ -11,7 +11,6 @@ import { promises as fs } from "node:fs";
 import { parseDocument } from "../lib/platform/docParser";
 import { createLLMFromEnv } from "../lib/platform/llm";
 import { runDetectionPipeline } from "../lib/domain/pipeline";
-import { DEFAULT_DICTS } from "../lib/domain/detectors/defaults";
 
 const RUNS = 8;
 const STD_THRESHOLD = 2;
@@ -44,7 +43,7 @@ async function main() {
   for (let i = 0; i < RUNS; i++) {
     const tRun = Date.now();
     const llm = createLLMFromEnv();
-    const report = await runDetectionPipeline(rawText, llm, DEFAULT_DICTS);
+    const report = await runDetectionPipeline(rawText, llm);
     const total =
       report.global_warnings.length +
       report.requirement_groups.reduce((s, g) => s + g.issues.length, 0);

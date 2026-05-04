@@ -1,7 +1,13 @@
 // lib/domain/pipeline.ts
+//
+// P5 简化(2026-05-04):产品方向定型为"D0 全文 LLM 综述给售前看",字典化的
+// D2/D3/D4/D5/D6/D7/D10 detector 跟 D0 输出大量重叠 → 一并砍掉,只留:
+//   - D1 数值一致性 (规则强项,LLM 算数不准,保留)
+//   - D0 全文综述 (Layer 2 主舞台)
+//
+// applyRewrites 仍保留: D1 issue 也需要 LLM 给"具体改写建议"(数值矛盾改成什么)。
 import { extractDocument } from "./extractor";
-import { runCodeDetectors, runLLMDetectors, loadDictsFromConfigStore } from "./detectors";
-import type { CodeDetectorDicts } from "./detectors";
+import { detectD1NumericConsistency } from "./detectors/d1_numericConsistency";
 import { aggregateReport } from "./aggregator";
 import { applyRewrites } from "./rewriter";
 import { runD0HolisticReview, type HolisticReviewReport } from "./detectors/d0_holisticReview";
@@ -22,70 +28,55 @@ export interface PipelineFullOptions {
 }
 
 /**
- * 端到端检测流水线(spec §2.2)。
- *   rawText → extract → 代码 detectors + D3 → aggregate → rewrite → DetectionReport
+ * 端到端检测流水线(spec §2.2 简化版)。
+ *   rawText → extract → D1 数值规则 → aggregate → rewrite → D0 综述 → DetectionReport
  *
  * 共享 helper:供 app/api/detect/route.ts 与 scripts/runRegression.ts 共用。
- *
- * @param dicts 可选。不传则从 configStore 加载(生产路径);传则用 fixture(测试路径)。
  */
 export async function runDetectionPipeline(
   rawText: string,
   llm: LLMClient,
-  dicts?: CodeDetectorDicts
 ): Promise<DetectionReport> {
-  const r = await runDetectionPipelineFull(rawText, llm, dicts);
+  const r = await runDetectionPipelineFull(rawText, llm);
   return r.report;
 }
 
 /**
- * 含 D0 综述的完整 pipeline (P5 Phase A 三层架构)
- *   - Layer 1 (D1~D10) 跑出 issue 列表 (规则/LLM 细粒度)
- *   - Layer 2 (D0) 拿全文 + Layer 1 issues 综合写"专家审稿报告"
- *   - 返回 { report, holisticReport },上游 (worker) 分别落 detection_report 和 holistic_report
+ * 含 D0 综述的完整 pipeline。
+ *   - Layer 1: D1 数值一致性 (唯一保留的规则 detector,LLM 算数不准)
+ *   - Layer 2: D0 全文综述 (主舞台,产品定位)
  *
- * D0 失败/跳过 → holisticReport=null,主 report 不受影响
+ * D0 失败/跳过 → holisticReport=null,主 report 不受影响。
  */
 export async function runDetectionPipelineFull(
   rawText: string,
   llm: LLMClient,
-  dicts?: CodeDetectorDicts,
   multimodalOpts?: PipelineFullOptions,
 ): Promise<PipelineResult> {
   const t0 = Date.now();
 
-  const resolvedDicts = dicts ?? (await loadDictsFromConfigStore());
-
-  // Stage 1
+  // Stage 1: 抽取需求 (extractor 仍 LLM 一次,把 docx 拆成结构化 requirements)
   const extracted = await extractDocument(rawText, llm);
   let llmCalls = 1;
 
-  // Stage 2(代码 detector,串行)
-  const codeIssues = await runCodeDetectors(extracted.requirements, resolvedDicts);
+  // Stage 2: D1 数值一致性 (唯一规则 detector)
+  const d1Issues: Issue[] = extracted.requirements.flatMap((r) => detectD1NumericConsistency(r));
 
-  // Stage 3(D3 LLM detector,并行)
-  const llmIssues = await runLLMDetectors(extracted.requirements, llm);
-  llmCalls += extracted.requirements.length;
-
-  // Stage 4(聚合)
-  const report = aggregateReport(extracted, [...codeIssues, ...llmIssues], {
+  // Stage 3: 聚合
+  const report = aggregateReport(extracted, d1Issues, {
     llm_calls: llmCalls,
     elapsed_ms: Date.now() - t0,
   });
 
-  // Stage 5(改写填空)
+  // Stage 4: 改写填空 (D1 数值矛盾给具体改法建议)
   await applyRewrites(report, llm);
 
-  // Stage 6(D0 综述,Layer 2) — 拿 Layer 1 全部 issue + 全文综合,P5 多模态附图
-  const allLayer1Issues: Issue[] = [
-    ...report.global_warnings,
-    ...report.requirement_groups.flatMap((g) => g.issues),
-  ];
+  // Stage 5: D0 综述 (Layer 2 主舞台,多模态附图)
   // 优先用 textWithImageMarkers (含 [图片N] 占位),让 LLM 知道图位置;无则 fallback 到 rawText
   const d0Text = multimodalOpts?.textWithImageMarkers ?? rawText;
   const holisticReport = await runD0HolisticReview(
     d0Text,
-    allLayer1Issues,
+    d1Issues,
     report.project_name,
     llm,
     multimodalOpts?.images,

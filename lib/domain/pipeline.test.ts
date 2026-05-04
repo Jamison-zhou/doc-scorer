@@ -1,20 +1,7 @@
-// lib/domain/pipeline.test.ts
+// lib/domain/pipeline.test.ts (P5 简化后:只测 D1 + D0,跳过 D2-D10)
 import { describe, it, expect } from "vitest";
 import { runDetectionPipeline } from "./pipeline";
 import { MockLLMClient } from "@/lib/platform/llm";
-import type { CodeDetectorDicts } from "./detectors";
-
-const dicts: CodeDetectorDicts = {
-  d2: { synonym_pairs: [], noise_blacklist: ["使用"] },
-  d4: { words: ["适当"] },
-  d5: {
-    empty_data_keywords: ["为空"], failure_keywords: ["失败"], concurrency_keywords: ["并发"],
-    read_verbs: ["查询"], write_verbs: ["保存"], multiuser_indicators: ["多用户"],
-  },
-  d6: { device_keywords: ["摄像头"], model_patterns: ["[A-Z]{2,}\\-?\\d{3,}"] },
-  d7: { keyword_to_platform: [{ keyword: "后台", expected_platform: "web" }] },
-  d10: { blacklist_phrases: ["客户要求"], thresholds: { min_reason_length: 8, min_residual_length: 5 } },
-};
 
 describe("pipeline.runDetectionPipeline", () => {
   it("rawText → 完整 DetectionReport,含 suggestions", async () => {
@@ -35,10 +22,6 @@ describe("pipeline.runDetectionPipeline", () => {
         }),
       },
       {
-        match: (o) => o.traceContext?.stage === "d3",
-        respond: () => ({ text: "{}", json: { closed_loop: true, missing_aspects: [], evidence: "" } }),
-      },
-      {
         match: (o) => o.traceContext?.stage === "rewrite",
         respond: (o) => {
           const ids = (o.user.match(/"id":\s*"([^"]+)"/g) ?? []).map((m) =>
@@ -47,14 +30,24 @@ describe("pipeline.runDetectionPipeline", () => {
           return { text: "{}", json: { suggestions: ids.map((id) => ({ id, suggestion: `s ${id}` })) } };
         },
       },
+      {
+        // P5: D0 holistic (新增 LLM 调用)
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、测试", items: [{ title: "测试", severity: "low" }] }],
+          },
+        }),
+      },
     ]);
-    const report = await runDetectionPipeline("any text", llm, dicts);
+    const report = await runDetectionPipeline("any text", llm);
     expect(report.project_name).toBe("测试项目");
     expect(report.requirement_groups.length).toBe(1);
     expect(report.meta.llm_calls).toBeGreaterThan(0);
   });
 
-  it("不传 dicts → 自动从 configStore 加载(此测试仅校验签名;configStore 由 P1 测试覆盖)", async () => {
+  it("函数签名:runDetectionPipeline 接收 (rawText, llm) 两个参数", () => {
     expect(typeof runDetectionPipeline).toBe("function");
   });
 });

@@ -189,31 +189,9 @@ model LLMCallTrace {
   run DetectionRun @relation(fields: [run_id], references: [id])
 }
 
-model Dictionary {
-  id          String   @id @default(cuid())
-  detector_id String
-  name        String
-  content     Json
-  version     Int      @default(1)
-  updated_by  String
-  updated_at  DateTime @updatedAt
-
-  history DictionaryHistory[]
-
-  @@unique([detector_id, name])
-}
-
-model DictionaryHistory {
-  id            String   @id @default(cuid())
-  dictionary_id String
-  version       Int
-  content       Json
-  diff          Json
-  changed_by    String
-  changed_at    DateTime @default(now())
-
-  dictionary Dictionary @relation(fields: [dictionary_id], references: [id])
-}
+// Dictionary + DictionaryHistory 已于 P5 简化(2026-05-04)删除。
+// 产品方向定型为 D0 全文 LLM 综述,D2-D10 字典化 detector 全砍,字典体系不再使用。
+// 历史 migration 留作版本溯源。
 
 model LLMConfig {
   id                String   @id @default(cuid())

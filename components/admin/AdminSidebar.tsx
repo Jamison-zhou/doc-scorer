@@ -102,10 +102,9 @@ export function AdminSidebar() {
     {
       group: "调优",
       items: [
-        { id: "dict", label: "字典维护", href: "/admin/dictionaries", icon: I.dict },
+        // P5 简化:字典维护 + Detector 健康度已删 (D2-D10 + 字典体系不再使用,仅留 D1)
         { id: "llm", label: "LLM 配置", href: "/admin/llm", icon: I.llm },
         { id: "samples", label: "样本与回归", href: "/admin/samples", icon: I.sample },
-        { id: "detect", label: "Detector 健康度", href: "/admin/detectors", icon: I.detect },
       ],
     },
     {
