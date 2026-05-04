@@ -172,6 +172,27 @@ export async function processDetectionJob(
         total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
       },
     });
+
+    // Step 9:Phase A 知识库 — lint 通过(high_count===0)自动归档为 ProjectCase(draft)
+    // 决策 P-1: requirement_run_id 是 @unique,重跑同 run 已有 case 时由 unique 顶住,
+    // catch 后 warn 不阻断主流程(失败也不抛,detection 仍算 completed)
+    if ((report.meta.severity_counts.high ?? 0) === 0) {
+      await db.projectCase
+        .create({
+          data: {
+            requirement_run_id: job.runId,
+            title: file.filename.replace(/\.docx?$/i, ""),
+            source: "auto",
+            outcome: "draft",
+          },
+        })
+        .catch((e: Error) => {
+          // unique 冲突 (重跑) 或其他异常都只 warn,不阻断
+          console.warn(
+            `[case-archive] failed for run=${job.runId}: ${e.message}`
+          );
+        });
+    }
   } catch (err) {
     const msg = (err as Error)?.message ?? String(err);
     // 区分阶段便于运维排查 — parse 错误来自 docParser
