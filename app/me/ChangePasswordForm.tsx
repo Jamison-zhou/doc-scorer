@@ -41,7 +41,7 @@ export function ChangePasswordForm() {
       return;
     }
     if (newPw === oldPw) {
-      setErr("新密码不能跟旧密码相同");
+      setErr("新密码不能和旧密码相同");
       return;
     }
     setBusy(true);
@@ -141,7 +141,7 @@ export function ChangePasswordForm() {
             color: "var(--ok)",
           }}
         >
-          ✓ 密码已修改 · 当前会话保留,下次登录用新密码
+          ✓ 密码已修改 · 当前登录会话保留,下次登录请用新密码
         </div>
       )}
 

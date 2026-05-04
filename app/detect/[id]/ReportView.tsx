@@ -139,7 +139,7 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
             本份文档没发现明显问题
           </p>
           <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-            扫描了 {groupCount} 个需求 · {llmCalls} 次 LLM 调用 · {report.meta.elapsed_ms / 1000}s
+            扫描了 {groupCount} 个需求 · {llmCalls} 次 AI 调用 · 耗时 {report.meta.elapsed_ms / 1000}s
           </p>
         </div>
       </main>
@@ -176,8 +176,8 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
           }}
         >
           <b style={{ color: "var(--ink)" }}>{totalIssues}</b> 个问题 ·{" "}
-          <b style={{ color: "var(--ink)" }}>{groupCount}</b> 个需求 · 8 个 detector ·{" "}
-          <b style={{ color: "var(--ink)" }}>{llmCalls}</b> 次 LLM 调用
+          <b style={{ color: "var(--ink)" }}>{groupCount}</b> 个需求 · 8 个检测项 ·{" "}
+          <b style={{ color: "var(--ink)" }}>{llmCalls}</b> 次 AI 调用
         </p>
       </section>
 
@@ -188,7 +188,7 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
             <HolisticReviewView report={holisticReport} />
           ) : (
             <div className="muted" style={{ fontSize: 12.5, padding: "40px 20px", textAlign: "center" }}>
-              本次检测未生成综述报告(LLM 综述失败或老 run 数据缺失)。
+              本次检测没有生成综述报告(AI 综述失败,或这是早期检测,未存全文)。
             </div>
           )}
         </section>
@@ -316,7 +316,7 @@ function RunMeta({
           <span>{report.project_name || filename}</span>
           <span className="badge ok" style={{ marginLeft: 8 }}>
             <span className="d" />
-            completed
+            已完成
           </span>
         </div>
         <div className="meta-line">
@@ -328,12 +328,12 @@ function RunMeta({
           )}
           <span className="mono" style={{ fontSize: 11 }}>{runId}</span>
           <span className="sep">·</span>
-          <span>完成 {fmtFull(completedAt)}</span>
+          <span>完成时间 {fmtFull(completedAt)}</span>
         </div>
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
         <a className="btn" href={`/api/detect/${runId}/download`}>
-          下载 JSON
+          下载报告 JSON 格式
         </a>
         <DeleteButton runId={runId} />
       </div>
@@ -344,7 +344,7 @@ function RunMeta({
 function DeleteButton({ runId }: { runId: string }) {
   const [busy, setBusy] = React.useState(false);
   async function onDelete(): Promise<void> {
-    if (!confirm("确认删除该次检测?\n你将不再看到这次记录(系统保留为 admin 排查)。")) return;
+    if (!confirm("确认删除这次检测?\n你将不再看到这条记录(管理员仍能在后台排查)。")) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/detect/${runId}`, { method: "DELETE" });

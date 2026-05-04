@@ -25,26 +25,30 @@ const I = {
 };
 
 const PATH_LABEL: Record<string, string> = {
-  "": "admin",
-  admin: "admin",
+  "": "管理后台",
+  admin: "管理后台",
   users: "用户管理",
   runlogs: "运行日志",
   dictionaries: "字典维护",
-  llm: "LLM 配置",
+  llm: "AI 配置",
   samples: "样本与回归",
-  detectors: "Detector 健康度",
-  snapshots: "Snapshots",
+  detectors: "检测项健康度",
+  snapshots: "配置快照",
   usage: "用量与账单",
-  maintenance: "维护",
+  maintenance: "数据清理与维护",
   quotas: "配额",
+  cases: "项目案例库",
+  "standard-modules": "标准系统",
+  roster: "员工花名册",
+  settings: "系统设置",
 };
 
 function deriveCrumbs(pathname: string): string[] {
   const segs = pathname.split("/").filter(Boolean);
-  if (segs[0] !== "admin") return ["admin"];
-  if (segs.length === 1) return ["admin", "概览"];
+  if (segs[0] !== "admin") return ["管理后台"];
+  if (segs.length === 1) return ["管理后台", "概览"];
   return segs.map((s, i) => {
-    if (i === 0) return "admin";
+    if (i === 0) return "管理后台";
     return PATH_LABEL[s] ?? s;
   });
 }
@@ -97,7 +101,7 @@ export function AdminTopBar({ userName, userEmail }: Props) {
       <button
         className="kbd-search"
         type="button"
-        title="搜索 (⌘K)"
+        title="搜索(⌘K)"
         onClick={() => {
           // TODO Phase 2+: 接全局 cmd palette
         }}

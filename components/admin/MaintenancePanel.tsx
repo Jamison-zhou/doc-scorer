@@ -25,31 +25,31 @@ interface Action {
 const ACTIONS: Action[] = [
   {
     key: "gc_files",
-    label: "GC 老上传文件",
-    desc: "把 N 天前的 UploadedFile 软删 (deleted_at = now)。不删 storage 物理文件,可恢复。",
+    label: "清理过期文档",
+    desc: "把 N 天前的上传文档标记为已删除(实际文件保留,可恢复)。",
     needsDays: true,
     candidateField: "files_older_than_30d",
   },
   {
     key: "purge_traces",
-    label: "清旧 LLMCallTrace",
-    desc: "硬删 N 天前的 LLM trace 记录。不可恢复。",
+    label: "清理 AI 通话记录(彻底删,不可恢复)",
+    desc: "彻底删除 N 天前的 AI 模型通话记录,释放数据库空间。一旦删除无法恢复。",
     needsDays: true,
     candidateField: "traces_older_than_30d",
     danger: true,
   },
   {
     key: "purge_login_attempts",
-    label: "清旧登录尝试日志",
-    desc: "硬删 N 天前的 LoginAttempt 记录。不可恢复。",
+    label: "清理登录尝试记录(彻底删,不可恢复)",
+    desc: "彻底删除 N 天前的登录尝试日志(包含成功 / 失败 / 锁定记录)。一旦删除无法恢复。",
     needsDays: true,
     candidateField: "login_attempts_older_than_30d",
     danger: true,
   },
   {
     key: "gc_orphan_solutions",
-    label: "GC 孤儿方案",
-    desc: "硬删没关联到 case 的 Solution (异常残留)。不可恢复。",
+    label: "清理孤儿方案(彻底删,不可恢复)",
+    desc: "彻底删除没关联到任何项目案例的方案记录(异常残留)。一旦删除无法恢复。",
     needsDays: false,
     candidateField: "orphan_solutions",
     danger: true,
@@ -67,10 +67,10 @@ export function MaintenancePanel() {
   async function run(action: Action) {
     const candidate = data?.candidates[action.candidateField] ?? 0;
     if (candidate === 0) {
-      addLog(`${action.label}: 无候选项`, true);
+      addLog(`${action.label}:没有需要处理的`, true);
       return;
     }
-    if (!confirm(`${action.label}\n\n${action.desc}\n\n候选: ${candidate} 条${action.needsDays ? ` (按 ${days} 天阈值)` : ""}\n\n确认执行?`)) return;
+    if (!confirm(`${action.label}\n\n${action.desc}\n\n待处理:${candidate} 条${action.needsDays ? `(按 ${days} 天阈值)` : ""}\n\n确认执行?`)) return;
 
     setRunning(action.key);
     try {
@@ -81,10 +81,10 @@ export function MaintenancePanel() {
       });
       const j = (await res.json()) as { ok?: boolean; affected?: number; error?: string; message?: string };
       if (!res.ok) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);
-      addLog(`${action.label}: 处理 ${j.affected ?? 0} 条`, true);
+      addLog(`${action.label}:已处理 ${j.affected ?? 0} 条`, true);
       void mutate();
     } catch (e) {
-      addLog(`${action.label} 失败: ${e instanceof Error ? e.message : "?"}`, false);
+      addLog(`${action.label} 失败:${e instanceof Error ? e.message : "未知错误"}`, false);
     } finally {
       setRunning(null);
     }
@@ -98,11 +98,11 @@ export function MaintenancePanel() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">维护</h1>
-          <p className="page-sub">手动触发 GC / 清理操作。所有操作不可逆,请慎用。</p>
+          <h1 className="page-title">数据清理与维护</h1>
+          <p className="page-sub">手动清理过期数据。带"彻底删除"标记的操作不可恢复,请慎用。</p>
         </div>
         <div className="flex gap8" style={{ alignItems: "center" }}>
-          <span className="muted" style={{ fontSize: 12 }}>清理阈值(天)</span>
+          <span className="muted" style={{ fontSize: 12 }}>清理多少天前的数据</span>
           <input
             type="number" value={days}
             onChange={(e) => setDays(Math.max(1, Math.min(365, parseInt(e.target.value) || 30)))}
@@ -129,7 +129,7 @@ export function MaintenancePanel() {
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{a.desc}</div>
               </div>
               <div className="mono tnum" style={{ fontSize: 12, color: cand > 0 ? "var(--ink)" : "var(--ink-3)" }}>
-                候选 {cand}
+                {cand > 0 ? `待处理 ${cand} 条` : "无需处理"}
               </div>
               <button
                 type="button"
@@ -137,7 +137,7 @@ export function MaintenancePanel() {
                 disabled={running !== null || cand === 0}
                 onClick={() => run(a)}
               >
-                {running === a.key ? "处理中…" : "执行"}
+                {running === a.key ? "处理中…" : (a.danger ? "立即彻底删除" : "立即清理")}
               </button>
             </div>
           );

@@ -102,11 +102,11 @@ export default async function HistoryPage() {
             <h1 className="page-title">我的检测历史</h1>
             <p className="page-sub">
               共 {runs.length} 次检测
-              {(counts.completed ?? 0) > 0 && ` · ${counts.completed} 完成`}
+              {(counts.completed ?? 0) > 0 && ` · ${counts.completed} 已完成`}
               {(counts.failed ?? 0) > 0 && ` · ${counts.failed} 失败`}
-              {(counts.queued ?? 0) > 0 && ` · ${counts.queued} 排队`}
+              {(counts.queued ?? 0) > 0 && ` · ${counts.queued} 排队中`}
               {(counts.running ?? 0) > 0 && ` · ${counts.running} 进行中`}
-              {runs.length === 100 && " · 显示最近 100 条"}
+              {runs.length === 100 && " · 仅显示最近 100 条"}
             </p>
           </div>
           <div className="flex gap8">
@@ -120,7 +120,7 @@ export default async function HistoryPage() {
 
         {runs.length === 100 && (
           <div className="muted" style={{ fontSize: 11.5, marginTop: 14, textAlign: "center" }}>
-            历史记录已截断到最近 100 条 · 更早记录可联系 admin 通过运行日志查看
+            历史记录只显示最近 100 条 · 更早的记录可联系管理员通过运行日志查看
           </div>
         )}
       </main>

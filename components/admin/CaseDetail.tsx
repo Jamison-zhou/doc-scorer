@@ -62,7 +62,7 @@ interface CaseData {
 
 const OUTCOME_LABEL: Record<Outcome, string> = {
   draft: "待复盘",
-  standard: "用了标准模块",
+  standard: "已用标准模块",
   custom: "大量定制",
   failed: "失败 / 被否",
 };
@@ -110,7 +110,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
 
   async function attachSolution() {
     if (!solutionDraft.trim()) {
-      setSolutionErr("请填方案文本");
+      setSolutionErr("请填写方案内容");
       return;
     }
     setSolutionBusy(true);
@@ -133,7 +133,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
   }
 
   async function deleteCase() {
-    if (!confirm("硬删除此案例?\n关联的 Solution / DetectionRun 不动,只删 case 行。")) return;
+    if (!confirm("彻底删除该案例?\n关联的方案和检测记录不动,只删除案例本身。一旦删除无法恢复。")) return;
     const res = await fetch(`/api/admin/cases/${data.id}`, { method: "DELETE" });
     if (res.ok) {
       router.push("/admin/cases");
@@ -153,9 +153,9 @@ export function CaseDetail({ data }: { data: CaseData }) {
           <div className="muted" style={{ fontSize: 12, marginTop: 4, display: "flex", gap: 12, flexWrap: "wrap" }}>
             <span>客户:{data.client_name || <span style={{ color: "var(--ink-4)" }}>—</span>}</span>
             <span>行业:{data.industry_tag || <span style={{ color: "var(--ink-4)" }}>—</span>}</span>
-            <span>来源:<code style={{ fontSize: 11 }}>{data.source}</code></span>
-            <span>创建:{data.created_at.slice(0, 10)}</span>
-            {data.reviewer && <span>复盘者:{data.reviewer.name}</span>}
+            <span>来源:{data.source === "auto" ? "自动归档" : "手动新建"}</span>
+            <span>创建时间:{data.created_at.slice(0, 10)}</span>
+            {data.reviewer && <span>复盘人:{data.reviewer.name}</span>}
             <OutcomeChip outcome={data.outcome} />
           </div>
         </div>
@@ -170,7 +170,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
       </div>
 
       <Link href="/admin/cases" className="muted" style={{ fontSize: 12, color: "var(--ink-3)", textDecoration: "none" }}>
-        ← 返回案例库
+        ← 返回项目案例库
       </Link>
 
       {/* Two-col body */}
@@ -205,7 +205,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
             </pre>
           ) : (
             <div className="muted" style={{ fontSize: 12 }}>
-              无需求数据(异常,应至少有 run 或 manual_requirement)
+              缺少需求数据(异常,应至少有一条检测记录或手填需求文本)
             </div>
           )}
         </section>
@@ -220,7 +220,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
           ) : (
             <>
               <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
-                尚未挂方案。可在下方贴文本补传。
+                还没挂方案。可在下方贴文本补传。
               </div>
               {solutionErr && (
                 <div className="banner danger" style={{ marginBottom: 10 }}>
@@ -230,7 +230,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
               <textarea
                 value={solutionDraft}
                 onChange={(e) => setSolutionDraft(e.target.value)}
-                placeholder="贴方案要点 / 全文…"
+                placeholder="贴方案要点或全文…"
                 rows={10}
                 disabled={solutionBusy}
                 style={{
@@ -279,7 +279,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
         )}
 
         <div className="field">
-          <label>结论</label>
+          <label>复盘结论</label>
           <div className="chip-row" style={{ alignSelf: "flex-start" }}>
             {(["draft", "standard", "custom", "failed"] as Outcome[]).map((o) => (
               <button
@@ -300,7 +300,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="为什么定为此结论?有哪些可吸收成标准的点?"
+            placeholder="为什么定为此结论?有哪些可以吸收成标准模块的点?"
             rows={5}
             style={{
               padding: 10,
@@ -380,8 +380,8 @@ function RunSummary({ run }: { run: NonNullable<CaseData["requirement_run"]> }) 
   return (
     <div>
       <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
-        来自检测 run <code className="mono" style={{ fontSize: 11 }}>{run.id.slice(0, 12)}</code> · 状态 {run.status}
-        {run.completed_at && <> · 完成于 {run.completed_at.slice(0, 16).replace("T", " ")}</>}
+        来自检测记录 <code className="mono" style={{ fontSize: 11 }}>{run.id.slice(0, 12)}</code> · 状态 {run.status}
+        {run.completed_at && <> · 完成时间 {run.completed_at.slice(0, 16).replace("T", " ")}</>}
       </div>
       {run.project_name && (
         <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>
@@ -437,7 +437,7 @@ function SolutionView({ sol }: { sol: NonNullable<CaseData["solution"]> }) {
   return (
     <div>
       <div className="muted-2" style={{ fontSize: 11.5, marginBottom: 8 }}>
-        {sol.source} · 创建 {sol.created_at.slice(0, 10)}
+        {sol.source} · 创建时间 {sol.created_at.slice(0, 10)}
         {sol.file && <> · 文件 {sol.file.filename}</>}
       </div>
       {sol.body ? (
@@ -458,7 +458,7 @@ function SolutionView({ sol }: { sol: NonNullable<CaseData["solution"]> }) {
         </pre>
       ) : (
         <div className="muted" style={{ fontSize: 12 }}>
-          (paired 方案,正文未抽,Phase B 加 docx 文本抽取)
+          (配对上传的方案,docx 正文尚未抽取)
         </div>
       )}
     </div>

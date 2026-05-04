@@ -75,7 +75,7 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
   if (!caseInfo && !lintPassed) {
     body = (
       <div className="muted" style={{ fontSize: 12.5 }}>
-        💡 修复需求 issues 后,本次检测将<b>自动归档</b>为案例(高严重度 = 0 时触发),届时可在此处补传配套方案。
+        💡 把高级别问题修复完,本次检测会<b>自动归档</b>为案例(高级别问题 = 0 时触发),届时可在此处补传配套方案。
       </div>
     );
   } else if (caseInfo && caseInfo.solution) {
@@ -85,7 +85,7 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
           ✓ 已挂方案:<b>{caseInfo.solution.filename ?? caseInfo.solution.title}</b>
         </span>
         <span className="muted-2" style={{ fontSize: 11.5 }}>
-          ({caseInfo.solution.source})
+          (来源:{caseInfo.solution.source})
         </span>
       </div>
     );
@@ -94,7 +94,7 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
     body = (
       <>
         <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>
-          ✅ 本次检测已归档为案例。可上传配套方案文档(可选,后续也可补)。
+          ✅ 本次检测已归档为案例。可以上传配套方案文档(可选,也可后续补传)。
         </div>
         {err && (
           <div className="banner danger" style={{ marginBottom: 10 }}>
@@ -127,7 +127,7 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
                 📎 拖入或点击上传方案文档
               </div>
               <div className="muted-2" style={{ fontSize: 11, marginTop: 4 }}>
-                .docx,≤ 10 MB
+                只支持 .docx,≤ 10 MB
               </div>
             </>
           )}
@@ -149,7 +149,7 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
     // lintPassed=true 但 caseInfo=null → 异常 (auto-archive 失败 / Phase A 早期 race)
     body = (
       <div className="muted" style={{ fontSize: 12.5 }}>
-        本次检测无 issues 但尚未归档为案例,请刷新页面重试,或联系管理员。
+        本次检测没有问题但还没归档为案例,请刷新页面重试,或联系管理员。
       </div>
     );
   }

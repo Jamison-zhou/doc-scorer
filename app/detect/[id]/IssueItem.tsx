@@ -22,7 +22,7 @@ interface Props {
   issue: Issue;
 }
 
-const SEV_LABEL: Record<Severity, string> = { high: "high", mid: "medium", low: "low" };
+const SEV_LABEL: Record<Severity, string> = { high: "高", mid: "中", low: "低" };
 const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
 const EVIDENCE_PREVIEW = 60;
 
@@ -79,7 +79,7 @@ export function IssueItem({ runId, issue }: Props) {
         setFlash("标记失败,请重试");
         return;
       }
-      setFlash("已标为误报,管理员会复盘");
+      setFlash("已标为误报 · 管理员会复盘改进检测项");
     } catch {
       setMarked(false);
       setFlash("网络异常,请重试");
@@ -112,12 +112,12 @@ export function IssueItem({ runId, issue }: Props) {
           <span className="det">{issue.detector}</span>
           {issue.affected_seqs.length > 0 && (
             <span className="scope">
-              {issue.scope === "cross" ? "cross" : "single"} · seq {issue.affected_seqs.join(", ")}
+              {issue.scope === "cross" ? "跨章节" : "单章节"} · 序号 {issue.affected_seqs.join(", ")}
             </span>
           )}
         </div>
         {marked ? (
-          <span className="muted-2" style={{ fontSize: 11 }}>已标误报</span>
+          <span className="muted-2" style={{ fontSize: 11 }}>已标为误报</span>
         ) : (
           <button
             type="button"
@@ -168,7 +168,7 @@ export function IssueItem({ runId, issue }: Props) {
                   padding: 0,
                 }}
               >
-                查看完整证据
+                查看完整原文
               </button>
             </>
           ) : (
@@ -180,12 +180,12 @@ export function IssueItem({ runId, issue }: Props) {
       {/* suggestion (cream 卡 + 复制) */}
       {issue.suggestion && (
         <div className="sug">
-          <span className="lbl">建议</span>
+          <span className="lbl">改写建议</span>
           <div style={{ flex: 1 }}>{issue.suggestion}</div>
           <button
             className="copy"
             type="button"
-            title={copied ? "已复制" : "复制建议"}
+            title={copied ? "已复制" : "复制改写建议"}
             onClick={copySuggestion}
           >
             {copied ? <Ico d='<path d="m5 12 5 5L20 7"/>' /> : <Ico d='<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>' />}

@@ -11,9 +11,18 @@ import type { Session } from "next-auth";
 export const dynamic = "force-dynamic";
 export const revalidate = 60;
 
-// 占位价格 (¥/1K token)。Phase B 加 LLM provider 配置实际价格
+// 占位价格 (¥/1K tokens)。Phase B 加 LLM provider 配置实际价格
 const PRICE_PER_1K_INPUT = 0.001;
 const PRICE_PER_1K_OUTPUT = 0.002;
+
+// 检测阶段英文 → 中文映射(展示时用)
+const STAGE_LABEL: Record<string, string> = {
+  extract: "需求拆解",
+  d3: "闭环承诺检测",
+  d0_holistic: "D0 全文综述",
+  requirements_breakdown: "B 级需求清单",
+  rewrite: "改写建议",
+};
 
 async function loadStats() {
   const since30 = new Date(Date.now() - 30 * 86_400_000);
@@ -88,41 +97,44 @@ export default async function AdminUsagePage() {
         <div>
           <h1 className="page-title">用量与账单</h1>
           <p className="page-sub">
-            按 LLMCallTrace 实时聚合 · 占位价格 ¥{PRICE_PER_1K_INPUT}/1K input + ¥{PRICE_PER_1K_OUTPUT}/1K output
+            按 AI 通话记录实时聚合 · 估算单价 ¥{PRICE_PER_1K_INPUT}/1K 输入 tokens(模型计费单位)+ ¥{PRICE_PER_1K_OUTPUT}/1K 输出 tokens
           </p>
         </div>
       </div>
 
       {/* KPI */}
       <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
-        <Kpi label="近 30 天 LLM 调用" num={fmtNum(stats.total30._count._all)} sub="次" />
-        <Kpi label="近 30 天 input token" num={fmtNum(tIn)} sub="估 ¥" delta={estCost(tIn, 0)} />
-        <Kpi label="近 30 天 output token" num={fmtNum(tOut)} sub="估 ¥" delta={estCost(0, tOut)} />
-        <Kpi label="近 30 天总成本" num={estCost(tIn, tOut)} sub={`近 7 天 ${estCost(tIn7, tOut7)}`} />
+        <Kpi label="近 30 天 AI 调用" num={fmtNum(stats.total30._count._all)} sub="次" />
+        <Kpi label="近 30 天输入 tokens" num={fmtNum(tIn)} sub="估算 ¥" delta={estCost(tIn, 0)} />
+        <Kpi label="近 30 天输出 tokens" num={fmtNum(tOut)} sub="估算 ¥" delta={estCost(0, tOut)} />
+        <Kpi label="近 30 天总成本(估算)" num={estCost(tIn, tOut)} sub={`近 7 天 ${estCost(tIn7, tOut7)}`} />
       </div>
 
       {/* 按 stage */}
-      <div className="section-title" style={{ marginTop: 24 }}>按 pipeline 阶段(近 30 天)</div>
+      <div className="section-title" style={{ marginTop: 24 }}>按检测阶段统计(近 30 天)</div>
       <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
         <table className="tbl">
           <thead>
             <tr>
               <th>阶段</th>
               <th style={{ textAlign: "right" }}>调用次数</th>
-              <th style={{ textAlign: "right" }}>input token</th>
-              <th style={{ textAlign: "right" }}>output token</th>
+              <th style={{ textAlign: "right" }}>输入 tokens</th>
+              <th style={{ textAlign: "right" }}>输出 tokens</th>
               <th style={{ textAlign: "right" }}>估算成本</th>
             </tr>
           </thead>
           <tbody>
             {stats.byStage.length === 0 ? (
-              <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}>暂无数据</td></tr>
+              <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}>近 30 天没有数据</td></tr>
             ) : stats.byStage.map((s) => {
               const i = Number(s._sum.tokens_input ?? 0);
               const o = Number(s._sum.tokens_output ?? 0);
               return (
                 <tr key={s.stage}>
-                  <td><code className="mono" style={{ fontSize: 11.5 }}>{s.stage}</code></td>
+                  <td>
+                    <span>{STAGE_LABEL[s.stage] ?? s.stage}</span>
+                    <code className="mono muted-2" style={{ fontSize: 10.5, marginLeft: 6 }}>({s.stage})</code>
+                  </td>
                   <td className="mono tnum" style={{ textAlign: "right" }}>{fmtNum(s._count._all)}</td>
                   <td className="mono tnum" style={{ textAlign: "right" }}>{fmtNum(i)}</td>
                   <td className="mono tnum" style={{ textAlign: "right" }}>{fmtNum(o)}</td>
@@ -135,21 +147,21 @@ export default async function AdminUsagePage() {
       </div>
 
       {/* 按用户 */}
-      <div className="section-title" style={{ marginTop: 24 }}>按用户 Top 50(近 30 天)</div>
+      <div className="section-title" style={{ marginTop: 24 }}>按用户排名 · Top 50(近 30 天)</div>
       <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
         <table className="tbl">
           <thead>
             <tr>
               <th>用户</th>
               <th style={{ textAlign: "right" }}>调用次数</th>
-              <th style={{ textAlign: "right" }}>input token</th>
-              <th style={{ textAlign: "right" }}>output token</th>
+              <th style={{ textAlign: "right" }}>输入 tokens</th>
+              <th style={{ textAlign: "right" }}>输出 tokens</th>
               <th style={{ textAlign: "right" }}>估算成本</th>
             </tr>
           </thead>
           <tbody>
             {stats.byUser.length === 0 ? (
-              <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}>暂无数据</td></tr>
+              <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}>近 30 天没有数据</td></tr>
             ) : stats.byUser.map((u) => {
               const user = stats.userMap.get(u.user_id);
               const i = Number(u.tokens_in ?? 0);

@@ -12,8 +12,8 @@ import { useRouter } from "next/navigation";
 
 const POLL_INTERVAL_MS = 2000;
 const STATUS_TEXT = {
-  queued: "已入队,等待 worker…",
-  running: "正在跑 8 个 detector,约 30 秒…",
+  queued: "已排队,等待开始…",
+  running: "正在执行 8 个检测项,大约 30 秒…",
 } as const;
 
 interface Props {

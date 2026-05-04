@@ -164,15 +164,15 @@ export function UserDetailHeader({ user, isMe }: Props) {
             </span>
             <span className={`badge ${user.is_active ? "ok" : "queue"}`} style={{ marginLeft: 4 }}>
               <span className="d" />
-              {user.is_active ? "active" : "disabled"}
+              {user.is_active ? "启用中" : "已停用"}
             </span>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "auto auto auto auto", columnGap: 28, rowGap: 8, fontSize: 12.5, marginTop: 12 }}>
-            <Field k="email">
+            <Field k="邮箱">
               <span className="mono">{user.email ?? user.phone ?? "(无)"}</span>
             </Field>
-            <Field k="日检测配额">
+            <Field k="每日配额">
               <input
                 type="number"
                 className="qn mono"
@@ -226,7 +226,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
             disabled={isMe || busy || !user.is_active}
             onClick={deleteUser}
           >
-            软删除
+            标记删除(可恢复)
           </button>
         </div>
       </div>

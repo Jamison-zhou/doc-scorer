@@ -59,9 +59,9 @@ interface ListResp {
 const OUTCOME_LABEL: Record<Outcome | "all", string> = {
   all: "全部",
   draft: "待复盘",
-  standard: "标准",
-  custom: "定制",
-  failed: "失败",
+  standard: "已用标准模块",
+  custom: "大量定制",
+  failed: "失败 / 被否",
 };
 
 const OUTCOME_COLOR: Record<Outcome, string> = {
@@ -127,8 +127,8 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
         <div>
           <h1 className="page-title">项目案例库</h1>
           <p className="page-sub">
-            共 <b>{counts.all}</b> 条 · 待复盘 <b>{counts.draft}</b> · 已用标准 <b>{counts.standard}</b>
-            {" · "}定制 <b>{counts.custom}</b> · 失败 <b>{counts.failed}</b>
+            共 <b>{counts.all}</b> 条 · 待复盘 <b>{counts.draft}</b> · 已用标准模块 <b>{counts.standard}</b>
+            {" · "}大量定制 <b>{counts.custom}</b> · 失败 / 被否 <b>{counts.failed}</b>
           </p>
         </div>
         <div className="flex gap8">
@@ -136,9 +136,9 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
             type="button"
             className="btn primary"
             onClick={() => setCreateOpen(true)}
-            title="手动新建案例(不走业务端上传)"
+            title="手动新建一条案例(不通过业务端上传走自动归档)"
           >
-            + 手动新建
+            + 手动新建案例
           </button>
         </div>
       </div>
@@ -162,7 +162,7 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
       <div className="flex gap8" style={{ marginBottom: 12, alignItems: "center" }}>
         <input
           type="text"
-          placeholder="搜索 title / 客户 / 行业…"
+          placeholder="搜索标题 / 客户 / 行业…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{
@@ -186,7 +186,7 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
               onClick={() => setHasSolution(v)}
               title="是否已挂方案"
             >
-              {v === "all" ? "方案 全部" : v === "yes" ? "方案 ✓" : "方案 ✗"}
+              {v === "all" ? "方案:全部" : v === "yes" ? "已挂方案" : "未挂方案"}
             </button>
           ))}
         </div>
@@ -205,18 +205,18 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
               <th style={{ width: "32%" }}>标题</th>
               <th style={{ width: "14%" }}>客户</th>
               <th style={{ width: "10%" }}>行业</th>
-              <th style={{ width: "8%" }}>状态</th>
+              <th style={{ width: "8%" }}>复盘状态</th>
               <th style={{ width: "8%" }}>来源</th>
-              <th style={{ width: "12%" }}>创建</th>
+              <th style={{ width: "12%" }}>创建时间</th>
               <th style={{ width: "6%", textAlign: "center" }} title="是否已挂方案">📎</th>
-              <th style={{ width: "10%" }}>复盘者</th>
+              <th style={{ width: "10%" }}>复盘人</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
                 <td colSpan={8} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
-                  {isInitial ? "暂无案例 — 业务端 lint 通过的需求会自动归档,或点上方 [+ 手动新建]" : "无匹配结果"}
+                  {isInitial ? "还没有案例 — 业务端审核通过的需求会自动归档进来,也可以点上方 [+ 手动新建案例]" : "没有匹配的结果"}
                 </td>
               </tr>
             ) : (
@@ -237,7 +237,7 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
                   </td>
                   <td>
                     <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
-                      {r.source}
+                      {r.source === "auto" ? "自动归档" : "手动新建"}
                     </span>
                   </td>
                   <td className="mono muted-2" style={{ fontSize: 11.5 }}>
@@ -267,7 +267,7 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
       )}
       {isInitial && initial.length === 20 && total > 20 && (
         <div className="muted-2" style={{ marginTop: 8, fontSize: 11.5 }}>
-          仅显示最近 20 条 — 用筛选/搜索查看更多
+          仅显示最近 20 条 — 用筛选 / 搜索查看更多
         </div>
       )}
 

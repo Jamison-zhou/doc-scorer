@@ -48,9 +48,9 @@ export function RunDetailTraces({ traces }: Props) {
           marginBottom: 10,
         }}
       >
-        <span>LLM Trace</span>
+        <span>AI 通话记录</span>
         <span className="muted tnum" style={{ fontWeight: 400 }}>
-          {traces.length} calls · {(totalIn / 1000).toFixed(1)}k in · {(totalOut / 1000).toFixed(1)}k out
+          {traces.length} 次调用 · {(totalIn / 1000).toFixed(1)}k 输入 · {(totalOut / 1000).toFixed(1)}k 输出
         </span>
         <button
           className="btn ghost sm"
@@ -79,7 +79,7 @@ export function RunDetailTraces({ traces }: Props) {
             fontSize: 12,
           }}
         >
-          本次运行没有 LLM 调用记录。
+          本次检测没有 AI 调用记录。
         </div>
       ) : (
         traces.map((t, idx) => (
@@ -116,22 +116,22 @@ function TraceCard({
       <div className="top">
         <span className="seq">#{String(seqNum).padStart(2, "0")}</span>
         <span className="prov">{trace.stage}</span>
-        {trace.seq != null && <span className="model">seq {trace.seq}</span>}
-        {trace.error && <span className="cached" style={{ background: "var(--high-soft)", color: "var(--high)" }}>error</span>}
+        {trace.seq != null && <span className="model">序号 {trace.seq}</span>}
+        {trace.error && <span className="cached" style={{ background: "var(--high-soft)", color: "var(--high)" }}>报错</span>}
         <span className="dur">{dur}</span>
       </div>
 
       <div className="body">{trace.user_prompt || trace.system_prompt}</div>
 
       <div className="meta">
-        <span>token <b>{trace.tokens_input}</b> in / <b>{trace.tokens_output}</b> out</span>
-        <span>kind <b>prompt</b></span>
+        <span>tokens <b>{trace.tokens_input}</b> 输入 / <b>{trace.tokens_output}</b> 输出</span>
+        <span>类型 <b>提问</b></span>
         <button
           type="button"
           style={{ marginLeft: "auto", cursor: "pointer", color: "var(--ink)", background: "none", border: 0, padding: 0, font: "inherit" }}
           onClick={onToggle}
         >
-          {isExpanded ? "收起 ↑" : "展开 response →"}
+          {isExpanded ? "收起 ↑" : "展开 AI 回复 →"}
         </button>
       </div>
 
@@ -145,7 +145,7 @@ function TraceCard({
               className="banner warn"
               style={{ marginTop: 8, fontSize: 11.5 }}
             >
-              <b>error:</b>{" "}
+              <b>报错信息:</b>{" "}
               <span className="mono">{trace.error}</span>
             </div>
           )}

@@ -53,7 +53,7 @@ interface CandidateListResp {
 }
 
 const STATUS_LABEL: Record<PatternStatus, string> = {
-  pending: "待审",
+  pending: "待审核",
   promoted: "已晋升",
   rejected: "已拒绝",
 };
@@ -104,8 +104,8 @@ export function StandardModulesPanel(props: Props) {
         <div>
           <h1 className="page-title">标准系统</h1>
           <p className="page-sub">
-            <b>{activeModules}</b> 个标准模块在用 · 待审候选模式 <b>{pendingCandidates}</b>
-            {" · "}总候选 {candidates.length} 条 (sonnet 14 patterns 种子)
+            <b>{activeModules}</b> 个标准模块在用 · 待审核候选 <b>{pendingCandidates}</b>
+            {" · "}总候选 {candidates.length} 条(基于 14 类预设模式种子)
           </p>
         </div>
       </div>
@@ -125,7 +125,7 @@ export function StandardModulesPanel(props: Props) {
           className={`chip ${tab === "candidates" ? "on" : ""}`}
           onClick={() => setTab("candidates")}
         >
-          候选模式
+          待审核候选模式
           <span className="n mono">{pendingCandidates}</span>
         </button>
       </div>
@@ -161,7 +161,7 @@ export function StandardModulesPanel(props: Props) {
             setTab("modules");
           }}
           onReject={async (id) => {
-            if (!confirm("确定拒绝这个候选模式?(可后续 PATCH 恢复 pending)")) return;
+            if (!confirm("确定拒绝这个候选模式?(后续可恢复为待审核)")) return;
             const res = await fetch(`/api/admin/pattern-candidates/${id}`, {
               method: "PATCH",
               headers: { "content-type": "application/json" },
@@ -226,7 +226,7 @@ function ModulesTable({
           {rows.length === 0 ? (
             <tr>
               <td colSpan={6} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
-                暂无已发布标准模块 — 切到「候选模式」选一条 [审批] 即可
+                还没有已发布的标准模块 — 切到「待审核候选模式」选一条 [审批] 即可
               </td>
             </tr>
           ) : (
@@ -278,7 +278,7 @@ function ModulesTable({
                     className="btn"
                     onClick={() => onView(m.id)}
                     style={{ marginRight: 6 }}
-                    title="查看完整 markdown"
+                    title="查看完整文档"
                   >
                     查看
                   </button>
@@ -320,7 +320,7 @@ function CandidatesTable({
         <thead>
           <tr>
             <th style={{ width: "32%" }}>候选模式</th>
-            <th style={{ width: "10%", textAlign: "right" }} title="出现频次 / 199 份样本">频次</th>
+            <th style={{ width: "10%", textAlign: "right" }} title="出现频次 / 199 份样本">出现频次</th>
             <th style={{ width: "26%" }}>行业分布</th>
             <th style={{ width: "8%" }}>状态</th>
             <th style={{ width: "8%", textAlign: "right" }}>来源数</th>
@@ -331,7 +331,7 @@ function CandidatesTable({
           {rows.length === 0 ? (
             <tr>
               <td colSpan={6} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
-                暂无候选模式 — 跑 <code className="mono">scripts/importPatternCandidates.ts</code> 灌种子
+                还没有候选模式 — 跑 <code className="mono">scripts/importPatternCandidates.ts</code> 导入种子数据
               </td>
             </tr>
           ) : (
@@ -389,14 +389,14 @@ function CandidatesTable({
                         style={{ marginRight: 6 }}
                         title="晋升为标准模块"
                       >
-                        审批
+                        晋升为标准
                       </button>
                       <button type="button" className="btn" onClick={() => onReject(c.id)}>
                         拒绝
                       </button>
                     </>
                   ) : c.status === "rejected" ? (
-                    <button type="button" className="btn" onClick={() => onRestore(c.id)} title="恢复为 pending">
+                    <button type="button" className="btn" onClick={() => onRestore(c.id)} title="恢复为待审核">
                       恢复
                     </button>
                   ) : (

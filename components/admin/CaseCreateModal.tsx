@@ -46,15 +46,15 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
 
     // 客户端最小校验,详细 zod 在服务端
     if (!title.trim()) {
-      setErr("title 必填");
+      setErr("案例标题必填");
       return;
     }
     if (reqMode === "run" && !runId.trim()) {
-      setErr("请填 run id 或切换到「贴需求文本」");
+      setErr("请填检测记录 ID,或切换到「贴需求文本」");
       return;
     }
     if (reqMode === "manual" && !manualReq.trim()) {
-      setErr("请贴需求文本或切换到「关联 run」");
+      setErr("请贴需求文本,或切换到「关联已有检测」");
       return;
     }
 
@@ -144,7 +144,7 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
                 onClick={() => setReqMode("run")}
                 disabled={submitting}
               >
-                关联已有 run
+                关联已有检测
               </button>
             </div>
           </div>
@@ -155,7 +155,7 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
               <textarea
                 value={manualReq}
                 onChange={(e) => setManualReq(e.target.value)}
-                placeholder="贴入需求原文 / 摘要(后续可在详情页编辑)"
+                placeholder="贴入需求原文或摘要(后续可在详情页编辑)"
                 rows={6}
                 style={{
                   padding: 10,
@@ -173,16 +173,16 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
             </div>
           ) : (
             <div className="field">
-              <label>Detection Run ID</label>
+              <label>检测记录 ID</label>
               <input
                 type="text"
                 value={runId}
                 onChange={(e) => setRunId(e.target.value)}
-                placeholder="cuid (从 /admin/runlogs 复制)"
+                placeholder="系统 ID(从运行日志页复制)"
                 style={{ fontFamily: "var(--font-mono)" }}
                 disabled={submitting}
               />
-              <span className="hint">该 run 必须未被其他 case 占用,否则返 409</span>
+              <span className="hint">该检测记录必须没被其他案例占用,否则会被数据库唯一约束阻止</span>
             </div>
           )}
 
@@ -204,7 +204,7 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
                 type="text"
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
-                placeholder="如:education / catering(可空)"
+                placeholder="如:教育 / 餐饮(可空)"
                 maxLength={60}
                 disabled={submitting}
               />
@@ -216,7 +216,7 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
             <textarea
               value={solutionText}
               onChange={(e) => setSolutionText(e.target.value)}
-              placeholder="如有方案,贴文本一并存(也可后续在详情页补)"
+              placeholder="如果有方案,可一并贴文本存档(也可以后续在详情页补)"
               rows={5}
               style={{
                 padding: 10,

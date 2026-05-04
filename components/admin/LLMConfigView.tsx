@@ -84,7 +84,7 @@ export function LLMConfigView({ items, configError }: Props) {
 
   async function deleteOne(c: LLMConfigItem): Promise<void> {
     if (c.is_active) {
-      setFlash({ msg: "active 配置不能删,先激活别的", kind: "err" });
+      setFlash({ msg: "启用中的配置不能删除,请先启用其他配置", kind: "err" });
       return;
     }
     if (!confirm(`确定删除配置 "${c.name}"?`)) return;
@@ -124,27 +124,27 @@ export function LLMConfigView({ items, configError }: Props) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">LLM 配置</h1>
+          <h1 className="page-title">AI 配置</h1>
           <p className="page-sub">
-            provider 路由 · API key · 配置管理(detector pipeline 运行时读 db.LLMConfig 的 active 配置)
+            服务商路由 · API 密钥 · 配置管理(检测流程运行时会读取启用中的 AI 配置)
           </p>
         </div>
         <div className="flex gap8">
           <button className="btn primary" type="button" onClick={() => setShowAdd(true)}>
-            {I.add} 新增
+            {I.add} 新增配置
           </button>
         </div>
       </div>
 
       {configError && (
         <div className="banner warn" style={{ marginBottom: 12 }}>
-          <b>config 加载错误:</b> <span className="mono">{configError}</span>
+          <b>配置加载错误:</b> <span className="mono">{configError}</span>
         </div>
       )}
 
       {activeCount === 0 && (
         <div className="banner warn" style={{ marginBottom: 12 }}>
-          <b>⚠️ 无 active LLMConfig:</b>detector pipeline 无法运行。请激活一条或新增。
+          <b>⚠️ 没有启用中的 AI 配置:</b>检测流程无法运行。请启用一条或新增一条配置。
         </div>
       )}
 
@@ -159,9 +159,9 @@ export function LLMConfigView({ items, configError }: Props) {
           gap: 8,
         }}
       >
-        <span>Provider</span>
+        <span>服务商配置</span>
         <span className="muted tnum" style={{ fontWeight: 400 }}>
-          {items.length} · {activeCount} active
+          共 {items.length} 条 · {activeCount} 启用中
         </span>
       </div>
 
@@ -169,9 +169,9 @@ export function LLMConfigView({ items, configError }: Props) {
         <table className="tbl">
           <thead>
             <tr>
-              <th style={{ width: "16%" }}>名称 · provider</th>
-              <th style={{ width: "26%" }}>endpoint / api_key</th>
-              <th style={{ width: "16%" }}>model</th>
+              <th style={{ width: "16%" }}>名称 · 服务商</th>
+              <th style={{ width: "26%" }}>接入地址 / API 密钥</th>
+              <th style={{ width: "16%" }}>模型</th>
               <th style={{ width: "12%" }}>参数</th>
               <th style={{ width: "10%" }}>状态</th>
               <th style={{ width: "20%", textAlign: "right" }}>操作</th>
@@ -181,7 +181,7 @@ export function LLMConfigView({ items, configError }: Props) {
             {items.length === 0 && (
               <tr>
                 <td colSpan={6} style={{ textAlign: "center", color: "var(--ink-3)", padding: "32px 8px" }}>
-                  尚无 LLM 配置 — 点 [+ 新增] 添加。
+                  还没有 AI 配置 — 点 [+ 新增配置] 添加。
                 </td>
               </tr>
             )}
@@ -193,7 +193,7 @@ export function LLMConfigView({ items, configError }: Props) {
                 </td>
                 <td>
                   <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-2)" }}>
-                    {c.base_url ?? "(默认)"}
+                    {c.base_url ?? "(用服务商默认地址)"}
                   </div>
                   <div className="api-key" style={{ marginTop: 3 }}>
                     {c.api_key_masked}
@@ -204,14 +204,14 @@ export function LLMConfigView({ items, configError }: Props) {
                 </td>
                 <td>
                   <span className="muted-2 mono" style={{ fontSize: 10.5 }}>
-                    T={c.temperature} / {c.timeout_ms}ms / r={c.retries}
+                    温度 {c.temperature} / 超时 {c.timeout_ms}ms / 重试 {c.retries}
                   </span>
                 </td>
                 <td>
                   {c.is_active ? (
-                    <span className="active-tag"><span className="d" />active</span>
+                    <span className="active-tag"><span className="d" />启用中</span>
                   ) : (
-                    <span className="inactive-tag">— inactive</span>
+                    <span className="inactive-tag">— 未启用</span>
                   )}
                 </td>
                 <td style={{ textAlign: "right" }}>
@@ -220,7 +220,7 @@ export function LLMConfigView({ items, configError }: Props) {
                       {I.refresh}
                     </button>
                     {!c.is_active && (
-                      <button className="ic" type="button" title="激活" disabled={busyId === c.id} onClick={() => activate(c)}>
+                      <button className="ic" type="button" title="启用此配置" disabled={busyId === c.id} onClick={() => activate(c)}>
                         {I.power}
                       </button>
                     )}
@@ -230,7 +230,7 @@ export function LLMConfigView({ items, configError }: Props) {
                     <button
                       className="ic danger"
                       type="button"
-                      title={c.is_active ? "active 不能删" : "删除"}
+                      title={c.is_active ? "启用中的配置不能删" : "删除"}
                       disabled={busyId === c.id || c.is_active}
                       onClick={() => deleteOne(c)}
                     >
@@ -256,9 +256,9 @@ export function LLMConfigView({ items, configError }: Props) {
       </div>
 
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.7 }}>
-        · 路由策略:detector pipeline 运行时读 active 配置;<b style={{ color: "var(--ink)" }}>同时只能 1 条 active</b>。<br />
-        · `+ 新增` 时 api_key 加密后入库,UI 永远不显示明文(只 mask 前 4 + 后 4)。<br />
-        · "测试连接" 直接调 provider /chat/completions,不计入 LLMCallTrace。
+        · 路由策略:检测流程运行时使用启用中的配置;<b style={{ color: "var(--ink)" }}>同时只能有 1 条启用</b>。<br />
+        · 新增时 API 密钥加密后存入数据库,界面永远不显示明文(只显示前 4 位 + 后 4 位)。<br />
+        · "测试连接"直接调用服务商接口,不计入 AI 通话记录。
       </div>
 
       {showAdd && <FormModal mode="create" onClose={() => setShowAdd(false)} onSaved={() => router.refresh()} />}
@@ -331,9 +331,9 @@ function FormModal({
 
   async function submit(): Promise<void> {
     setErr(null);
-    if (!name.trim()) return setErr("name 必填");
-    if (!model.trim()) return setErr("model 必填");
-    if (mode === "create" && apiKey.length < 8) return setErr("api_key 至少 8 位");
+    if (!name.trim()) return setErr("配置名称必填");
+    if (!model.trim()) return setErr("模型必填");
+    if (mode === "create" && apiKey.length < 8) return setErr("API 密钥至少 8 位");
 
     setBusy(true);
     try {
@@ -387,56 +387,56 @@ function FormModal({
     >
       <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 520 }}>
         <div className="modal-head">
-          <h3>{mode === "create" ? "新增 LLM 配置" : `编辑 · ${initial!.name}`}</h3>
+          <h3>{mode === "create" ? "新增 AI 配置" : `编辑 · ${initial!.name}`}</h3>
           <button className="x" type="button" onClick={onClose}>{I.x}</button>
         </div>
         <div className="modal-body">
           {mode === "create" && (
             <div className="field">
-              <label>name (唯一)</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 xiaomi-default" />
+              <label>配置名称(不能重复)</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 小米默认配置" />
             </div>
           )}
           <div className="field-row">
             <div className="field">
-              <label>provider</label>
+              <label>服务商</label>
               <select value={provider} onChange={(e) => setProvider(e.target.value as "xiaomi" | "moonshot")}>
-                <option value="xiaomi">xiaomi</option>
-                <option value="moonshot">moonshot</option>
+                <option value="xiaomi">小米 xiaomi</option>
+                <option value="moonshot">月之暗面 moonshot</option>
               </select>
             </div>
             <div className="field">
-              <label>model</label>
+              <label>模型</label>
               <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="如 mimo-v2.5-pro" />
             </div>
           </div>
           <div className="field">
-            <label>base_url (可选,默认 provider SDK 默认值)</label>
+            <label>接入地址(可选,默认用服务商 SDK 默认值)</label>
             <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" />
           </div>
           <div className="field">
-            <label>api_key {mode === "edit" && <span className="hint">(留空保留原值)</span>}</label>
+            <label>API 密钥 {mode === "edit" && <span className="hint">(留空保留原值)</span>}</label>
             <input
               type="password"
               autoComplete="off"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder={mode === "edit" ? "(保留原值)" : "sk-..."}
+              placeholder={mode === "edit" ? "(留空保留原值)" : "sk-..."}
             />
           </div>
           <div className="field-row">
             <div className="field">
-              <label>temperature</label>
+              <label>采样温度</label>
               <input type="number" step={0.1} min={0} max={2} value={temperature}
                 onChange={(e) => setTemperature(Number(e.target.value))} />
             </div>
             <div className="field">
-              <label>timeout (ms)</label>
+              <label>超时(毫秒)</label>
               <input type="number" step={1000} min={1000} max={120_000} value={timeoutMs}
                 onChange={(e) => setTimeoutMs(Number(e.target.value))} />
             </div>
             <div className="field">
-              <label>retries</label>
+              <label>重试次数</label>
               <input type="number" min={0} max={5} value={retries}
                 onChange={(e) => setRetries(Number(e.target.value))} />
             </div>
@@ -444,7 +444,7 @@ function FormModal({
           {err && <div className="banner warn" style={{ marginTop: 8 }}>{err}</div>}
         </div>
         <div className="modal-foot">
-          <span className="hint muted-2">api_key 加密入库,响应永不返回明文</span>
+          <span className="hint muted-2">API 密钥加密存入数据库,接口响应永远不返回明文</span>
           <span className="spacer" />
           <button className="btn ghost" type="button" onClick={onClose} disabled={busy}>取消</button>
           <button className="btn primary" type="button" disabled={busy} onClick={submit}>

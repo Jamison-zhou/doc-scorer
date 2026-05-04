@@ -44,16 +44,16 @@ export function SamplesPanel({ rows, categories }: Props) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">样本与回归</h1>
+          <h1 className="page-title">样本与回归测试</h1>
           <p className="page-sub">
-            ground-truth 样本库 · 周期性回归对比 · expected_issues 标注变更后跑回归看 detector 是否退化
+            标准答案样本库 · 周期性回归对比 · 修改样本期望问题后跑一次回归,看检测项有没有退化
           </p>
         </div>
         <div className="flex gap8">
-          <button className="btn" type="button" disabled title="待 RegressionRun 表实施">
+          <button className="btn" type="button" disabled title="回归测试功能待实现">
             {I.refresh} 跑回归
           </button>
-          <button className="btn primary" type="button" disabled title="待 Sample 上传 API 实施">
+          <button className="btn primary" type="button" disabled title="样本上传接口待实现">
             {I.plus} 添加样本
           </button>
         </div>
@@ -63,22 +63,22 @@ export function SamplesPanel({ rows, categories }: Props) {
         <div className="metric">
           <div className="lbl">样本总数</div>
           <div className="v">{rows.length}</div>
-          <div className="sub">{categories.length} 个 category</div>
+          <div className="sub">{categories.length} 个分类</div>
         </div>
         <div className="metric">
-          <div className="lbl">期望 issue 总数</div>
+          <div className="lbl">期望问题总数</div>
           <div className="v">{totalExpected}</div>
-          <div className="sub">expected_issues 总和</div>
+          <div className="sub">所有样本标注的期望问题之和</div>
         </div>
         <div className="metric">
           <div className="lbl">上次回归</div>
           <div className="v">—</div>
-          <div className="sub">待 RegressionRun 接入</div>
+          <div className="sub">回归测试待接入</div>
         </div>
         <div className="metric">
           <div className="lbl">通过率</div>
           <div className="v">—<small>%</small></div>
-          <div className="sub">待 RegressionRun 接入</div>
+          <div className="sub">回归测试待接入</div>
         </div>
       </div>
 
@@ -109,7 +109,7 @@ export function SamplesPanel({ rows, categories }: Props) {
             <tr>
               <th style={{ width: "30%" }}>样本名</th>
               <th style={{ width: "16%" }}>分类</th>
-              <th style={{ width: "12%" }}>期望 issue</th>
+              <th style={{ width: "12%" }}>期望问题数</th>
               <th style={{ width: "16%" }}>上传者</th>
               <th style={{ width: "16%" }} className="sortable sorted">上传时间<span className="s">↓</span></th>
               <th style={{ width: "10%", textAlign: "right" }}> </th>
@@ -120,7 +120,7 @@ export function SamplesPanel({ rows, categories }: Props) {
               <tr>
                 <td colSpan={6} style={{ textAlign: "center", color: "var(--ink-3)", padding: "32px 8px" }}>
                   {rows.length === 0
-                    ? "尚无样本。Phase 4 P5 开放上传 API 后再添加。"
+                    ? "还没有样本。后续阶段开放上传接口后再添加。"
                     : "没有符合分类的样本。"}
                 </td>
               </tr>
@@ -156,9 +156,9 @@ export function SamplesPanel({ rows, categories }: Props) {
       </div>
 
       <div className="muted" style={{ fontSize: 11.5, marginTop: 14, lineHeight: 1.7 }}>
-        · 样本是 detector 回归测试的 ground-truth 文档 + 期望 issues 标注。<br />
-        · 跑回归 = 用全部样本跑一次 detector pipeline,对比每条 issue 是否命中(precision/recall)。<br />
-        · 完整 RegressionRun + UI 在 plan Task 24-26 (P5) 实现。
+        · 样本就是检测项回归测试的标准答案文档 + 期望检出问题的标注。<br />
+        · 跑回归 = 用全部样本跑一遍检测流程,对比每条问题是否命中(精确率 / 召回率)。<br />
+        · 完整回归测试 + 界面在后续阶段实现。
       </div>
     </div>
   );

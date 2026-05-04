@@ -34,7 +34,7 @@ export function BreakdownView({ caseId, initial, generatedAt, generatedBy }: Pro
   const [copied, setCopied] = React.useState(false);
 
   async function generate(): Promise<void> {
-    if (!confirm(breakdown ? "重新生成?\n现有清单会被覆盖。" : "调 LLM 生成 B 级需求清单?\n大约 60-120s,会消耗 token。")) return;
+    if (!confirm(breakdown ? "重新生成?\n现有清单会被覆盖。" : "调用 AI 模型生成 B 级需求清单?\n大约 60-120 秒,会消耗 tokens(模型计费单位)。")) return;
     setBusy(true);
     setErr(null);
     try {
@@ -87,7 +87,7 @@ export function BreakdownView({ caseId, initial, generatedAt, generatedBy }: Pro
           disabled={busy}
           style={{ minWidth: 200 }}
         >
-          {busy ? "LLM 生成中… 约 60-120s" : "🪄 生成 B 级需求清单"}
+          {busy ? "AI 生成中… 约 60-120 秒" : "🪄 生成 B 级需求清单"}
         </button>
       </section>
     );
@@ -104,10 +104,10 @@ export function BreakdownView({ caseId, initial, generatedAt, generatedBy }: Pro
         </span>
         <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
           <button type="button" className="btn primary" onClick={copyRichText}>
-            {copied ? "✓ 已复制" : "📋 复制富文本(粘云效)"}
+            {copied ? "✓ 已复制" : "📋 复制富文本(粘到云效)"}
           </button>
           <button type="button" className="btn" onClick={generate} disabled={busy}>
-            {busy ? "重生成中…" : "🔄 重新生成"}
+            {busy ? "重新生成中…" : "🔄 重新生成"}
           </button>
         </span>
       </header>

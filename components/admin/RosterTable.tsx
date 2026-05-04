@@ -50,7 +50,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
     void mutate();
   }
   async function del(r: Row) {
-    if (!confirm(r.user ? `${r.name} 已注册,删除将软删(is_active=false)` : `硬删 ${r.department} / ${r.name}?`)) return;
+    if (!confirm(r.user ? `${r.name} 已注册账号,删除会标记为停用(可恢复)` : `彻底删除 ${r.department} / ${r.name}?一旦删除无法恢复`)) return;
     await fetch(`/api/admin/roster/${r.id}`, { method: "DELETE" });
     void mutate();
   }
@@ -59,9 +59,10 @@ export function RosterTable({ initial }: { initial: Row[] }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">注册花名册</h1>
+          <h1 className="page-title">员工花名册</h1>
           <p className="page-sub">
-            共 <b>{counts.total}</b> 条 · 在职 <b>{counts.active}</b> · 已注册 <b>{counts.registered}</b>
+            注册前预录的"部门 + 姓名"白名单,售前注册时校验匹配。
+            共 <b>{counts.total}</b> 条 · 在职 <b>{counts.active}</b> · 已注册账号 <b>{counts.registered}</b>
           </p>
         </div>
         <div className="flex gap8">
@@ -85,7 +86,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
           <tbody>
             {items.length === 0 ? (
               <tr><td colSpan={6} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
-                花名册为空 — 点 [+ 新增] 或 [批量粘贴]
+                花名册是空的 — 点 [+ 新增] 或 [批量粘贴]
               </td></tr>
             ) : (
               items.map((r) => (
@@ -107,7 +108,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
                     <button type="button" className="btn sm" onClick={() => toggleActive(r)}>
                       {r.is_active ? "停用" : "恢复"}
                     </button>
-                    <button type="button" className="btn sm danger" style={{ marginLeft: 4 }} onClick={() => del(r)}>删</button>
+                    <button type="button" className="btn sm danger" style={{ marginLeft: 4 }} onClick={() => del(r)}>删除</button>
                   </td>
                 </tr>
               ))
@@ -128,7 +129,7 @@ function AddModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
   async function save() {
-    if (!department.trim() || !name.trim()) { setErr("部门 + 姓名都必填"); return; }
+    if (!department.trim() || !name.trim()) { setErr("部门和姓名都必填"); return; }
     setBusy(true); setErr(null);
     try {
       const res = await fetch("/api/admin/roster", {
@@ -173,7 +174,7 @@ function BatchModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       const [department, name] = l.split(/[,\t]/).map((s) => s?.trim());
       return department && name ? { department, name } : null;
     }).filter((x): x is { department: string; name: string } => x !== null);
-    if (rows.length === 0) { setErr("无有效行(每行格式: 部门,姓名)"); return; }
+    if (rows.length === 0) { setErr("没有有效行(每行格式:部门,姓名)"); return; }
     setBusy(true); setErr(null);
     try {
       const res = await fetch("/api/admin/roster", {
@@ -189,11 +190,11 @@ function BatchModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "oklch(0.20 0.02 260 / 0.32)", display: "grid", placeItems: "center", zIndex: 100, padding: "40px 20px" }}>
       <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 540 }}>
-        <div className="modal-head"><h3>批量粘贴(每行: 部门,姓名)</h3><button className="x" onClick={onClose}>✕</button></div>
+        <div className="modal-head"><h3>批量粘贴(每行格式:部门,姓名)</h3><button className="x" onClick={onClose}>✕</button></div>
         <div className="modal-body">
           {err && <div className="banner danger" style={{ marginBottom: 10 }}>{err}</div>}
           <div className="field">
-            <label>从 Excel/CSV 复制粘贴(逗号或 Tab 分隔)</label>
+            <label>从 Excel / CSV 复制粘贴(用逗号或 Tab 分隔)</label>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12}
               style={{ fontFamily: "var(--font-mono)", fontSize: 12, padding: 10, border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel)", color: "var(--ink)", outline: "none", resize: "vertical" }}
               placeholder={"销售部-华东,张三\n销售部-华南,李四\n..."} disabled={busy}

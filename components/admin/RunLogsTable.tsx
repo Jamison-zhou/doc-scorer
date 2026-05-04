@@ -146,7 +146,7 @@ export function RunLogsTable({ initial }: Props) {
       <div className="page-head">
         <div>
           <h1 className="page-title">运行日志</h1>
-          <p className="page-sub">所有检测运行 · 排查失败 · 追踪异常 · 分析趋势</p>
+          <p className="page-sub">所有检测记录 · 排查失败 · 追踪异常 · 分析趋势</p>
         </div>
         <div className="flex gap8">
           <button className="btn" type="button" onClick={() => exportCsv(filtered)}>
@@ -159,24 +159,24 @@ export function RunLogsTable({ initial }: Props) {
       <div className={`collapsible ${statsOpen ? "open" : "closed"}`}>
         <div className="head" onClick={() => setStatsOpen((o) => !o)}>
           <span className="chev mono">›</span>
-          <h4>30 天统计</h4>
+          <h4>近 30 天统计</h4>
           <span className="sub">
             {stats
-              ? `${stats.total.toLocaleString()} 次运行 · P95 ${(stats.p95 / 1000).toFixed(1)}s · 失败 ${stats.failRate.toFixed(1)}%`
+              ? `${stats.total.toLocaleString()} 次检测 · P95 ${(stats.p95 / 1000).toFixed(1)}s · 失败率 ${stats.failRate.toFixed(1)}%`
               : "加载中…"}
           </span>
         </div>
         <div className="body">
           <div className="mini-grid">
             <div className="mini-card">
-              <h5>Detector 命中 · TOP 5</h5>
+              <h5>检测项命中 · TOP 5</h5>
               <div style={{ opacity: 0.55, fontSize: 11.5, color: "var(--ink-3)" }}>
-                🚧 排行尚未接入(需要遍历 detection_report)。
-                <br />Phase 3 P-5 字典维护配套实现。
+                🚧 排行尚未接入实时聚合(需要遍历每次检测的报告)。
+                <br />后续阶段配合规则维护一起实现。
               </div>
             </div>
             <div className="mini-card">
-              <h5>耗时 · 分位</h5>
+              <h5>检测耗时 · 分位数</h5>
               <div className="pair">
                 <span className="k">P50</span>
                 <span className="v">{stats ? (stats.p50 / 1000).toFixed(1) : "—"}</span>
@@ -193,15 +193,15 @@ export function RunLogsTable({ initial }: Props) {
                 <span className="u">s</span>
               </div>
               <div style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
-                耗时随文档长度近线性。
+                耗时随文档长度近线性增长。
               </div>
             </div>
             <div className="mini-card">
-              <h5>Token 用量 · provider</h5>
+              <h5>tokens(模型计费单位)用量 · 按服务商</h5>
               {!stats ? (
                 <div style={{ fontSize: 11.5, color: "var(--ink-3)" }}>加载中…</div>
               ) : stats.providers.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: "var(--ink-3)" }}>近 30 天无 LLM 调用记录</div>
+                <div style={{ fontSize: 11.5, color: "var(--ink-3)" }}>近 30 天没有 AI 调用记录</div>
               ) : (
                 stats.providers.map((p) => {
                   const tot = p.tIn + p.tOut;
@@ -211,7 +211,7 @@ export function RunLogsTable({ initial }: Props) {
                       <div className="pair">
                         <span className="k">{p.name}</span>
                         <span className="v">{(tot / 1_000_000).toFixed(2)}M</span>
-                        <span className="u">total</span>
+                        <span className="u">合计</span>
                       </div>
                       <div className="token-row" style={{ marginBottom: 10 }}>
                         <span className="lbar">
@@ -224,7 +224,7 @@ export function RunLogsTable({ initial }: Props) {
                 })
               )}
               <div style={{ marginTop: 4, fontSize: 11, color: "var(--ink-4)", fontFamily: "var(--font-mono)" }}>
-                ▮ input · ▮ output
+                ▮ 输入 · ▮ 输出
               </div>
             </div>
           </div>
@@ -235,7 +235,7 @@ export function RunLogsTable({ initial }: Props) {
       <div className="filter-bar" style={{ marginTop: 12 }}>
         <input
           className="input search"
-          placeholder="按 文件名 / 用户 / run-id 搜索"
+          placeholder="按 文件名 / 用户 / 检测 ID 搜索"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -280,7 +280,7 @@ export function RunLogsTable({ initial }: Props) {
               <th style={{ width: "9%" }}>状态</th>
               <th style={{ width: "12%" }}>高 / 中 / 低</th>
               <th style={{ width: "8%" }}>耗时</th>
-              <th style={{ width: "12%" }}>LLM 调用 · token</th>
+              <th style={{ width: "12%" }}>AI 调用 · tokens</th>
               <th style={{ width: "3%", textAlign: "right" }}> </th>
             </tr>
           </thead>
@@ -291,7 +291,7 @@ export function RunLogsTable({ initial }: Props) {
             {filtered.length === 0 && (
               <tr>
                 <td colSpan={8} style={{ textAlign: "center", color: "var(--ink-3)", padding: "32px 8px" }}>
-                  没有符合筛选条件的运行记录。
+                  没有符合筛选条件的检测记录。
                 </td>
               </tr>
             )}
@@ -311,9 +311,9 @@ export function RunLogsTable({ initial }: Props) {
       </div>
 
       <div className="muted" style={{ fontSize: 11.5, marginTop: 14, lineHeight: 1.7 }}>
-        · 点击任意行查看 trace 详情(P-4)。<br />
-        · 失败行已经按 detector 自检阶段定位错误,可在详情页看到完整 LLM trace。<br />
-        · "导出 CSV" 仅导出当前筛选后的行({filtered.length} 条)。
+        · 点击任意行查看检测详情和 AI 通话记录。<br />
+        · 失败行已经按检测项自检阶段定位错误,详情页可看到完整 AI 通话记录。<br />
+        · "导出 CSV" 只导出当前筛选后的行({filtered.length} 条)。
       </div>
     </div>
   );

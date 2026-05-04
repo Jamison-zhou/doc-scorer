@@ -96,14 +96,14 @@ export function AdminSidebar() {
       group: "运营",
       items: [
         { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined },
-        { id: "roster", label: "注册花名册", href: "/admin/roster", icon: I.users },
+        { id: "roster", label: "员工花名册", href: "/admin/roster", icon: I.users },
         { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined },
       ],
     },
     {
       group: "调优",
       items: [
-        { id: "llm", label: "LLM 配置", href: "/admin/llm", icon: I.llm },
+        { id: "llm", label: "AI 配置", href: "/admin/llm", icon: I.llm },
         { id: "samples", label: "样本与回归", href: "/admin/samples", icon: I.sample },
       ],
     },
@@ -112,7 +112,7 @@ export function AdminSidebar() {
       items: [
         { id: "snap", label: "配置快照", href: "/admin/snapshots", icon: I.snap },
         { id: "usage", label: "用量与账单", href: "/admin/usage", icon: I.usage },
-        { id: "maint", label: "维护", href: "/admin/maintenance", icon: I.maint },
+        { id: "maint", label: "数据清理与维护", href: "/admin/maintenance", icon: I.maint },
         { id: "settings", label: "系统设置", href: "/admin/settings", icon: I.detect },
       ],
     },
@@ -177,7 +177,7 @@ function SystemStatus() {
   return (
     <div className="sb-foot">
       <span className="dot" />
-      <span>api 正常 · {time}</span>
+      <span>服务正常 · {time}</span>
     </div>
   );
 }

@@ -77,7 +77,7 @@ export function RunDetailGroups({ warnings, groups }: Props) {
             borderRadius: "var(--r-md)",
           }}
         >
-          {totalIssues === 0 ? "本次检测未发现问题。" : "DetectionReport 未生成,请等待运行完成。"}
+          {totalIssues === 0 ? "本次检测没有发现问题。" : "检测报告还没生成,请等待检测完成。"}
         </div>
       )}
 
@@ -104,7 +104,7 @@ export function RunDetailGroups({ warnings, groups }: Props) {
                   <b className="tnum">
                     {g.severity_counts.high + g.severity_counts.mid + g.severity_counts.low}
                   </b>{" "}
-                  条 issue,但 detection_report 未含详情。
+                  条问题,但检测报告里没有详情。
                 </div>
               )}
             </div>
@@ -133,14 +133,14 @@ function IssueCard({ issue }: { issue: Issue }) {
         <span className="sev-tag">{SEV_TAG[issue.severity]}</span>
         <span className="det">{issue.detector}</span>
         <span className="scope">
-          {issue.scope === "cross" ? "cross-section" : "single"} · seq {issue.affected_seqs.join(", ")}
+          {issue.scope === "cross" ? "跨章节" : "单章节"} · 序号 {issue.affected_seqs.join(", ")}
         </span>
       </div>
       <div className="msg">{issue.message}</div>
       {issue.evidence && <div className="ev">{issue.evidence}</div>}
       {issue.suggestion && (
         <div className="sug">
-          <span className="lbl">建议</span>
+          <span className="lbl">改写建议</span>
           <div style={{ flex: 1 }}>{issue.suggestion}</div>
           <button className="copy" type="button" title={copied ? "已复制" : "复制建议"} onClick={copySuggestion}>
             {I.copy}

@@ -153,7 +153,7 @@ export function UserTable({ initial, currentUserId }: Props) {
     }
   }
   async function deleteUser(u: UserRow): Promise<void> {
-    if (!confirm(`确定停用 ${u.name} (${u.email}) ?\n用户将无法登录,数据保留。`)) return;
+    if (!confirm(`确定停用 ${u.name} (${u.email}) ?\n用户将无法登录,但数据保留(可后续恢复)。`)) return;
     try {
       const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
       if (!res.ok) {
@@ -184,7 +184,7 @@ export function UserTable({ initial, currentUserId }: Props) {
           </button>
           <button className="btn primary" type="button" onClick={() => setShowAdd(true)}>
             <span className="icn">{I.plus}</span>
-            添加用户
+            新增用户
           </button>
         </div>
       </div>
@@ -193,7 +193,7 @@ export function UserTable({ initial, currentUserId }: Props) {
       <div className="filter-bar">
         <input
           className="input search"
-          placeholder="按姓名 / email 搜索"
+          placeholder="按姓名 / 邮箱搜索"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -222,7 +222,7 @@ export function UserTable({ initial, currentUserId }: Props) {
             <tr>
               <th style={{ width: "26%" }}>姓名 · 账号</th>
               <th style={{ width: "14%" }}>角色</th>
-              <th style={{ width: "14%" }}>日检测配额</th>
+              <th style={{ width: "14%" }}>每日检测配额</th>
               <th style={{ width: "16%" }}>状态</th>
               <th style={{ width: "16%" }} className="sortable sorted">最近登录<span className="s">↓</span></th>
               <th style={{ width: "14%", textAlign: "right" }}> </th>
@@ -263,9 +263,9 @@ export function UserTable({ initial, currentUserId }: Props) {
 
       {/* footnote */}
       <div className="muted" style={{ fontSize: 11.5, marginTop: 14, lineHeight: 1.7 }}>
-        · 角色 / 配额改动即时生效。<br />
-        · 删除为软删 = 设为停用;用户无法登录但历史日志保留。<br />
-        · 当前登录账号自身的 角色 / 状态 / 删除 已锁定,避免误把自己锁出后台。
+        · 角色 / 配额修改后立即生效。<br />
+        · 删除 = 标记为停用(可恢复);用户无法登录但历史日志保留。<br />
+        · 当前登录账号自己的 角色 / 状态 / 删除 已锁定,避免误把自己锁出管理后台。
       </div>
 
       {showAdd && (
@@ -334,13 +334,13 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
                 <>
                   <span style={{ color: "var(--ink-4)", margin: "0 5px" }}>·</span>
                   <span style={{ color: "var(--ink-3)" }}>
-                    30d <b style={{ color: "var(--ink-2)" }}>{user.runs_30d}</b> run
+                    近 30 天 <b style={{ color: "var(--ink-2)" }}>{user.runs_30d}</b> 次检测
                   </span>
                   {user.last_run_at && (
                     <>
                       <span style={{ color: "var(--ink-4)", margin: "0 5px" }}>·</span>
                       <span style={{ color: "var(--ink-3)" }}>
-                        上次 {formatRelative(user.last_run_at)}
+                        上次检测 {formatRelative(user.last_run_at)}
                       </span>
                     </>
                   )}
@@ -416,7 +416,7 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
           <button
             className="ic danger"
             type="button"
-            title={isMe ? "不能删除自己" : "删除(软删 = 停用)"}
+            title={isMe ? "不能删除自己" : "删除(标记停用,可恢复)"}
             disabled={isMe || !user.is_active}
             onClick={onDelete}
             style={isMe || !user.is_active ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
@@ -510,7 +510,7 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
   async function submit(): Promise<void> {
     setErr(null);
     if (!name.trim() || !email.includes("@")) {
-      setErr("请填写有效的姓名和 email");
+      setErr("请填写有效的姓名和邮箱");
       return;
     }
     setSubmitting(true);
@@ -535,7 +535,7 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
   }
 
   return (
-    <Modal title={pw ? "用户已创建" : "添加用户"} onClose={onClose}>
+    <Modal title={pw ? "用户已创建" : "新增用户"} onClose={onClose}>
       {!pw ? (
         <>
           <div className="modal-body">
@@ -554,11 +554,11 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
               </div>
             </div>
             <div className="field">
-              <label>账号 · email</label>
+              <label>账号(邮箱)</label>
               <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="someone@example.com" />
             </div>
             <div className="field">
-              <label>日检测配额</label>
+              <label>每日检测配额</label>
               <input type="number" value={quota} onChange={(e) => setQuota(Number(e.target.value))} min={0} step={50} />
               <span className="hint">单日可发起检测的次数上限。售前默认 100 / 产品 200 / 管理员 500。</span>
             </div>
@@ -591,7 +591,7 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
               </button>
             </div>
             <div className="muted" style={{ fontSize: 12.5 }}>
-              请把账号 <b className="mono">{email}</b> 与该密码一并发送给用户。用户首次登录后必须修改密码。
+              请把账号 <b className="mono">{email}</b> 和上面这个临时密码一并发给用户。用户首次登录后必须修改密码。
             </div>
           </div>
           <div className="modal-foot">
@@ -649,9 +649,12 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
           <div className="modal-body">
             <div className="banner info" style={{ marginBottom: 14, alignItems: "flex-start" }}>
               <div>
-                <b>表头格式</b>
+                <b>CSV 表头格式</b>
                 <div className="mono" style={{ marginTop: 4, fontSize: 11.5 }}>
                   email, name, role[, daily_quota]
+                </div>
+                <div className="muted-2" style={{ marginTop: 4, fontSize: 11 }}>
+                  即:邮箱、姓名、角色,daily_quota(每日配额,可选)
                 </div>
               </div>
             </div>
@@ -697,7 +700,7 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
             )}
           </div>
           <div className="modal-foot">
-            <span className="hint muted-2">同 email 会更新已有用户的 name/role/quota。</span>
+            <span className="hint muted-2">邮箱相同会更新已有用户的姓名 / 角色 / 配额。</span>
             <span className="spacer" />
             <button className="btn ghost" type="button" onClick={onClose}>取消</button>
             <button className="btn primary" type="button" disabled={!file || submitting} onClick={submit}>
@@ -709,18 +712,18 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
         <>
           <div className="modal-body">
             <div className="csv-stats">
-              <div className="csv-stat"><div className="n tnum">{result.created}</div><div className="l">新增 created</div></div>
-              <div className="csv-stat"><div className="n tnum">{result.updated}</div><div className="l">更新 updated</div></div>
-              <div className="csv-stat"><div className="n tnum">{result.skipped}</div><div className="l">跳过 skipped</div></div>
+              <div className="csv-stat"><div className="n tnum">{result.created}</div><div className="l">新增</div></div>
+              <div className="csv-stat"><div className="n tnum">{result.updated}</div><div className="l">更新</div></div>
+              <div className="csv-stat"><div className="n tnum">{result.skipped}</div><div className="l">跳过</div></div>
               <div className={`csv-stat ${result.errors.length > 0 ? "err" : ""}`}>
                 <div className="n tnum">{result.errors.length}</div>
-                <div className="l">失败 errors</div>
+                <div className="l">失败</div>
               </div>
             </div>
             {result.errors.length > 0 && (
               <>
                 <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 6 }}>
-                  错误明细 · 已忽略,其他行已写入
+                  错误明细(已跳过这些行,其他行已写入)
                 </div>
                 <div className="csv-errors">
                   {result.errors.slice(0, 20).map((e, i) => (
@@ -730,7 +733,7 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
                     </div>
                   ))}
                   {result.errors.length > 20 && (
-                    <div className="ln" style={{ marginTop: 4 }}>… 还有 {result.errors.length - 20} 条</div>
+                    <div className="ln" style={{ marginTop: 4 }}>…还有 {result.errors.length - 20} 条</div>
                   )}
                 </div>
               </>

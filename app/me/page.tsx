@@ -113,15 +113,15 @@ export default async function MePage() {
                 margin: 0,
               }}
             >
-              <Field k="email" v={user.email ? <span className="mono">{user.email}</span> : <span className="muted-2">未绑定</span>} />
+              <Field k="邮箱" v={user.email ? <span className="mono">{user.email}</span> : <span className="muted-2">未绑定</span>} />
               <Field k="手机号" v={user.phone ? <span className="mono">{user.phone}</span> : <span className="muted-2">未绑定</span>} />
-              <Field k="日检测配额" v={<span className="mono tnum">{user.daily_quota}/日</span>} />
-              <Field k="最近登录" v={<span className="mono">{user.last_login_at ? fmtFull(user.last_login_at) : "—"}</span>} />
-              <Field k="账号创建" v={<span className="mono">{fmtFull(user.created_at)}</span>} />
+              <Field k="每日检测配额" v={<span className="mono tnum">{user.daily_quota}/日</span>} />
+              <Field k="最近登录时间" v={<span className="mono">{user.last_login_at ? fmtFull(user.last_login_at) : "—"}</span>} />
+              <Field k="账号创建时间" v={<span className="mono">{fmtFull(user.created_at)}</span>} />
             </dl>
 
             <div className="muted" style={{ fontSize: 11, marginTop: 14, lineHeight: 1.6 }}>
-              账号信息由管理员维护;email / 手机号 / 角色 / 配额修改请联系管理员。
+              账号信息由管理员维护;邮箱 / 手机号 / 角色 / 配额的修改请联系管理员。
             </div>
           </div>
         </div>

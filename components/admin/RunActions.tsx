@@ -46,14 +46,14 @@ export function RunActions({ runId }: { runId: string }) {
       const j = (await res.json()) as DiffResp;
       setDiffModal(j);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "diff 失败");
+      setErr(e instanceof Error ? e.message : "对比失败");
     } finally {
       setBusy(null);
     }
   }
 
   async function rerun(): Promise<void> {
-    if (!confirm("用同一份文件重新跑一次检测?\n会创建新 run,旧 run 不动。")) return;
+    if (!confirm("用同一份文件重新跑一次检测?\n会创建新的检测记录,旧记录不动。")) return;
     setBusy("rerun");
     setErr(null);
     try {
@@ -62,10 +62,10 @@ export function RunActions({ runId }: { runId: string }) {
       if (!res.ok || !j.newRunId) {
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
-      // 跳到新 run 详情页
+      // 跳到新检测详情页
       router.push(`/admin/runlogs/${j.newRunId}`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "rerun 失败");
+      setErr(e instanceof Error ? e.message : "重新检测失败");
       setBusy(null);
     }
   }
@@ -73,10 +73,10 @@ export function RunActions({ runId }: { runId: string }) {
   return (
     <>
       <button className="btn" type="button" disabled={busy !== null} onClick={fetchDiff}>
-        {busy === "diff" ? "对比中…" : "diff 上一次"}
+        {busy === "diff" ? "对比中…" : "对比上一次检测"}
       </button>
       <button className="btn primary" type="button" disabled={busy !== null} onClick={rerun}>
-        {busy === "rerun" ? "入队中…" : "重跑"}
+        {busy === "rerun" ? "排队中…" : "重新检测"}
       </button>
       {err && (
         <span style={{ marginLeft: 8, fontSize: 12, color: "var(--bad)" }}>{err}</span>
@@ -107,7 +107,7 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
     >
       <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
         <div className="modal-head">
-          <h3>跟上一次 completed run 对比</h3>
+          <h3>跟上一次完成的检测对比</h3>
           <button className="x" type="button" onClick={onClose}>
             <svg className="icn" width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}>
               <path d="M6 6l12 12M6 18 18 6" />
@@ -117,20 +117,20 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
         <div className="modal-body">
           {!data.has_previous ? (
             <div className="banner info">
-              这是同一文件的**首次** completed run,没有上一次可对比。
+              这是同一文件的**首次**已完成检测,没有上一次可对比。
             </div>
           ) : (
             <>
               <div className="muted-2" style={{ fontSize: 11.5, marginBottom: 12 }}>
-                对比基准:run <span className="mono">{data.previous!.id.slice(0, 12)}</span> ·
-                完成于 <span className="mono">{data.previous!.completed_at?.slice(0, 16) ?? "—"}</span>
+                对比基准:检测记录 <span className="mono">{data.previous!.id.slice(0, 12)}</span> ·
+                完成时间 <span className="mono">{data.previous!.completed_at?.slice(0, 16) ?? "—"}</span>
               </div>
 
               <div className="metrics-row" style={{ marginBottom: 16 }}>
-                <DeltaMetric label="总数 Δ" delta={data.diff!.summary.delta_total} />
-                <DeltaMetric label="高 Δ" delta={data.diff!.summary.delta_high} highSev />
-                <DeltaMetric label="中 Δ" delta={data.diff!.summary.delta_mid} />
-                <DeltaMetric label="低 Δ" delta={data.diff!.summary.delta_low} />
+                <DeltaMetric label="总数变化" delta={data.diff!.summary.delta_total} />
+                <DeltaMetric label="高变化" delta={data.diff!.summary.delta_high} highSev />
+                <DeltaMetric label="中变化" delta={data.diff!.summary.delta_mid} />
+                <DeltaMetric label="低变化" delta={data.diff!.summary.delta_low} />
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
@@ -142,7 +142,7 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
               {data.diff!.added.length > 0 && (
                 <details open style={{ marginBottom: 10 }}>
                   <summary style={{ fontSize: 12, fontWeight: 600, color: "var(--high)", cursor: "pointer" }}>
-                    新增 {data.diff!.added.length} 条 (改写后引入了新问题)
+                    新增 {data.diff!.added.length} 条(改写后引入了新问题)
                   </summary>
                   <DiffList items={data.diff!.added} />
                 </details>
@@ -151,7 +151,7 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
               {data.diff!.removed.length > 0 && (
                 <details open style={{ marginBottom: 10 }}>
                   <summary style={{ fontSize: 12, fontWeight: 600, color: "var(--ok)", cursor: "pointer" }}>
-                    消失 {data.diff!.removed.length} 条 (改写有效)
+                    消失 {data.diff!.removed.length} 条(改写有效)
                   </summary>
                   <DiffList items={data.diff!.removed} />
                 </details>
@@ -159,7 +159,7 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
 
               {data.diff!.summary.persisted_count > 0 && (
                 <p className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
-                  💡 仍有 {data.diff!.summary.persisted_count} 条 issue 没解决 (上次有,这次还有)。
+                  💡 仍有 {data.diff!.summary.persisted_count} 条问题没解决(上次有,这次还有)。
                 </p>
               )}
             </>

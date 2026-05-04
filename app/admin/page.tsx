@@ -111,7 +111,7 @@ export default async function AdminHome() {
         <div className="flex gap8">
           <span className="date-range">
             <span>{data.days[0].day}</span>
-            <span className="tilde">~</span>
+            <span className="tilde">至</span>
             <span>{data.days[data.days.length - 1].day}</span>
           </span>
         </div>
@@ -141,7 +141,7 @@ export default async function AdminHome() {
           sparkMax={Math.max(data.totalUsers, 1)}
         />
         <KpiCard
-          label="LLM 调用"
+          label="AI 调用"
           num={data.llmCalls30d.toLocaleString()}
           delta="近 30 天合计"
           trend="flat"
@@ -191,7 +191,7 @@ export default async function AdminHome() {
         </div>
 
         <div className="panel">
-          <h3>命中最多的 detector <span className="right">近 30 天</span></h3>
+          <h3>命中最多的检测项 <span className="right">近 30 天</span></h3>
           <MockTopDetectors />
           <div
             style={{
@@ -202,16 +202,16 @@ export default async function AdminHome() {
               borderTop: "1px solid var(--line)",
             }}
           >
-            🚧 排行尚未接入实时聚合(需要遍历 detection_report)。Phase 2 跟运行日志详情一起做。
+            🚧 排行尚未接入实时聚合(需要遍历每次检测的报告)。后续阶段跟运行日志详情一起做。
           </div>
         </div>
       </div>
 
       <div className="section-title">系统状态</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
-        <StatusCard ok title="API 服务" line="服务端实时聚合 · ok" />
+        <StatusCard ok title="API 服务" line="服务端实时聚合 · 正常" />
         <StatusCard ok title="数据库" line="Postgres · 在线" />
-        <StatusCard warn title="LLM 配置" line="P-6 完成后接通真状态" />
+        <StatusCard warn title="AI 配置" line="待接入真实状态" />
       </div>
     </div>
   );

@@ -90,7 +90,7 @@ export default async function UserDetailPage({ params }: PageProps) {
       {/* 30 天 4 KPI metrics */}
       <div className="metrics-row" style={{ marginTop: 16 }}>
         <div className="metric">
-          <div className="lbl">30 天 RUN</div>
+          <div className="lbl">近 30 天检测</div>
           <div className="v">{runs30d}</div>
           <div className="sub">总检测次数</div>
         </div>
@@ -102,25 +102,25 @@ export default async function UserDetailPage({ params }: PageProps) {
           <div className="sub">{completedCount} 完成 / {runs30d - completedCount} 其他</div>
         </div>
         <div className="metric">
-          <div className="lbl">TOKEN IN</div>
+          <div className="lbl">输入 tokens</div>
           <div className="v">
             {(totalTokensIn / 1000).toFixed(1)}<small>k</small>
           </div>
-          <div className="sub">+ {(totalTokensOut / 1000).toFixed(1)}k out</div>
+          <div className="sub">+ {(totalTokensOut / 1000).toFixed(1)}k 输出</div>
         </div>
         <div className="metric">
-          <div className="lbl">AVG 耗时</div>
+          <div className="lbl">平均耗时</div>
           <div className="v">
             {(avgElapsed / 1000).toFixed(1)}<small>s</small>
           </div>
-          <div className="sub">仅完成 run 平均</div>
+          <div className="sub">仅按完成的检测平均</div>
         </div>
       </div>
 
-      {/* 2-col body:左 = 最近 run 表 / 右 = 上传文件 */}
+      {/* 2-col body:左 = 最近检测 / 右 = 上传文件 */}
       <div className="detail-grid">
         <div>
-          <div className="section-title">最近 20 次 run</div>
+          <div className="section-title">最近 20 次检测</div>
           <div className="table-wrap">
             <table className="tbl">
               <thead>
@@ -136,7 +136,7 @@ export default async function UserDetailPage({ params }: PageProps) {
                 {recentRuns.length === 0 && (
                   <tr>
                     <td colSpan={5} style={{ textAlign: "center", color: "var(--ink-3)", padding: "32px 8px" }}>
-                      该用户尚无运行记录。
+                      该用户还没有检测记录。
                     </td>
                   </tr>
                 )}
@@ -153,7 +153,7 @@ export default async function UserDetailPage({ params }: PageProps) {
                         <div className="fname">
                           <span className="ic">DOC</span>
                           <span className="nm" title={r.file?.filename ?? ""}>
-                            {r.file?.filename ?? "(已删)"}
+                            {r.file?.filename ?? "(文件已删除)"}
                           </span>
                         </div>
                       </Link>
@@ -161,7 +161,7 @@ export default async function UserDetailPage({ params }: PageProps) {
                     <td>
                       <span className={`badge ${badgeClass(r.status)}`}>
                         <span className="d" />
-                        {r.status}
+                        {r.status === "completed" ? "已完成" : r.status === "running" ? "进行中" : r.status === "queued" ? "排队中" : r.status === "failed" ? "失败" : r.status}
                       </span>
                     </td>
                     <td>
@@ -220,8 +220,8 @@ export default async function UserDetailPage({ params }: PageProps) {
           </div>
 
           <div className="muted" style={{ fontSize: 11, marginTop: 14, lineHeight: 1.6 }}>
-            · 文件按 uploaded_at desc,只显示最近 10 个。<br />
-            · 文件被软删后(File.deleted_at)仍计入此处。
+            · 文件按上传时间倒序排列,只显示最近 10 个。<br />
+            · 文件被标记删除(可恢复)后仍计入此处。
           </div>
         </div>
       </div>

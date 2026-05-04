@@ -29,8 +29,8 @@ type Phase =
   | { kind: "failed"; runId: string; filename: string; errorMessage: string };
 
 const STATUS_TEXT: Record<"queued" | "running", string> = {
-  queued: "已入队,等待 worker…",
-  running: "正在跑 8 个 detector,约 30 秒…",
+  queued: "已排队,等待开始…",
+  running: "正在执行 8 个检测项,大约 30 秒…",
 };
 
 function formatBytes(n: number): string {
@@ -42,15 +42,15 @@ function formatBytes(n: number): string {
 function mapApiError(json: { error?: string; message?: string; used?: number; limit?: number; maxBytes?: number }): string {
   switch (json.error) {
     case "QUOTA_EXCEEDED":
-      return `今日配额已用完(${json.used ?? "?"} / ${json.limit ?? "?"}),次日重置`;
+      return `今日检测配额已用完(${json.used ?? "?"} / ${json.limit ?? "?"}),次日 0 点重置`;
     case "FILE_TOO_LARGE":
-      return `文件超过 ${json.maxBytes ? formatBytes(json.maxBytes) : "限制"}`;
+      return `文件超过 ${json.maxBytes ? formatBytes(json.maxBytes) : "上限"}`;
     case "INVALID_FILE_TYPE":
-      return "仅支持 .docx 文件";
+      return "只支持 .docx 文件";
     case "MISSING_FILE":
-      return "未选择文件";
+      return "请先选择文件";
     case "UNAUTHORIZED":
-      return "登录态已过期,请重新登录";
+      return "登录已过期,请重新登录";
     default:
       return json.message ?? "上传失败,请重试";
   }
@@ -65,11 +65,11 @@ export function Dropzone() {
   function selectFile(file: File) {
     setErrorHint(null);
     if (!/\.docx$/i.test(file.name)) {
-      setErrorHint("仅支持 .docx 文件");
+      setErrorHint("只支持 .docx 文件");
       return;
     }
     if (file.size > MAX_BYTES) {
-      setErrorHint(`文件超过 ${formatBytes(MAX_BYTES)} 限制(当前 ${formatBytes(file.size)})`);
+      setErrorHint(`文件超过 ${formatBytes(MAX_BYTES)} 上限(当前 ${formatBytes(file.size)})`);
       return;
     }
     setPhase({ kind: "selected", file });
@@ -288,7 +288,7 @@ export function Dropzone() {
                 拖入 .docx 文件,或点击选择
               </p>
               <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-                ≤ 10 MB · 仅支持 .docx
+                ≤ 10 MB · 只支持 .docx
               </p>
             </div>
           </>
@@ -312,7 +312,7 @@ export function Dropzone() {
       {file && (
         <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center" }}>
           <button className="btn ghost" type="button" onClick={reset} disabled={isUploading}>
-            重新选择
+            重新选择文件
           </button>
           <button
             className="btn primary"

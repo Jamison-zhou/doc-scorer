@@ -63,19 +63,19 @@ export default async function RunDetailPage({ params }: PageProps) {
       sub: run.status === "running" ? "进行中" : run.status === "queued" ? "排队中" : null,
     },
     {
-      lbl: "Issues",
+      lbl: "检出问题",
       v: String(run.total_issues ?? 0),
       small: null,
       sub: report ? `${report.requirement_groups.length} 个章节组` : null,
     },
-    { lbl: "High", v: String(run.high_count ?? 0), small: null, sub: "blocking · 需复核" },
-    { lbl: "Medium", v: String(run.mid_count ?? 0), small: null, sub: "建议修改" },
-    { lbl: "Low", v: String(run.low_count ?? 0), small: null, sub: "可忽略" },
+    { lbl: "高", v: String(run.high_count ?? 0), small: null, sub: "需重点复核" },
+    { lbl: "中", v: String(run.mid_count ?? 0), small: null, sub: "建议修改" },
+    { lbl: "低", v: String(run.low_count ?? 0), small: null, sub: "可忽略" },
     {
-      lbl: "LLM 调用",
+      lbl: "AI 调用",
       v: String(run.llm_calls ?? 0),
       small: null,
-      sub: `${formatTokensK(run.total_tokens_input)} in / ${formatTokensK(run.total_tokens_output)} out`,
+      sub: `${formatTokensK(run.total_tokens_input)} 输入 / ${formatTokensK(run.total_tokens_output)} 输出`,
     },
   ];
 
@@ -85,7 +85,7 @@ export default async function RunDetailPage({ params }: PageProps) {
       <div className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
         <Link href="/admin/runlogs" style={{ color: "var(--ink-3)" }}>运行日志</Link>
         <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
-        <span className="tnum" style={{ color: "var(--ink-2)" }}>{run.id.slice(0, 12)}</span>
+        <span className="tnum" style={{ color: "var(--ink-2)" }}>检测 {run.id.slice(0, 12)}</span>
       </div>
 
       {/* meta + actions */}
@@ -94,7 +94,7 @@ export default async function RunDetailPage({ params }: PageProps) {
           <div>
             <div className="file-line">
               <div className="ic">DOC</div>
-              <span>{run.file?.filename ?? "(已删除)"}</span>
+              <span>{run.file?.filename ?? "(文件已删除)"}</span>
               <StatusBadge s={run.status} />
             </div>
             <div className="meta-line">
@@ -111,11 +111,11 @@ export default async function RunDetailPage({ params }: PageProps) {
                 </>
               )}
               <span className="sep">·</span>
-              <span>开始 {fmtFull(run.started_at)}</span>
+              <span>开始时间 {fmtFull(run.started_at)}</span>
               {run.completed_at && (
                 <>
                   <span className="sep">·</span>
-                  <span>完成 {fmtFull(run.completed_at)}</span>
+                  <span>完成时间 {fmtFull(run.completed_at)}</span>
                 </>
               )}
             </div>
@@ -168,7 +168,7 @@ export default async function RunDetailPage({ params }: PageProps) {
               userSelect: "none",
             }}
           >
-            📝 D0 综述报告 (Layer 2 · {((run.holistic_report as unknown as { themes?: unknown[] }).themes?.length ?? 0)} 个主题) — 点击展开
+            📝 D0 全文综述报告 ({((run.holistic_report as unknown as { themes?: unknown[] }).themes?.length ?? 0)} 个主题) — 点击展开
           </summary>
           <div style={{ padding: "12px 16px" }}>
             <HolisticReviewView
@@ -226,10 +226,10 @@ function fmtFull(d: Date | null): string {
 }
 
 const STATUS_LBL: Record<string, string> = {
-  completed: "completed",
-  running: "running",
-  queued: "queued",
-  failed: "failed",
+  completed: "已完成",
+  running: "进行中",
+  queued: "排队中",
+  failed: "失败",
 };
 function StatusBadge({ s }: { s: string }) {
   const cls = s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";

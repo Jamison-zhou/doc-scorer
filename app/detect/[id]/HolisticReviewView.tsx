@@ -64,9 +64,8 @@ export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
           color: "var(--ink-3)",
         }}
       >
-        💼 这是一份综合审稿报告 (LLM 通读全文 + 综合规则检测结果)。
+        💼 这是一份综合审稿报告(AI 通读全文,并综合了规则检测结果)。
         共 <b>{report.themes.length}</b> 个主题、<b>{totalItems}</b> 条问题。
-        点击任一条「→ 跳到原文」可切到「文档批注」tab 看具体哪句话出问题。
       </div>
 
       {/* 主题分组卡片 */}

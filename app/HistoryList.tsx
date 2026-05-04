@@ -34,9 +34,9 @@ interface Props {
 }
 
 const STATUS_LBL: Record<Status, string> = {
-  completed: "完成",
+  completed: "已完成",
   running: "进行中",
-  queued: "排队",
+  queued: "排队中",
   failed: "失败",
 };
 
@@ -57,9 +57,9 @@ interface MyCasesResp {
 
 const CASE_OUTCOME_LBL: Record<string, string> = {
   draft: "待复盘",
-  standard: "标准",
-  custom: "定制",
-  failed: "失败",
+  standard: "已用标准模块",
+  custom: "大量定制",
+  failed: "失败 / 被否",
 };
 const CASE_OUTCOME_COLOR: Record<string, string> = {
   draft: "var(--ink-3)",
@@ -81,20 +81,20 @@ function CaseCell({
     }
     if (run.severity && run.severity.high > 0) {
       return (
-        <span className="muted-2" style={{ fontSize: 11 }} title="高严重度 issues > 0,未自动归档">
+        <span className="muted-2" style={{ fontSize: 11 }} title="还有高级别问题未修复,所以没有自动归档为案例">
           未归档
         </span>
       );
     }
     return <span className="muted-2" style={{ fontSize: 11 }}>—</span>;
   }
-  // 链接到 run 详情(售前能进),不能链接到 /admin/cases/[id](售前会被拒)
+  // 链接到检测详情(售前能进),不能链接到管理后台案例详情(售前会被拒)
   return (
     <Link
       href={`/detect/${run.runId}`}
       style={{ textDecoration: "none", display: "inline-flex", gap: 6, alignItems: "center" }}
       onClick={(e) => e.stopPropagation()}
-      title={`案例已归档 (查看检测报告)`}
+      title="已归档为案例(点击查看检测报告)"
     >
       <span
         style={{
@@ -159,7 +159,7 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
   }, [flash]);
 
   async function deleteRun(r: HistoryRun): Promise<void> {
-    if (!confirm(`确认删除 "${r.projectName}" ?\n你将不再看到这次检测;系统保留为 admin 排查。`)) return;
+    if (!confirm(`确认删除「${r.projectName}」?\n你将不再看到这次检测;管理员仍能在后台排查。`)) return;
     setBusyId(r.runId);
     try {
       const res = await fetch(`/api/detect/${r.runId}`, { method: "DELETE" });
@@ -189,7 +189,7 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
           fontSize: 12.5,
         }}
       >
-        暂无检测历史 — 上传第一份文档开始
+        还没有检测历史 — 上传第一份文档开始
       </div>
     );
   }
@@ -265,7 +265,7 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
                   <button
                     className="ic danger"
                     type="button"
-                    title="删除该记录"
+                    title="删除这条检测记录"
                     disabled={busyId === r.runId}
                     onClick={(e) => {
                       e.stopPropagation();
