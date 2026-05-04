@@ -6,10 +6,12 @@
  * 三段:
  *   1. 面包屑 (从 pathname 反推)
  *   2. ⌘K 搜索按钮 (静态占位,后续接全局命令面板)
- *   3. 用户头像 + email + 退出
+ *   3. 用户 chip + 下拉菜单:[→ 业务端] / [我的历史] / [账号设置] / 退出
+ *      跨端跳转入口在这里 (跟业务端 TopNav 的 [→ 管理后台] 对称)
  */
 
 import * as React from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 
@@ -38,9 +40,6 @@ const PATH_LABEL: Record<string, string> = {
 };
 
 function deriveCrumbs(pathname: string): string[] {
-  // /admin → ["admin"]
-  // /admin/users → ["admin", "用户管理"]
-  // /admin/runlogs/abc → ["admin", "运行日志", "abc"]
   const segs = pathname.split("/").filter(Boolean);
   if (segs[0] !== "admin") return ["admin"];
   if (segs.length === 1) return ["admin", "概览"];
@@ -65,6 +64,25 @@ export function AdminTopBar({ userName, userEmail }: Props) {
   const crumbs = deriveCrumbs(pathname);
   const av = avatarText(userName, userEmail);
 
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open]);
+
   return (
     <header className="top">
       <div className="crumbs">
@@ -88,18 +106,117 @@ export function AdminTopBar({ userName, userEmail }: Props) {
         <span>搜索用户、日志、文件…</span>
         <span className="k">⌘K</span>
       </button>
-      <button
-        className="user-chip"
-        type="button"
-        onClick={() => signOut({ callbackUrl: "/login" })}
-        title="点击退出登录"
-      >
-        <span className="av">{av}</span>
-        <span className="meta">
-          <b>{userName}</b>
-          <span>{userEmail}</span>
-        </span>
-      </button>
+
+      <div ref={ref} style={{ position: "relative" }}>
+        <button
+          className="user-chip"
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title="点击展开账号菜单"
+        >
+          <span className="av">{av}</span>
+          <span className="meta">
+            <b>{userName}</b>
+            <span>{userEmail}</span>
+          </span>
+        </button>
+
+        {open && (
+          <div
+            role="menu"
+            style={{
+              position: "absolute",
+              right: 0,
+              top: "100%",
+              marginTop: 6,
+              width: 220,
+              background: "var(--panel)",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-md)",
+              overflow: "hidden",
+              boxShadow: "var(--shadow-pop)",
+              zIndex: 50,
+            }}
+          >
+            <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--line)" }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{userName}</div>
+              <div className="mono" style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 2 }}>
+                {userEmail}
+              </div>
+              <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>当前在管理端</div>
+            </div>
+
+            <MenuLink href="/" onClick={() => setOpen(false)} primary>
+              → 业务端(上传 / 报告)
+            </MenuLink>
+            <MenuLink href="/history" onClick={() => setOpen(false)}>
+              我的历史
+            </MenuLink>
+            <MenuLink href="/me" onClick={() => setOpen(false)}>
+              账号设置
+            </MenuLink>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                signOut({ callbackUrl: "/login" });
+              }}
+              style={{
+                display: "block",
+                width: "100%",
+                textAlign: "left",
+                padding: "9px 14px",
+                fontSize: 12.5,
+                color: "var(--danger)",
+                background: "transparent",
+                border: 0,
+                borderTop: "1px solid var(--line)",
+                cursor: "pointer",
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            >
+              退出登录
+            </button>
+          </div>
+        )}
+      </div>
     </header>
+  );
+}
+
+function MenuLink({
+  href,
+  onClick,
+  primary,
+  children,
+}: {
+  href: string;
+  onClick: () => void;
+  primary?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      role="menuitem"
+      onClick={onClick}
+      style={{
+        display: "block",
+        padding: "9px 14px",
+        fontSize: 12.5,
+        color: "var(--ink)",
+        textDecoration: "none",
+        fontWeight: primary ? 500 : 400,
+      }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+    >
+      {children}
+    </Link>
   );
 }
