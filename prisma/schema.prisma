@@ -283,6 +283,10 @@ model ProjectCase {
   outcome_note       String?     @db.Text
   reviewer_id        String? // 谁打的 outcome
   source             CaseSource  @default(auto)
+  // P5: B 级需求清单 (PM 拆完丢云效用),手动按钮触发,内置 v3.0 提示词跑 LLM
+  requirements_breakdown    Json?
+  breakdown_generated_at    DateTime?
+  breakdown_generated_by    String?
   created_at         DateTime    @default(now())
   updated_at         DateTime    @updatedAt
 

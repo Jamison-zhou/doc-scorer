@@ -18,6 +18,8 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { BreakdownView } from "./BreakdownView";
+import type { RequirementsBreakdown } from "@/lib/domain/requirementsBreakdown";
 
 type Outcome = "draft" | "standard" | "custom" | "failed";
 
@@ -53,6 +55,9 @@ interface CaseData {
     file: { id: string; filename: string; uploaded_at: string } | null;
   } | null;
   reviewer: { id: string; name: string; email: string | null } | null;
+  requirements_breakdown: RequirementsBreakdown | null;
+  breakdown_generated_at: string | null;
+  breakdown_generated_by: string | null;
 }
 
 const OUTCOME_LABEL: Record<Outcome, string> = {
@@ -323,6 +328,16 @@ export function CaseDetail({ data }: { data: CaseData }) {
           </button>
         </div>
       </section>
+
+      {/* P5: B 级需求清单 (PM 拆给开发用,可一键复制富文本到云效) */}
+      <div style={{ marginTop: 16 }}>
+        <BreakdownView
+          caseId={data.id}
+          initial={data.requirements_breakdown}
+          generatedAt={data.breakdown_generated_at}
+          generatedBy={data.breakdown_generated_by}
+        />
+      </div>
 
       {editOpen && (
         <CaseEditModal

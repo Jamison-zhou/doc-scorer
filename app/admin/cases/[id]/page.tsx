@@ -53,6 +53,16 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
   });
   if (!c) notFound();
 
+  // 单独 select breakdown 字段(避免 default include 把整 case 拉太大)
+  const breakdown = await db.projectCase.findUnique({
+    where: { id: c.id },
+    select: {
+      requirements_breakdown: true,
+      breakdown_generated_at: true,
+      breakdown_generated_by: true,
+    },
+  });
+
   const reportProjectName =
     c.requirement_run?.detection_report &&
     typeof c.requirement_run.detection_report === "object" &&
@@ -110,6 +120,11 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
             }
           : null,
         reviewer: c.reviewer,
+        requirements_breakdown:
+          (breakdown?.requirements_breakdown as unknown as import("@/lib/domain/requirementsBreakdown").RequirementsBreakdown | null) ??
+          null,
+        breakdown_generated_at: breakdown?.breakdown_generated_at?.toISOString() ?? null,
+        breakdown_generated_by: breakdown?.breakdown_generated_by ?? null,
       }}
     />
   );
