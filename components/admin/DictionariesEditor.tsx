@@ -78,6 +78,7 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
   const [parseErr, setParseErr] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [flash, setFlash] = React.useState<{ msg: string; kind: "ok" | "err" } | null>(null);
+  const [translateOpen, setTranslateOpen] = React.useState(false);
 
   // 拉远端真数据 (含 history)
   const { data, mutate } = useSWR<DictApiData>(
@@ -113,6 +114,9 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
   const currentContent = dbDict?.content ?? cur.content;
   const originalText = prettyJson(currentContent);
   const dirty = draft.trim() !== originalText.trim();
+
+  // D1 试点:仅 D4_vague_word 支持"用人话改字典"
+  const supportsTranslate = cur.detector_id === "D4_vague_word";
 
   function trySwitchTab(nextId: string): void {
     if (dirty && !confirm("有未保存的改动,确定切换?")) return;
@@ -189,6 +193,18 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
           <p className="page-sub">检测器引用的规则数据 · 改动会立即影响下一次运行</p>
         </div>
         <div className="flex gap8">
+          {supportsTranslate && (
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setTranslateOpen(true)}
+              title="把自然语言指令翻译成字典 patch"
+              style={{ borderColor: "var(--accent-line)", color: "var(--accent-strong)" }}
+            >
+              ✦ 用人话改
+            </button>
+          )}
           <button
             className="btn"
             type="button"
@@ -392,6 +408,307 @@ export function DictionariesEditor({ tabs, initialActive }: Props) {
           {flash.msg}
         </div>
       )}
+
+      {translateOpen && supportsTranslate && (
+        <TranslateModal
+          detectorId={cur.detector_id}
+          currentWords={(currentContent as { words?: string[] })?.words ?? []}
+          onClose={() => setTranslateOpen(false)}
+          onApplied={async () => {
+            setTranslateOpen(false);
+            await mutate();
+            router.refresh();
+            setFlash({ msg: "已应用并保存", kind: "ok" });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ============================================================
+ * TranslateModal —— D1 试点:自然语言指令 → LLM 翻译成 patch → admin 确认应用
+ *
+ * stage:
+ *   1. input: textarea + [翻译]
+ *   2. preview: patch diff + before/after list + [应用并保存] / [改一下] / [取消]
+ *   3. (失败) error banner
+ * ============================================================ */
+function TranslateModal({
+  detectorId,
+  currentWords,
+  onClose,
+  onApplied,
+}: {
+  detectorId: string;
+  currentWords: string[];
+  onClose: () => void;
+  onApplied: () => void;
+}) {
+  const [instruction, setInstruction] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+  const [llmRaw, setLlmRaw] = React.useState<string | null>(null);
+  const [result, setResult] = React.useState<{
+    patch: { added: string[]; removed: string[] };
+    preview: { before: string[]; after: string[] };
+  } | null>(null);
+
+  React.useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  async function translate(): Promise<void> {
+    if (instruction.trim().length < 2) return;
+    setBusy(true);
+    setErr(null);
+    setLlmRaw(null);
+    try {
+      const res = await fetch(`/api/admin/dictionaries/${detectorId}/translate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instruction: instruction.trim() }),
+      });
+      const j = (await res.json()) as {
+        ok: boolean;
+        patch?: { added: string[]; removed: string[] };
+        preview?: { before: string[]; after: string[] };
+        error?: string;
+        llm_raw?: string;
+      };
+      if (!j.ok) {
+        setErr(j.error ?? `HTTP ${res.status}`);
+        if (j.llm_raw) setLlmRaw(j.llm_raw);
+        return;
+      }
+      setResult({ patch: j.patch!, preview: j.preview! });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "网络错误");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function apply(): Promise<void> {
+    if (!result) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/admin/dictionaries/${detectorId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: { words: result.preview.after },
+          note: `nl: ${instruction.trim().slice(0, 80)}`,
+        }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(j.message ?? `HTTP ${res.status}`);
+      }
+      onApplied();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "保存失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function reset(): void {
+    setResult(null);
+    setErr(null);
+    setLlmRaw(null);
+  }
+
+  const noChange = result && result.patch.added.length === 0 && result.patch.removed.length === 0;
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "oklch(0.20 0.02 260 / 0.32)",
+        display: "grid",
+        placeItems: "center",
+        zIndex: 100,
+        padding: "40px 20px",
+      }}
+    >
+      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 600, maxWidth: "100%" }}>
+        <div className="modal-head">
+          <h3>✦ 用人话改字典 · {detectorId}</h3>
+          <button className="x" type="button" onClick={onClose}>
+            <svg className="icn" width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}>
+              <path d="M6 6l12 12M6 18 18 6" />
+            </svg>
+          </button>
+        </div>
+
+        {!result ? (
+          <>
+            <div className="modal-body">
+              <div className="banner info" style={{ marginBottom: 14, alignItems: "flex-start", lineHeight: 1.6 }}>
+                <div>
+                  <b>怎么写指令</b>
+                  <ul style={{ margin: "6px 0 0 16px", padding: 0, fontSize: 12, color: "var(--ink-2)" }}>
+                    <li>"加『差不多』『大致上』到模糊词列表"</li>
+                    <li>"删掉『一些』和『若干』,这两个不模糊"</li>
+                    <li>"把所有跟时间相关的模糊词去掉"</li>
+                  </ul>
+                </div>
+              </div>
+              <div className="field">
+                <label>自然语言指令</label>
+                <textarea
+                  value={instruction}
+                  onChange={(e) => setInstruction(e.target.value)}
+                  placeholder="加『差不多』『大致上』到模糊词列表"
+                  style={{
+                    width: "100%",
+                    minHeight: 90,
+                    padding: "8px 10px",
+                    font: "13px var(--font-sans)",
+                    border: "1px solid var(--line)",
+                    borderRadius: "var(--r)",
+                    background: "var(--panel)",
+                    resize: "vertical",
+                    outline: "none",
+                  }}
+                />
+                <span className="hint">当前字典 {currentWords.length} 个词;LLM 会输出 added/removed patch,你审核后再保存</span>
+              </div>
+              {err && (
+                <div className="banner warn" style={{ marginTop: 8 }}>
+                  {err}
+                </div>
+              )}
+              {llmRaw && (
+                <details style={{ marginTop: 8 }}>
+                  <summary style={{ fontSize: 11.5, color: "var(--ink-3)", cursor: "pointer" }}>
+                    查看 LLM 原始返回
+                  </summary>
+                  <pre className="mono" style={{ fontSize: 10.5, color: "var(--ink-3)", padding: "6px 8px", background: "var(--panel-2)", border: "1px solid var(--line)", borderRadius: 3, marginTop: 4, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>
+                    {llmRaw}
+                  </pre>
+                </details>
+              )}
+            </div>
+            <div className="modal-foot">
+              <span className="hint muted-2">用 active LLMConfig 翻译,代价约 1 次 LLM 调用</span>
+              <span className="spacer" />
+              <button className="btn ghost" type="button" onClick={onClose} disabled={busy}>取消</button>
+              <button
+                className="btn primary"
+                type="button"
+                disabled={busy || instruction.trim().length < 2}
+                onClick={translate}
+              >
+                {busy ? "翻译中…" : "翻译"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="modal-body">
+              {noChange ? (
+                <div className="banner warn" style={{ marginBottom: 12 }}>
+                  LLM 没有产生任何 added 或 removed(可能新增的已存在,或删除的不在列表)。换个表述试试。
+                </div>
+              ) : (
+                <>
+                  <div style={{ fontSize: 12, color: "var(--ink-2)", marginBottom: 10 }}>
+                    LLM 翻译结果(将 {result.preview.before.length} 个词 → {result.preview.after.length} 个词)
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
+                    <div className="panel" style={{ padding: "10px 12px" }}>
+                      <div style={{ fontSize: 11, color: "var(--ok)", fontWeight: 600, marginBottom: 6 }}>
+                        + 新增 ({result.patch.added.length})
+                      </div>
+                      {result.patch.added.length === 0 ? (
+                        <span className="muted-2" style={{ fontSize: 11 }}>—</span>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          {result.patch.added.map((w) => (
+                            <span key={w} className="mono" style={{
+                              fontSize: 11, padding: "1px 6px",
+                              background: "var(--ok-soft)",
+                              color: "var(--ok)",
+                              borderRadius: 3,
+                            }}>{w}</span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="panel" style={{ padding: "10px 12px" }}>
+                      <div style={{ fontSize: 11, color: "var(--high)", fontWeight: 600, marginBottom: 6 }}>
+                        − 删除 ({result.patch.removed.length})
+                      </div>
+                      {result.patch.removed.length === 0 ? (
+                        <span className="muted-2" style={{ fontSize: 11 }}>—</span>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          {result.patch.removed.map((w) => (
+                            <span key={w} className="mono" style={{
+                              fontSize: 11, padding: "1px 6px",
+                              background: "var(--high-soft)",
+                              color: "var(--high)",
+                              borderRadius: 3,
+                              textDecoration: "line-through",
+                            }}>{w}</span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <details style={{ fontSize: 11.5 }}>
+                    <summary style={{ color: "var(--ink-3)", cursor: "pointer" }}>
+                      展开应用后完整词表 ({result.preview.after.length})
+                    </summary>
+                    <div style={{
+                      marginTop: 6,
+                      padding: "8px 10px",
+                      background: "var(--panel-2)",
+                      border: "1px solid var(--line)",
+                      borderRadius: "var(--r)",
+                      fontSize: 11,
+                      fontFamily: "var(--font-mono)",
+                      maxHeight: 180,
+                      overflow: "auto",
+                      lineHeight: 1.7,
+                    }}>
+                      {result.preview.after.map((w, i) => (
+                        <span key={i}>{w}{i < result.preview.after.length - 1 ? "、" : ""}</span>
+                      ))}
+                    </div>
+                  </details>
+                </>
+              )}
+              {err && <div className="banner warn" style={{ marginTop: 8 }}>{err}</div>}
+            </div>
+            <div className="modal-foot">
+              <span className="hint muted-2">应用后立即写入新版本,旧版本入历史可回滚</span>
+              <span className="spacer" />
+              <button className="btn ghost" type="button" onClick={reset} disabled={busy}>改一下</button>
+              <button className="btn ghost" type="button" onClick={onClose} disabled={busy}>取消</button>
+              <button
+                className="btn primary"
+                type="button"
+                disabled={busy || noChange === true}
+                onClick={apply}
+              >
+                {busy ? "保存中…" : "应用并保存"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
