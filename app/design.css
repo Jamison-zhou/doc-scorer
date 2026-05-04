@@ -723,11 +723,25 @@ a:hover { text-decoration: underline; }
 .modal {
   width: 480px;
   max-width: 100%;
+  max-height: calc(100vh - 80px);
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-pop);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.modal-foot {
+  flex-shrink: 0;
+}
+.modal-head {
+  flex-shrink: 0;
 }
 .modal-head {
   display: flex; align-items: center;
