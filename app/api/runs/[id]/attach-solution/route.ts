@@ -68,7 +68,7 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
       user_id: true,
       status: true,
       file: { select: { filename: true } },
-      case: { select: { id: true, solution_id: true } },
+      cases: { take: 1, orderBy: { archived_requirement_seq: "asc" as const }, select: { id: true, solution_id: true } },
     },
   });
   if (!run) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
@@ -81,7 +81,8 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
       { status: 400 },
     );
   }
-  if (run.case?.solution_id) {
+  const existingCase = run.cases[0] ?? null;
+  if (existingCase?.solution_id) {
     return NextResponse.json(
       { error: "SOLUTION_ALREADY_ATTACHED", message: "该案例已有方案,先在 admin 解绑再换" },
       { status: 409 },
@@ -180,13 +181,13 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
       },
     });
 
-    if (run.case) {
+    if (existingCase) {
       // 已有 case (auto 归档过) → attach solution
       await db.projectCase.update({
-        where: { id: run.case.id },
+        where: { id: existingCase.id },
         data: { solution_id: solution.id },
       });
-      caseId = run.case.id;
+      caseId = existingCase.id;
     } else {
       // 没归档过(可能 high_count > 0,售前手动想存) → 新建 auto case
       const c = await db.projectCase.create({

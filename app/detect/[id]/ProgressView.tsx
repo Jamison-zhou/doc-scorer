@@ -1,18 +1,18 @@
 "use client";
 
 /**
- * ProgressView —— /detect/[id] status=queued/running 时的轮询页 (backlog #8 进度透明化)
+ * ProgressView —— /detect/[id] status=queued/running 轮询页 · Atelier Wave 2B
  *
  * 5 步 stepper:排队 → 抽取需求 → D0 综述 → D1+改写 → 完成
- * 当前 stage 高亮 + 文字描述 + 估算剩余时间(基于历史 P50 = 36s)。
+ * Atelier 风格:at-card 玻璃卡 + terra accent + Fraunces 数字
  */
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { Sprig } from "@/components/ui/Sprig";
 
 const POLL_INTERVAL_MS = 2000;
 
-/** P50 各阶段预估耗时(秒),基于历史观测值 */
 const STAGE_DURATION_S: Record<string, number> = {
   queued:      2,
   extracting: 10,
@@ -36,17 +36,14 @@ const STEPS: StepDef[] = [
   { key: "completed",   label: "完成",     desc: "检测已完成,正在跳转…" },
 ];
 
-/** 根据 stage 名得到步骤下标(0-based) */
 function stageToIndex(stage: string | null | undefined): number {
   if (!stage || stage === "queued") return 0;
   const idx = STEPS.findIndex((s) => s.key === stage);
-  return idx === -1 ? 1 : idx; // 未知 stage 默认抽取中
+  return idx === -1 ? 1 : idx;
 }
 
-/** 根据当前 stage 估算剩余秒数 */
 function estimateRemaining(stage: string | null | undefined): number {
   const idx = stageToIndex(stage);
-  // 从当前步骤开始累加后续步骤的预估时间(不含已完成的)
   let total = 0;
   for (let i = idx; i < STEPS.length - 1; i++) {
     total += STAGE_DURATION_S[STEPS[i].key] ?? 0;
@@ -66,7 +63,6 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
   const [stage, setStage] = React.useState<string | null>(initialStage ?? null);
   const [elapsed, setElapsed] = React.useState(0);
 
-  // elapsed 计时器
   React.useEffect(() => {
     const t = setInterval(() => setElapsed((e) => e + 1), 1000);
     return () => clearInterval(t);
@@ -81,11 +77,9 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
         if (stopped || !res.ok) return;
         const json = await res.json();
 
-        // 更新 stage
         if (json.stage && json.stage !== stage) {
           setStage(json.stage);
         }
-
         if (json.status === "completed" || json.status === "failed") {
           stopped = true;
           router.refresh();
@@ -112,30 +106,30 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
   const currentStep = STEPS[activeIdx];
 
   return (
-    <main
-      style={{
-        maxWidth: 720,
-        margin: "0 auto",
-        padding: "64px 24px",
-      }}
-    >
-      <div
-        className="panel"
-        style={{
-          padding: "40px 32px",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 28,
-        }}
-      >
+    <main style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px" }}>
+      <div className="at-card" style={{
+        padding: "48px 40px",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 32,
+      }}>
+        {/* Sprig ornament */}
+        <Sprig size={32} />
+
+        {/* Eyebrow */}
+        <div className="at-eyebrow">
+          <span className="at-eyebrow-rule" />
+          <span>PROCESSING · 检测中</span>
+        </div>
+
         {/* Spinner */}
         <div
           style={{
-            width: 32,
-            height: 32,
-            border: "2px solid var(--line)",
-            borderTopColor: "var(--ink)",
+            width: 36,
+            height: 36,
+            border: "2.5px solid var(--line)",
+            borderTopColor: "var(--terra)",
             borderRadius: "50%",
             animation: "ds-spin 0.8s linear infinite",
             flexShrink: 0,
@@ -163,7 +157,6 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
 
             return (
               <React.Fragment key={step.key}>
-                {/* 步骤节点 */}
                 <div
                   role="listitem"
                   aria-current={isActive ? "step" : undefined}
@@ -176,34 +169,34 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
                     minWidth: 64,
                   }}
                 >
-                  {/* 圆点 */}
+                  {/* circle */}
                   <div
                     style={{
-                      width: 28,
-                      height: 28,
+                      width: 30,
+                      height: 30,
                       borderRadius: "50%",
                       display: "grid",
                       placeItems: "center",
-                      fontSize: 12,
-                      fontWeight: 700,
+                      fontSize: 13,
+                      fontWeight: 600,
                       background: isDone
                         ? "var(--ink)"
                         : isActive
-                          ? "oklch(0.65 0.18 250)"
-                          : "var(--surface-2, #f0ece4)",
-                      color: isDone || isActive ? "#fff" : "var(--ink-3)",
+                          ? "var(--terra)"
+                          : "var(--paper-2)",
+                      color: isDone || isActive ? "oklch(1 0 0)" : "var(--ink-3)",
                       border: isPending ? "1.5px solid var(--line)" : "none",
                       transition: "background 0.3s",
+                      fontFamily: isDone ? "var(--font-display)" : "var(--font-mono)",
                     }}
                   >
                     {isDone ? "✓" : idx + 1}
                   </div>
-                  {/* 步骤标签 */}
                   <span
                     style={{
                       fontSize: 11,
                       fontWeight: isActive ? 600 : 400,
-                      color: isPending ? "var(--ink-3)" : "var(--ink)",
+                      color: isPending ? "var(--ink-3)" : isActive ? "var(--terra)" : "var(--ink)",
                       textAlign: "center",
                       lineHeight: 1.3,
                       whiteSpace: "nowrap",
@@ -212,15 +205,13 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
                     {step.label}
                   </span>
                 </div>
-
-                {/* 连接线(最后一步不加) */}
                 {idx < STEPS.length - 1 && (
                   <div
                     style={{
                       flex: "1 1 0",
                       height: 2,
-                      marginBottom: 22, // 对齐圆点中心
-                      background: idx < activeIdx ? "var(--ink)" : "var(--line)",
+                      marginBottom: 22,
+                      background: idx < activeIdx ? "var(--terra)" : "var(--line)",
                       transition: "background 0.3s",
                     }}
                   />
@@ -230,24 +221,22 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
           })}
         </div>
 
-        {/* 当前状态文字 */}
+        {/* 状态文字 */}
         <div style={{ textAlign: "center" }}>
-          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
+          <p style={{
+            fontFamily: "var(--font-display)", fontStyle: "italic",
+            fontSize: 20, color: "var(--ink)", margin: 0,
+          }}>
             {currentStep?.desc ?? "正在处理…"}
           </p>
           {remaining > 0 && (
-            <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>
+            <p className="mono" style={{ fontSize: 12.5, color: "var(--ink-3)", marginTop: 6 }}>
               预计还需约 {remaining} 秒
             </p>
           )}
           <p
             className="mono"
-            style={{
-              fontSize: 11,
-              color: "var(--ink-3)",
-              marginTop: 6,
-              fontVariantNumeric: "tabular-nums",
-            }}
+            style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 8, fontVariantNumeric: "tabular-nums" }}
           >
             {runId}
           </p>

@@ -1,18 +1,17 @@
 "use client";
 
 /**
- * SolutionAttachSection —— /detect/[id] 报告页底部 (P5 Phase A Task 7)
+ * SolutionAttachSection —— /detect/[id] 报告页底部 · Atelier Wave 2B
  *
  * 显示 3 种状态:
  *   1. lint 未通过 (high>0,无 case): 提示"修复 issues 后将自动归档为案例"
  *   2. 已归档无方案: 拖拽 docx 上传方案
  *   3. 已归档有方案: "已挂方案 xxx · [查看完整案例]"
- *
- * 上传走 POST /api/runs/[runId]/attach-solution (multipart docx)
  */
 
 import * as React from "react";
 import Link from "next/link";
+import { Sprig } from "@/components/ui/Sprig";
 
 interface InitialCase {
   id: string;
@@ -70,64 +69,70 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
     if (file) upload(file);
   }
 
-  // 状态分支
   let body: React.ReactNode;
+
   if (!caseInfo && !lintPassed) {
     body = (
-      <div className="muted" style={{ fontSize: 12.5 }}>
-        💡 把高级别问题修复完,本次检测会<b>自动归档</b>为案例(高级别问题 = 0 时触发),届时可在此处补传配套方案。
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+        <span style={{ fontSize: 20, flexShrink: 0 }}>💡</span>
+        <p style={{ fontSize: 13, color: "var(--ink-2)", margin: 0, lineHeight: 1.65 }}>
+          把高级别问题修复完,本次检测会<strong style={{ color: "var(--ink)" }}>自动归档</strong>为案例
+          (高级别问题 = 0 时触发),届时可在此处补传配套方案。
+        </p>
       </div>
     );
   } else if (caseInfo && caseInfo.solution) {
     body = (
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 13 }}>
-          ✓ 已挂方案:<b>{caseInfo.solution.filename ?? caseInfo.solution.title}</b>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+        <span className="at-tag at-tag-ok" style={{ fontSize: 12 }}>✓ 已挂方案</span>
+        <span style={{ fontFamily: "var(--font-display)", fontStyle: "italic", fontSize: 16, color: "var(--ink)" }}>
+          {caseInfo.solution.filename ?? caseInfo.solution.title}
         </span>
-        <span className="muted-2" style={{ fontSize: 11.5 }}>
-          (来源:{caseInfo.solution.source})
+        <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
+          来源:{caseInfo.solution.source}
         </span>
       </div>
     );
   } else if (caseInfo) {
-    // 已归档但无方案 → dropzone
     body = (
       <>
-        <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>
-          ✅ 本次检测已归档为案例。可以上传配套方案文档(可选,也可后续补传)。
-        </div>
+        <p style={{ fontSize: 13, color: "var(--ink-2)", margin: "0 0 12px", lineHeight: 1.65 }}>
+          <span className="at-tag at-tag-ok" style={{ marginRight: 8, fontSize: 11.5 }}>已归档</span>
+          本次检测已归档为案例。可上传配套方案文档(可选,也可后续补传)。
+        </p>
         {err && (
-          <div className="banner danger" style={{ marginBottom: 10 }}>
+          <div style={{
+            marginBottom: 10, padding: "10px 14px",
+            background: "var(--terra-soft)", border: "1px solid oklch(0.85 0.10 30)",
+            borderRadius: "var(--r)", fontSize: 13, color: "var(--terra)",
+          }}>
             {err}
           </div>
         )}
         <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDrag(true);
-          }}
+          onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
           onDragLeave={() => setDrag(false)}
           onDrop={onDrop}
           onClick={() => !busy && inputRef.current?.click()}
           style={{
-            border: `2px dashed ${drag ? "var(--accent-strong)" : "var(--line)"}`,
+            border: `2px dashed ${drag ? "var(--terra)" : "var(--line)"}`,
             borderRadius: "var(--r-md)",
-            padding: "28px 20px",
+            padding: "32px 24px",
             textAlign: "center",
-            background: drag ? "var(--accent-soft)" : "var(--panel-2)",
+            background: drag ? "var(--terra-soft)" : "oklch(1 0 0 / 0.5)",
             cursor: busy ? "wait" : "pointer",
             transition: "background .15s, border-color .15s",
           }}
         >
           {busy ? (
-            <div style={{ fontSize: 13, color: "var(--ink-2)" }}>上传中…</div>
+            <div style={{ fontSize: 13.5, color: "var(--ink-2)" }}>上传中…</div>
           ) : (
             <>
-              <div style={{ fontSize: 13, color: "var(--ink-2)" }}>
-                📎 拖入或点击上传方案文档
+              <div style={{ fontSize: 14, color: "var(--ink-2)", fontFamily: "var(--font-display)", fontStyle: "italic" }}>
+                拖入或点击上传方案文档
               </div>
-              <div className="muted-2" style={{ fontSize: 11, marginTop: 4 }}>
-                只支持 .docx,≤ 10 MB
+              <div className="mono" style={{ fontSize: 11, marginTop: 6, color: "var(--ink-3)" }}>
+                只支持 .docx · ≤ 10 MB
               </div>
             </>
           )}
@@ -146,45 +151,46 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
       </>
     );
   } else {
-    // lintPassed=true 但 caseInfo=null → 异常 (auto-archive 失败 / Phase A 早期 race)
     body = (
-      <div className="muted" style={{ fontSize: 12.5 }}>
+      <p style={{ fontSize: 13, color: "var(--ink-3)", margin: 0 }}>
         本次检测没有问题但还没归档为案例,请刷新页面重试,或联系管理员。
-      </div>
+      </p>
     );
   }
 
   return (
-    <main
+    <section
       style={{
         maxWidth: 960,
         margin: "0 auto 60px",
         padding: "0 24px",
       }}
     >
-      <section
-        className="panel"
-        style={{
-          padding: "16px 18px",
-          marginTop: 12,
-        }}
-      >
-        <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
-          <h2 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
-            📎 配套方案
-          </h2>
+      {/* deckle separator */}
+      <div className="at-deckle" style={{ margin: "32px 0 24px" }}>
+        <Sprig size={18} />
+      </div>
+
+      <div className="at-card" style={{ padding: "22px 26px" }}>
+        <header style={{
+          display: "flex", alignItems: "baseline",
+          justifyContent: "space-between", marginBottom: 14,
+        }}>
+          <div className="at-eyebrow">
+            <span className="at-eyebrow-rule" />
+            <span>SOLUTION · 配套方案</span>
+          </div>
           {caseInfo && (
             <Link
               href={`/admin/cases/${caseInfo.id}`}
-              className="muted"
-              style={{ fontSize: 11.5, color: "var(--ink-3)", textDecoration: "none" }}
+              style={{ fontSize: 12, color: "var(--terra)", textDecoration: "none", fontFamily: "var(--font-display)", fontStyle: "italic" }}
             >
               查看完整案例 →
             </Link>
           )}
         </header>
         {body}
-      </section>
-    </main>
+      </div>
+    </section>
   );
 }

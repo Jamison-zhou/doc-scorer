@@ -97,7 +97,7 @@ function setupHappyDB(opts: { runHasCase?: boolean } = {}): void {
     user_id: "user-1",
     status: "completed",
     file: { filename: "req.docx" },
-    case: runHasCase ? { id: "case-existing", solution_id: null } : null,
+    cases: runHasCase ? [{ id: "case-existing", solution_id: null }] : [],
   });
   fakeStorage.save.mockClear();
   fakeStorage.save.mockImplementation(
@@ -157,7 +157,7 @@ describe("POST /api/runs/[id]/attach-solution — 鉴权与前置校验", () => 
       user_id: "real-owner",
       status: "completed",
       file: { filename: "x.docx" },
-      case: null,
+      cases: [],
     });
     const res = await POST(makeReq(), makeCtx());
     expect(res.status).toBe(403);
@@ -172,7 +172,7 @@ describe("POST /api/runs/[id]/attach-solution — 鉴权与前置校验", () => 
       user_id: "other-user",
       status: "completed",
       file: { filename: "req.docx" },
-      case: null,
+      cases: [],
     });
     const res = await POST(makeReq(), makeCtx());
     expect(res.status).toBe(201);
@@ -185,7 +185,7 @@ describe("POST /api/runs/[id]/attach-solution — 鉴权与前置校验", () => 
       user_id: "user-1",
       status: "queued",
       file: { filename: "x.docx" },
-      case: null,
+      cases: [],
     });
     const res = await POST(makeReq(), makeCtx());
     expect(res.status).toBe(400);
@@ -199,7 +199,7 @@ describe("POST /api/runs/[id]/attach-solution — 鉴权与前置校验", () => 
       user_id: "user-1",
       status: "completed",
       file: { filename: "x.docx" },
-      case: { id: "case-1", solution_id: "sol-old" },
+      cases: [{ id: "case-1", solution_id: "sol-old" }],
     });
     const res = await POST(makeReq(), makeCtx());
     expect(res.status).toBe(409);

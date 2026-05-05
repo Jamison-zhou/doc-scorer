@@ -58,7 +58,9 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
       adoption_rate: true,
       prev_run_id: true,
       file: { select: { filename: true, uploaded_at: true } },
-      case: {
+      cases: {
+        take: 1,
+        orderBy: { archived_requirement_seq: "asc" as const },
         select: {
           id: true,
           outcome: true,
@@ -177,22 +179,22 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               <SolutionAttachSection
                 runId={run.id}
                 lintPassed={(run.high_count ?? 0) === 0}
-                initialCase={
-                  run.case
-                    ? {
-                        id: run.case.id,
-                        outcome: run.case.outcome,
-                        solution: run.case.solution
-                          ? {
-                              id: run.case.solution.id,
-                              title: run.case.solution.title,
-                              source: run.case.solution.source,
-                              filename: run.case.solution.file?.filename ?? null,
-                            }
-                          : null,
-                      }
-                    : null
-                }
+                initialCase={(() => {
+                  const c = run.cases[0] ?? null;
+                  if (!c) return null;
+                  return {
+                    id: c.id,
+                    outcome: c.outcome,
+                    solution: c.solution
+                      ? {
+                          id: c.solution.id,
+                          title: c.solution.title,
+                          source: c.solution.source,
+                          filename: c.solution.file?.filename ?? null,
+                        }
+                      : null,
+                  };
+                })()}
               />
             )}
           </>

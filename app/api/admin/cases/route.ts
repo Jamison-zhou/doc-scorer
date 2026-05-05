@@ -146,14 +146,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (input.requirement_run_id) {
     const run = await db.detectionRun.findUnique({
       where: { id: input.requirement_run_id },
-      select: { id: true, case: { select: { id: true } } },
+      select: { id: true, cases: { take: 1, orderBy: { archived_requirement_seq: "asc" as const }, select: { id: true } } },
     });
     if (!run) {
       return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
     }
-    if (run.case) {
+    const linkedCase = run.cases[0] ?? null;
+    if (linkedCase) {
       return NextResponse.json(
-        { error: "RUN_ALREADY_LINKED", message: `该 run 已绑定 case ${run.case.id}` },
+        { error: "RUN_ALREADY_LINKED", message: `该 run 已绑定 case ${linkedCase.id}` },
         { status: 409 },
       );
     }
