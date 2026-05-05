@@ -106,7 +106,8 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
   const currentStep = STEPS[activeIdx];
 
   return (
-    <main style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px" }}>
+    <main>
+      <div style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px" }}>
       <div className="at-card" style={{
         padding: "48px 40px",
         display: "flex",
@@ -241,6 +242,7 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
             {runId}
           </p>
         </div>
+      </div>
       </div>
     </main>
   );

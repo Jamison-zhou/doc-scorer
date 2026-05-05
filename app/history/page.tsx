@@ -91,14 +91,8 @@ export default async function HistoryPage() {
         userRole={session.user.role ?? "presales"}
         userAvatarUrl={profile?.avatar_url}
       />
-      <main
-        style={{
-          maxWidth: 1100,
-          margin: "0 auto",
-          padding: "24px 32px 80px",
-          minHeight: "calc(100vh - 48px)",
-        }}
-      >
+      <main>
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 32px 80px" }}>
         {/* eyebrow */}
         <div className="at-eyebrow" style={{ marginBottom: 0 }}>
           <span className="at-eyebrow-rule" />
@@ -293,6 +287,7 @@ export default async function HistoryPage() {
 
         <HistoryList runs={runs} />
 
+        </div>
       </main>
     </>
   );

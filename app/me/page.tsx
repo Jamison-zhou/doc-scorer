@@ -94,14 +94,8 @@ export default async function MePage() {
         userAvatarUrl={user.avatar_url}
         quota={{ used: quotaUsed, limit: quotaLimit, remaining: quotaRemaining }}
       />
-      <main
-        style={{
-          maxWidth: 720,
-          margin: "0 auto",
-          padding: "32px 24px 80px",
-          minHeight: "calc(100vh - 48px)",
-        }}
-      >
+      <main>
+        <div style={{ maxWidth: 720, margin: "0 auto", padding: "32px 24px 80px" }}>
         <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
           <Link href="/" style={{ color: "var(--ink-3)" }}>主页</Link>
           <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
@@ -203,6 +197,7 @@ export default async function MePage() {
 
         {/* 改密码 */}
         <ChangePasswordForm />
+        </div>
       </main>
     </>
   );

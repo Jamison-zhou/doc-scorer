@@ -88,14 +88,8 @@ export default async function HomePage() {
         userAvatarUrl={profile?.avatar_url}
         quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemaining }}
       />
-      <main
-        style={{
-          maxWidth: 1100,
-          margin: "0 auto",
-          padding: "24px 32px 80px",
-          minHeight: "calc(100vh - 48px)",
-        }}
-      >
+      <main>
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 32px 80px" }}>
         {/* eyebrow */}
         <div className="at-eyebrow" style={{ marginBottom: 0 }}>
           <span className="at-eyebrow-rule" />
@@ -249,6 +243,7 @@ export default async function HomePage() {
           </header>
           <HistoryList runs={runs} />
         </section>
+        </div>
       </main>
     </>
   );

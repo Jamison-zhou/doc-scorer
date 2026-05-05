@@ -85,12 +85,12 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
     >
       <div
         style={{
-          // 不再 maxWidth: 1280, 让 chip 贴屏幕右边 (跟管理端视觉一致)
-          padding: "0 32px",
+          // padding: 0 16px → 跟管理端 .top 完全一致, 这样右上角 chip 横向位置对齐
+          padding: "0 16px",
           height: "100%",
           display: "flex",
           alignItems: "center",
-          gap: 16,
+          gap: 12,
         }}
       >
         {/* brand · ✦ + Fraunces wordmark */}
@@ -164,6 +164,11 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
             onClick={() => setOpen((v) => !v)}
             aria-haspopup="menu"
             aria-expanded={open}
+            style={{
+              border: "1px solid transparent",
+              borderRadius: "999px",
+              padding: "2px 8px 2px 2px",
+            }}
           >
             {userAvatarUrl ? (
               <span

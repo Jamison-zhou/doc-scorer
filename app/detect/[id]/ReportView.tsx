@@ -591,7 +591,8 @@ export function ReportView({
   /* ---- empty report ---- */
   if (totalIssues === 0) {
     return (
-      <main style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
+      <main>
+        <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
         {/* eyebrow */}
         <div className="at-eyebrow" style={{ marginBottom: 8 }}>
           <span className="at-eyebrow-rule" />
@@ -638,12 +639,14 @@ export function ReportView({
           </span>
           <span style={{ textAlign: "right" }}>{fmtFull(completedAt)}</span>
         </footer>
+        </div>
       </main>
     );
   }
 
   return (
-    <main style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
+    <main>
+      <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
 
       {/* 打印专用页眉 */}
       <div
@@ -950,6 +953,7 @@ export function ReportView({
         </span>
         <span style={{ textAlign: "right" }} className="mono">{fmtFull(completedAt)}</span>
       </footer>
+      </div>
     </main>
   );
 }

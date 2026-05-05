@@ -1068,12 +1068,21 @@ body:has(header[data-business-shell]) main {
 /* tiny svg sizing */
 svg.icn { width: 14px; height: 14px; flex: 0 0 auto; }
 
-/* webkit scrollbars subtle */
-.main::-webkit-scrollbar, .sb::-webkit-scrollbar { width: 10px; height: 10px; }
-.main::-webkit-scrollbar-thumb, .sb::-webkit-scrollbar-thumb {
+/* webkit scrollbars subtle — admin .main / .sb + 业务端 main (data-business-shell) */
+.main::-webkit-scrollbar,
+.sb::-webkit-scrollbar,
+body:has(header[data-business-shell]) > main::-webkit-scrollbar { width: 10px; height: 10px; }
+.main::-webkit-scrollbar-thumb,
+.sb::-webkit-scrollbar-thumb,
+body:has(header[data-business-shell]) > main::-webkit-scrollbar-thumb {
   background: var(--line-2); border-radius: 5px; border: 2px solid var(--panel-2);
 }
-.main::-webkit-scrollbar-thumb:hover, .sb::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
+.main::-webkit-scrollbar-thumb:hover,
+.sb::-webkit-scrollbar-thumb:hover,
+body:has(header[data-business-shell]) > main::-webkit-scrollbar-thumb:hover { background: var(--line-strong); }
+.main::-webkit-scrollbar-track,
+.sb::-webkit-scrollbar-track,
+body:has(header[data-business-shell]) > main::-webkit-scrollbar-track { background: transparent; }
 
 /* ============================================================
    P-1 · stat cards / spark / hit bars

@@ -65,7 +65,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
       file: { select: { filename: true, uploaded_at: true } },
       cases: {
         take: 1,
-        orderBy: { archived_requirement_seq: "asc" as const },
+        orderBy: { requirement_seq: "asc" as const },
         select: {
           id: true,
           outcome: true,
@@ -212,13 +212,8 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
 
 function FailedView({ runId, errorMessage }: { runId: string; errorMessage: string }) {
   return (
-    <main
-      style={{
-        maxWidth: 720,
-        margin: "0 auto",
-        padding: "64px 24px",
-      }}
-    >
+    <main>
+      <div style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px" }}>
       <div
         style={{
           background: "oklch(0.97 0.04 30)",
@@ -267,6 +262,7 @@ function FailedView({ runId, errorMessage }: { runId: string; errorMessage: stri
             回首页
           </Link>
         </div>
+      </div>
       </div>
     </main>
   );
