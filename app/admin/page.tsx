@@ -239,7 +239,7 @@ export default async function AdminHome({
           unit="次"
           delta={
             data.runsMonthDelta == null
-              ? "→ —"
+              ? "→ 本月合计"
               : `${data.runsMonthDelta > 0 ? "↗ +" : data.runsMonthDelta < 0 ? "↘ " : "→ "}${data.runsMonthDelta}% · 较上月`
           }
           up={data.runsMonthDelta == null ? null : data.runsMonthDelta > 0 ? true : data.runsMonthDelta < 0 ? false : null}
@@ -248,10 +248,10 @@ export default async function AdminHome({
           color="var(--terra)"
         />
         <KpiCard
-          label="活跃用户"
+          label="启用账号"
           num={String(data.activeUsers)}
           unit={`/ ${data.totalUsers}`}
-          delta="→ 持平"
+          delta="→ 已启用账号数"
           up={null}
           spark={[data.activeUsers, data.activeUsers]}
           sparkMax={Math.max(data.totalUsers, 1)}

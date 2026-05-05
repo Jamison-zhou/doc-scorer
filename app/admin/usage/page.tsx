@@ -8,6 +8,7 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
+import { TokenTrendChartClient } from "./TokenTrendChartClient";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 60;
@@ -102,6 +103,28 @@ async function loadStats() {
   ).length;
   const bucket5plus = userRunCounts.filter((r) => Number(r.cnt) > 5).length;
 
+  // 近 30 天每日 token 用量（输入 + 输出）
+  const dailyTokenRows = await db.$queryRaw<Array<{
+    day: string;
+    t_in: bigint;
+    t_out: bigint;
+  }>>`
+    SELECT
+      to_char(called_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD') AS day,
+      COALESCE(SUM(tokens_input), 0)::bigint AS t_in,
+      COALESCE(SUM(tokens_output), 0)::bigint AS t_out
+    FROM "LLMCallTrace"
+    WHERE called_at >= ${since30}
+    GROUP BY to_char(called_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD'),
+             date_trunc('day', called_at AT TIME ZONE 'Asia/Shanghai')
+    ORDER BY date_trunc('day', called_at AT TIME ZONE 'Asia/Shanghai') ASC
+  `;
+  const dailyTokens = dailyTokenRows.map((r) => ({
+    day: r.day,
+    tIn: Number(r.t_in),
+    tOut: Number(r.t_out),
+  }));
+
   return {
     total30,
     byStage,
@@ -112,6 +135,7 @@ async function loadStats() {
     bucket0,
     bucket1to5,
     bucket5plus,
+    dailyTokens,
   };
 }
 
@@ -212,32 +236,25 @@ export default async function AdminUsagePage() {
       <div className="at-card" style={{ padding: "22px 26px 16px", marginBottom: 22 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
           <div>
-            <div className="at-card-eyebrow">TOKENS · 近 30 天用量趋势 (示意)</div>
-            <div style={{ fontFamily: "var(--font-display)", fontSize: 22, marginTop: 4 }}>输入为主,输出占 <em style={{ color: "var(--terra)", fontStyle: "italic" }}>~30%</em></div>
+            <div className="at-card-eyebrow">TOKENS · 近 30 天用量趋势</div>
+            {(() => {
+              const d = stats.dailyTokens;
+              const totalIn = d.reduce((s, p) => s + p.tIn, 0);
+              const totalOut = d.reduce((s, p) => s + p.tOut, 0);
+              const outPct = totalIn + totalOut > 0 ? Math.round(totalOut / (totalIn + totalOut) * 100) : 30;
+              return (
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 22, marginTop: 4 }}>
+                  输入为主，输出占 <em style={{ color: "var(--terra)", fontStyle: "italic" }}>~{outPct}%</em>
+                </div>
+              );
+            })()}
           </div>
           <div style={{ display: "flex", gap: 14, alignItems: "center", fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>
             <span><i style={{ display: "inline-block", width: 8, height: 8, background: "var(--terra)", borderRadius: 99, marginRight: 6, verticalAlign: "middle" }} /> 输入</span>
             <span><i style={{ display: "inline-block", width: 8, height: 8, background: "var(--ink-4)", borderRadius: 99, marginRight: 6, verticalAlign: "middle" }} /> 输出</span>
           </div>
         </div>
-        <svg viewBox="0 0 720 120" style={{ width: "100%", height: "auto", display: "block" }}>
-          <defs>
-            <linearGradient id="at-usage-area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="oklch(0.55 0.16 35 / 0.28)" />
-              <stop offset="100%" stopColor="oklch(0.55 0.16 35 / 0)" />
-            </linearGradient>
-          </defs>
-          {[0,1,2,3].map((i) => (
-            <line key={i} x1="0" x2="720" y1={20 + i * 26} y2={20 + i * 26}
-              stroke="oklch(0.86 0.02 75)" strokeWidth="1" strokeDasharray="2 4" />
-          ))}
-          <path d="M 0 80 L 90 72 L 180 65 L 270 70 L 360 58 L 450 50 L 540 55 L 630 42 L 720 48 L 720 105 L 0 105 Z"
-            fill="url(#at-usage-area)" />
-          <path d="M 0 80 L 90 72 L 180 65 L 270 70 L 360 58 L 450 50 L 540 55 L 630 42 L 720 48"
-            fill="none" stroke="var(--terra)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M 0 95 L 90 90 L 180 88 L 270 92 L 360 84 L 450 78 L 540 82 L 630 72 L 720 76"
-            fill="none" stroke="var(--ink-4)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="4 3" />
-        </svg>
+        <TokenTrendChartClient points={stats.dailyTokens} />
       </div>
 
       {/* 按 stage */}
