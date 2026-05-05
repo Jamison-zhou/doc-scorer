@@ -66,19 +66,20 @@ export default async function RoleReferencePage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">角色权限对照</h1>
-          <p className="page-sub">只读 · 本系统采用硬编码角色权限</p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STUDIO · 角色权限</span>
+          </div>
+          <h1 className="page-title at-h2" style={{ fontFamily: "var(--font-display)", marginTop: 4 }}>角色权限对照</h1>
+          <p className="page-sub" style={{ color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 11.5 }}>只读 · 本系统采用硬编码角色权限</p>
         </div>
       </div>
 
       <div
-        className="panel"
+        className="at-card"
         style={{
-          marginBottom: 20,
-          padding: "12px 16px",
-          background: "var(--surface-2)",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--r-md)",
+          marginBottom: 16,
+          padding: "12px 18px",
           fontSize: 13,
           color: "var(--ink-2)",
           lineHeight: 1.7,
@@ -89,10 +90,11 @@ export default async function RoleReferencePage() {
         <code
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 12,
-            background: "var(--surface-3)",
-            padding: "1px 5px",
-            borderRadius: 3,
+            fontSize: 11.5,
+            background: "var(--paper-3)",
+            padding: "1px 7px",
+            borderRadius: "var(--r-sm)",
+            color: "var(--terra)",
           }}
         >
           lib/platform/permissions.ts
@@ -101,10 +103,11 @@ export default async function RoleReferencePage() {
         <code
           style={{
             fontFamily: "var(--font-mono)",
-            fontSize: 12,
-            background: "var(--surface-3)",
-            padding: "1px 5px",
-            borderRadius: 3,
+            fontSize: 11.5,
+            background: "var(--paper-3)",
+            padding: "1px 7px",
+            borderRadius: "var(--r-sm)",
+            color: "var(--terra)",
           }}
         >
           DEFAULT_PERMISSIONS
@@ -112,8 +115,8 @@ export default async function RoleReferencePage() {
         常量并提交 PR。
       </div>
 
-      <div className="panel" style={{ padding: 0, overflowX: "auto" }}>
-        <table className="tbl" style={{ minWidth: 640 }}>
+      <div className="at-card table-wrap" style={{ padding: 0, overflowX: "auto" }}>
+        <table className="at-tbl tbl" style={{ minWidth: 640 }}>
           <thead>
             <tr>
               <th
@@ -121,12 +124,9 @@ export default async function RoleReferencePage() {
                   width: 220,
                   textAlign: "left",
                   padding: "10px 14px",
-                  fontSize: 12,
-                  color: "var(--ink-3)",
-                  fontWeight: 600,
                   position: "sticky",
                   left: 0,
-                  background: "var(--panel)",
+                  background: "oklch(1 0 0 / 0.45)",
                   zIndex: 2,
                 }}
               >
@@ -138,13 +138,10 @@ export default async function RoleReferencePage() {
                   style={{
                     textAlign: "center",
                     padding: "10px 8px",
-                    fontSize: 12,
-                    color: "var(--ink-3)",
-                    fontWeight: 600,
                     minWidth: 90,
                   }}
                 >
-                  <div style={{ color: "var(--ink)", fontWeight: 600 }}>
+                  <div style={{ color: "var(--ink)", fontFamily: "var(--font-display)", fontSize: 14, fontWeight: 400, letterSpacing: 0 }}>
                     {ROLE_LABELS[role]}
                   </div>
                   <div
@@ -154,6 +151,7 @@ export default async function RoleReferencePage() {
                       fontWeight: 400,
                       marginTop: 2,
                       fontFamily: "var(--font-mono)",
+                      letterSpacing: "0.1em",
                     }}
                   >
                     {role}
@@ -191,10 +189,9 @@ export default async function RoleReferencePage() {
       </div>
 
       <div
-        className="muted-2"
-        style={{ fontSize: 11.5, marginTop: 12, lineHeight: 1.6 }}
+        style={{ fontSize: 11.5, marginTop: 12, lineHeight: 1.6, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}
       >
-        ✓ = 有权限 · 空格 = 无权限 · admin 角色始终拥有所有权限
+        ✓ = 有权限 · — = 无权限 · admin 角色始终拥有所有权限
       </div>
     </div>
   );
@@ -213,12 +210,13 @@ function SectionRow({
         colSpan={colSpan}
         style={{
           padding: "8px 14px",
-          fontSize: 11.5,
+          fontFamily: "var(--font-mono)",
+          fontSize: 10.5,
           fontWeight: 700,
-          color: "var(--ink-3)",
-          background: "var(--bg)",
+          color: "var(--terra)",
+          background: "var(--paper-2)",
           textTransform: "uppercase",
-          letterSpacing: "0.05em",
+          letterSpacing: "0.2em",
         }}
       >
         {label}
@@ -246,18 +244,19 @@ function PermRow({
           padding: "9px 14px",
           position: "sticky",
           left: 0,
-          background: "var(--panel)",
+          background: "oklch(1 0 0 / 0.7)",
           zIndex: 1,
         }}
       >
-        <div style={{ fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>
+        <div style={{ fontSize: 13, color: "var(--ink)" }}>
           {label}
         </div>
         <div
           style={{
-            fontSize: 11,
+            fontSize: 10.5,
             color: "var(--ink-3)",
             fontFamily: "var(--font-mono)",
+            marginTop: 2,
           }}
         >
           {shortKey}
@@ -272,11 +271,8 @@ function PermRow({
           >
             {granted ? (
               <span
-                style={{
-                  fontSize: 15,
-                  color: "var(--ok)",
-                  fontWeight: 600,
-                }}
+                className="at-tag at-tag-ok"
+                style={{ fontSize: 10, padding: "2px 8px" }}
                 title="有权限"
               >
                 ✓

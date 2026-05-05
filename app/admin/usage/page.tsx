@@ -125,7 +125,7 @@ function HBar({
   label,
   value,
   max,
-  color = "var(--accent)",
+  color = "var(--terra)",
 }: {
   label: string;
   value: number;
@@ -135,15 +135,15 @@ function HBar({
   const pct = max > 0 ? Math.round((value / max) * 100) : 0;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-      <div style={{ width: 130, fontSize: 13, color: "var(--ink-2)", flexShrink: 0 }}>
+      <div style={{ width: 52, fontSize: 12, color: "var(--ink-3)", flexShrink: 0, fontFamily: "var(--font-mono)" }}>
         {label}
       </div>
       <div
         style={{
           flex: 1,
-          background: "var(--surface-2)",
-          borderRadius: 4,
-          height: 18,
+          background: "var(--paper-3)",
+          borderRadius: 99,
+          height: 8,
           overflow: "hidden",
         }}
       >
@@ -152,14 +152,14 @@ function HBar({
             width: `${pct}%`,
             height: "100%",
             background: color,
-            borderRadius: 4,
+            borderRadius: 99,
             transition: "width 0.3s",
           }}
         />
       </div>
       <div
         className="mono tnum"
-        style={{ width: 36, textAlign: "right", fontSize: 13, color: "var(--ink)" }}
+        style={{ width: 28, textAlign: "right", fontSize: 13, color: "var(--ink)", fontFamily: "var(--font-display)" }}
       >
         {value}
       </div>
@@ -182,24 +182,71 @@ export default async function AdminUsagePage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">用量统计</h1>
-          <p className="page-sub">团队聚合用量 · 个人维度数据私有不公开</p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STUDIO · 用量统计</span>
+          </div>
+          <h1 className="page-title at-h2" style={{ fontFamily: "var(--font-display)", marginTop: 4 }}>用量统计</h1>
+          <p className="page-sub" style={{ color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 11.5 }}>团队聚合用量 · 个人维度数据私有不公开</p>
         </div>
       </div>
 
-      {/* KPI */}
-      <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
-        <Kpi label="近 30 天 AI 调用" num={fmtNum(stats.total30._count._all)} sub="次" />
-        <Kpi label="近 30 天输入 tokens" num={fmtNum(tIn)} />
-        <Kpi label="近 30 天输出 tokens" num={fmtNum(tOut)} />
+      {/* KPI strip — Atelier style */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 22 }}>
+        {[
+          { label: "近 30 天 AI 调用", num: fmtNum(stats.total30._count._all), unit: "次", color: "var(--terra)" },
+          { label: "近 30 天输入 tokens", num: fmtNum(tIn), unit: "", color: "var(--ink)" },
+          { label: "近 30 天输出 tokens", num: fmtNum(tOut), unit: "", color: "var(--ink)" },
+        ].map((k) => (
+          <div key={k.label} className="at-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="at-card-eyebrow">{k.label}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 44, lineHeight: 1, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: k.color }}>
+              {k.num}
+              {k.unit && <span style={{ fontSize: 16, color: "var(--ink-3)", marginLeft: 4, fontStyle: "italic" }}>{k.unit}</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* usage area chart (SVG) */}
+      <div className="at-card" style={{ padding: "22px 26px 16px", marginBottom: 22 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
+          <div>
+            <div className="at-card-eyebrow">TOKENS · 近 30 天用量趋势 (示意)</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 22, marginTop: 4 }}>输入为主,输出占 <em style={{ color: "var(--terra)", fontStyle: "italic" }}>~30%</em></div>
+          </div>
+          <div style={{ display: "flex", gap: 14, alignItems: "center", fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>
+            <span><i style={{ display: "inline-block", width: 8, height: 8, background: "var(--terra)", borderRadius: 99, marginRight: 6, verticalAlign: "middle" }} /> 输入</span>
+            <span><i style={{ display: "inline-block", width: 8, height: 8, background: "var(--ink-4)", borderRadius: 99, marginRight: 6, verticalAlign: "middle" }} /> 输出</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 720 120" style={{ width: "100%", height: "auto", display: "block" }}>
+          <defs>
+            <linearGradient id="at-usage-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="oklch(0.55 0.16 35 / 0.28)" />
+              <stop offset="100%" stopColor="oklch(0.55 0.16 35 / 0)" />
+            </linearGradient>
+          </defs>
+          {[0,1,2,3].map((i) => (
+            <line key={i} x1="0" x2="720" y1={20 + i * 26} y2={20 + i * 26}
+              stroke="oklch(0.86 0.02 75)" strokeWidth="1" strokeDasharray="2 4" />
+          ))}
+          <path d="M 0 80 L 90 72 L 180 65 L 270 70 L 360 58 L 450 50 L 540 55 L 630 42 L 720 48 L 720 105 L 0 105 Z"
+            fill="url(#at-usage-area)" />
+          <path d="M 0 80 L 90 72 L 180 65 L 270 70 L 360 58 L 450 50 L 540 55 L 630 42 L 720 48"
+            fill="none" stroke="var(--terra)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M 0 95 L 90 90 L 180 88 L 270 92 L 360 84 L 450 78 L 540 82 L 630 72 L 720 76"
+            fill="none" stroke="var(--ink-4)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="4 3" />
+        </svg>
       </div>
 
       {/* 按 stage */}
-      <div className="section-title" style={{ marginTop: 24 }}>
-        按检测阶段统计(近 30 天)
+      <div className="at-eyebrow" style={{ marginBottom: 10 }}>
+        <span className="at-eyebrow-rule" />
+        <span>按检测阶段统计(近 30 天)</span>
       </div>
-      <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-        <table className="tbl">
+      <div className="at-card table-wrap" style={{ padding: 0, overflow: "hidden", marginBottom: 22 }}>
+        <table className="at-tbl tbl">
           <thead>
             <tr>
               <th>阶段 · 这一步在做什么</th>
@@ -211,10 +258,7 @@ export default async function AdminUsagePage() {
           <tbody>
             {stats.byStage.length === 0 ? (
               <tr>
-                <td
-                  colSpan={4}
-                  style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}
-                >
+                <td colSpan={4} style={{ textAlign: "center", padding: 32, color: "var(--ink-3)" }}>
                   近 30 天没有数据
                 </td>
               </tr>
@@ -226,20 +270,20 @@ export default async function AdminUsagePage() {
                 return (
                   <tr key={s.stage}>
                     <td>
-                      <div style={{ fontWeight: 500, color: "var(--ink)" }}>
+                      <div style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 400, color: "var(--ink)" }}>
                         {meta?.name ?? s.stage}
                       </div>
-                      <div className="muted-2" style={{ fontSize: 11.5, marginTop: 2 }}>
+                      <div style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>
                         {meta?.hint ?? ""}
                       </div>
                     </td>
-                    <td className="mono tnum" style={{ textAlign: "right" }}>
+                    <td className="mono tnum" style={{ textAlign: "right", fontFamily: "var(--font-mono)", fontSize: 13 }}>
                       {fmtNum(s._count._all)}
                     </td>
-                    <td className="mono tnum" style={{ textAlign: "right" }}>
+                    <td className="mono tnum" style={{ textAlign: "right", fontFamily: "var(--font-mono)", fontSize: 13 }}>
                       {fmtNum(i)}
                     </td>
-                    <td className="mono tnum" style={{ textAlign: "right" }}>
+                    <td className="mono tnum" style={{ textAlign: "right", fontFamily: "var(--font-mono)", fontSize: 13 }}>
                       {fmtNum(o)}
                     </td>
                   </tr>
@@ -250,74 +294,43 @@ export default async function AdminUsagePage() {
         </table>
       </div>
 
+      {/* deckle */}
+      <div className="at-deckle"><span className="at-deckle-ico">✦</span></div>
+
       {/* ── 团队聚合卡 ── */}
-      <div className="section-title" style={{ marginTop: 32 }}>
-        团队聚合(本月 · 匿名)
+      <div className="at-eyebrow" style={{ marginBottom: 10 }}>
+        <span className="at-eyebrow-rule" />
+        <span>团队聚合(本月 · 匿名)</span>
       </div>
-      <div
-        className="kpi-grid"
-        style={{ gridTemplateColumns: "repeat(3, 1fr)", alignItems: "start" }}
-      >
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, alignItems: "start" }}>
         {/* 卡 1: 规模与活跃 */}
-        <div className="panel" style={{ padding: "20px 24px" }}>
-          <div className="lbl" style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 12 }}>
-            团队规模与活跃
-          </div>
+        <div className="at-card" style={{ padding: "20px 24px" }}>
+          <div className="at-card-eyebrow">团队规模与活跃</div>
           <StatRow label="总注册用户" value={fmtNum(stats.totalUsers)} unit="人" />
           <StatRow label="本月活跃用户" value={fmtNum(stats.activeUsers)} unit="人" />
-          <p
-            style={{
-              fontSize: 11,
-              color: "var(--ink-3)",
-              marginTop: 12,
-              lineHeight: 1.5,
-            }}
-          >
+          <p style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 12, lineHeight: 1.5, fontFamily: "var(--font-mono)" }}>
             活跃 = 本月有至少 1 次检测记录；不显示具体姓名。
           </p>
         </div>
 
         {/* 卡 2: 人均用量 */}
-        <div className="panel" style={{ padding: "20px 24px" }}>
-          <div className="lbl" style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 12 }}>
-            团队人均用量(匿名聚合)
-          </div>
+        <div className="at-card" style={{ padding: "20px 24px" }}>
+          <div className="at-card-eyebrow">团队人均用量(匿名聚合)</div>
           <StatRow label="人均检测次数" value={fmtNum(stats.avgRuns)} unit="次/月" />
           <StatRow label="人均 token 消耗" value={fmtNum(stats.avgTokens)} unit="tokens/月" />
-          <p
-            style={{
-              fontSize: 11,
-              color: "var(--ink-3)",
-              marginTop: 12,
-              lineHeight: 1.5,
-            }}
-          >
+          <p style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 12, lineHeight: 1.5, fontFamily: "var(--font-mono)" }}>
             行业参考：Grammarly Business 团队人均周写作约 3,500 字 / 周；
             Notion AI 团队人均月调用约 40–80 次。
           </p>
         </div>
 
         {/* 卡 3: 用量分布 */}
-        <div className="panel" style={{ padding: "20px 24px" }}>
-          <div className="lbl" style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 12 }}>
-            本月用量分布(分桶 · 隐去身份)
-          </div>
-          <HBar label="0 次" value={stats.bucket0} max={bucketMax} color="var(--ink-3)" />
-          <HBar label="1–5 次" value={stats.bucket1to5} max={bucketMax} color="var(--accent)" />
-          <HBar
-            label="5+ 次"
-            value={stats.bucket5plus}
-            max={bucketMax}
-            color="var(--accent-2, #10b981)"
-          />
-          <p
-            style={{
-              fontSize: 11,
-              color: "var(--ink-3)",
-              marginTop: 12,
-              lineHeight: 1.5,
-            }}
-          >
+        <div className="at-card" style={{ padding: "20px 24px" }}>
+          <div className="at-card-eyebrow">本月用量分布(分桶 · 隐去身份)</div>
+          <HBar label="0 次" value={stats.bucket0} max={bucketMax} color="var(--ink-4)" />
+          <HBar label="1–5 次" value={stats.bucket1to5} max={bucketMax} color="var(--terra)" />
+          <HBar label="5+ 次" value={stats.bucket5plus} max={bucketMax} color="var(--sage)" />
+          <p style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 12, lineHeight: 1.5, fontFamily: "var(--font-mono)" }}>
             仅显示人数分布,不关联具体用户。
           </p>
         </div>
@@ -368,14 +381,16 @@ function StatRow({
         display: "flex",
         justifyContent: "space-between",
         alignItems: "baseline",
-        marginBottom: 8,
+        marginBottom: 10,
+        paddingBottom: 8,
+        borderBottom: "1px solid var(--line)",
       }}
     >
-      <span style={{ fontSize: 13, color: "var(--ink-2)" }}>{label}</span>
-      <span className="mono tnum" style={{ fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>
+      <span style={{ fontSize: 12.5, color: "var(--ink-2)" }}>{label}</span>
+      <span style={{ fontFamily: "var(--font-display)", fontSize: 22, lineHeight: 1, fontVariantNumeric: "tabular-nums", color: "var(--terra)" }}>
         {value}
         {unit && (
-          <small style={{ marginLeft: 4, fontWeight: 400, fontSize: 11, color: "var(--ink-3)" }}>
+          <small style={{ marginLeft: 4, fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
             {unit}
           </small>
         )}

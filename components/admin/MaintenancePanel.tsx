@@ -110,42 +110,50 @@ export function MaintenancePanel() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">数据清理与维护</h1>
-          <p className="page-sub">手动清理过期数据。带"彻底删除"标记的操作不可恢复,请慎用。</p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STUDIO · 数据维护</span>
+          </div>
+          <h1 className="page-title at-h2" style={{ fontFamily: "var(--font-display)", marginTop: 4 }}>数据清理与维护</h1>
+          <p className="page-sub" style={{ color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 11.5 }}>手动清理过期数据 · 带"彻底删除"标记的操作不可恢复,请慎用</p>
         </div>
         <div className="flex gap8" style={{ alignItems: "center" }}>
-          <span className="muted" style={{ fontSize: 12 }}>清理多少天前的数据</span>
+          <span style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>清理多少天前的数据</span>
           <input
+            className="at-input"
             type="number" value={days}
             onChange={(e) => setDays(Math.max(1, Math.min(365, parseInt(e.target.value) || 30)))}
-            style={{ width: 80, height: 32, padding: "0 10px", border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel)", fontSize: 13, outline: "none" }}
+            style={{ width: 88, textAlign: "center", padding: "7px 14px" }}
           />
         </div>
       </div>
 
-      <div style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "grid", gap: 10 }}>
         {ACTIONS.map((a) => {
           const cand = data?.candidates[a.candidateField] ?? 0;
           return (
             <div
               key={a.key}
-              className="panel"
+              className="at-card"
               style={{
-                padding: "14px 18px",
+                padding: "16px 20px",
                 display: "flex", alignItems: "center", gap: 16,
-                borderLeft: `3px solid ${a.danger ? "var(--high)" : "var(--accent-strong)"}`,
+                borderLeft: a.danger ? "3px solid var(--terra)" : "3px solid var(--sage)",
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{a.label}</div>
-                <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{a.desc}</div>
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 17, fontWeight: 400, color: a.danger ? "var(--terra)" : "var(--ink)" }}>{a.label}</div>
+                <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)", marginTop: 4, lineHeight: 1.5 }}>{a.desc}</div>
               </div>
-              <div className="mono tnum" style={{ fontSize: 12, color: cand > 0 ? "var(--ink)" : "var(--ink-3)" }}>
-                {cand > 0 ? `待处理 ${cand} 条` : "无需处理"}
+              <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: cand > 0 ? "var(--terra)" : "var(--ink-3)", textAlign: "right", flexShrink: 0 }}>
+                {cand > 0 ? (
+                  <span style={{ background: "var(--terra-soft)", borderRadius: 999, padding: "4px 12px", border: "1px solid oklch(0.85 0.08 35)" }}>待处理 {cand} 条</span>
+                ) : "无需处理"}
               </div>
               <button
                 type="button"
-                className={`btn ${a.danger ? "danger" : "primary"}`}
+                className={`btn at-btn ${a.danger ? "at-btn-solid danger" : "primary"}`}
+                style={a.danger ? { background: "var(--terra)", borderColor: "var(--terra)", color: "oklch(1 0 0)" } : {}}
                 disabled={running !== null || cand === 0}
                 onClick={() => run(a)}
               >
@@ -158,11 +166,14 @@ export function MaintenancePanel() {
 
       {log.length > 0 && (
         <>
-          <div className="section-title" style={{ marginTop: 24 }}>操作日志</div>
-          <div className="panel" style={{ padding: "10px 14px" }}>
+          <div className="at-eyebrow" style={{ marginTop: 24, marginBottom: 10 }}>
+            <span className="at-eyebrow-rule" />
+            <span>操作日志</span>
+          </div>
+          <div className="at-card" style={{ padding: "10px 16px" }}>
             {log.map((l, i) => (
-              <div key={i} style={{ fontSize: 12, padding: "4px 0", color: l.ok ? "var(--ink)" : "var(--high)" }}>
-                <span className="mono muted-2" style={{ marginRight: 8 }}>{l.t}</span>
+              <div key={i} style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, padding: "5px 0", color: l.ok ? "var(--ink)" : "var(--terra)", borderTop: i > 0 ? "1px solid var(--line)" : "none" }}>
+                <span style={{ color: "var(--ink-4)", marginRight: 12 }}>{l.t}</span>
                 {l.msg}
               </div>
             ))}

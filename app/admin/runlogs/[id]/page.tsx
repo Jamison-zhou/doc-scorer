@@ -82,42 +82,32 @@ export default async function RunDetailPage({ params }: PageProps) {
   return (
     <div className="page">
       {/* breadcrumb */}
-      <div className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
-        <Link href="/admin/runlogs" style={{ color: "var(--ink-3)" }}>运行日志</Link>
-        <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
-        <span className="tnum" style={{ color: "var(--ink-2)" }}>检测 {run.id.slice(0, 12)}</span>
+      <div className="at-eyebrow" style={{ marginBottom: 10 }}>
+        <span className="at-eyebrow-rule" />
+        <Link href="/admin/runlogs" style={{ color: "var(--terra)", textDecoration: "none", fontFamily: "var(--font-mono)", fontSize: 11 }}>运行日志</Link>
+        <span style={{ color: "var(--ink-4)" }}>/</span>
+        <span className="tnum" style={{ color: "var(--ink-2)", fontFamily: "var(--font-mono)", fontSize: 11 }}>检测 {run.id.slice(0, 12)}</span>
       </div>
 
       {/* meta + actions */}
       <div className="page-head" style={{ alignItems: "flex-start" }}>
         <div className="run-meta">
           <div>
-            <div className="file-line">
-              <div className="ic">DOC</div>
-              <span>{run.file?.filename ?? "(文件已删除)"}</span>
+            <div className="file-line" style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+              <div className="ic" style={{ fontFamily: "var(--font-mono)", fontSize: 9, padding: "3px 5px", background: "var(--paper-3)", borderRadius: "var(--r-sm)", color: "var(--ink-2)", border: "1px solid var(--line)" }}>DOC</div>
+              <span style={{ fontFamily: "var(--font-display)", fontSize: 20, lineHeight: 1.2 }}>{run.file?.filename ?? "(文件已删除)"}</span>
               <StatusBadge s={run.status} />
             </div>
-            <div className="meta-line">
+            <div className="meta-line" style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--ink-3)", display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
               <span>
-                <Link href={`/admin/users/${run.user.id}`} style={{ color: "inherit" }}>
-                  <b>{run.user.name}</b>
+                <Link href={`/admin/users/${run.user.id}`} style={{ color: "var(--ink-2)", textDecoration: "none" }}>
+                  <b style={{ color: "var(--ink)", fontWeight: 600 }}>{run.user.name}</b>
                 </Link>
                 {" "}· {run.user.email}
               </span>
-              {run.file?.size && (
-                <>
-                  <span className="sep">·</span>
-                  <span>{formatSize(run.file.size)}</span>
-                </>
-              )}
-              <span className="sep">·</span>
-              <span>开始时间 {fmtFull(run.started_at)}</span>
-              {run.completed_at && (
-                <>
-                  <span className="sep">·</span>
-                  <span>完成时间 {fmtFull(run.completed_at)}</span>
-                </>
-              )}
+              {run.file?.size && <span>{formatSize(run.file.size)}</span>}
+              <span>开始 {fmtFull(run.started_at)}</span>
+              {run.completed_at && <span>完成 {fmtFull(run.completed_at)}</span>}
             </div>
           </div>
         </div>
@@ -127,20 +117,22 @@ export default async function RunDetailPage({ params }: PageProps) {
       </div>
 
       {/* 6 metric row */}
-      <div className="metrics-row">
+      <div className="metrics-row" style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 10, marginBottom: 16 }}>
         {metrics.map((m, i) => (
-          <div className="metric" key={i}>
-            <div className="lbl">{m.lbl}</div>
-            <div className="v">{m.v}{m.small && <small>{m.small}</small>}</div>
-            {m.sub && <div className="sub">{m.sub}</div>}
+          <div className="metric at-card" key={i} style={{ padding: "14px 16px", textAlign: "center" }}>
+            <div className="lbl" style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--ink-3)", marginBottom: 6 }}>{m.lbl}</div>
+            <div className="v" style={{ fontFamily: "var(--font-display)", fontSize: 32, lineHeight: 1, color: i === 2 ? "var(--terra)" : "var(--ink)" }}>
+              {m.v}{m.small && <small style={{ fontSize: 14, color: "var(--ink-3)", marginLeft: 2 }}>{m.small}</small>}
+            </div>
+            {m.sub && <div className="sub" style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", marginTop: 4 }}>{m.sub}</div>}
           </div>
         ))}
       </div>
 
       {run.error_message && (
-        <div className="banner warn" style={{ marginBottom: 14 }}>
-          <b>失败原因:</b>
-          <span className="mono" style={{ marginLeft: 8 }}>{run.error_message}</span>
+        <div className="banner warn" style={{ marginBottom: 14, background: "var(--terra-soft)", border: "1px solid oklch(0.85 0.08 35)", borderRadius: "var(--r-md)", padding: "10px 16px", display: "flex", gap: 10, alignItems: "flex-start" }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.18em", color: "var(--terra)", fontWeight: 700, whiteSpace: "nowrap", paddingTop: 2 }}>失败原因</span>
+          <span className="mono" style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--terra)" }}>{run.error_message}</span>
         </div>
       )}
 
@@ -233,8 +225,9 @@ const STATUS_LBL: Record<string, string> = {
 };
 function StatusBadge({ s }: { s: string }) {
   const cls = s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
+  const atCls = s === "completed" ? "at-tag-ok" : s === "failed" ? "at-tag-fail" : "at-tag-q";
   return (
-    <span className={`badge ${cls}`} style={{ marginLeft: 8 }}>
+    <span className={`badge ${cls} at-tag ${atCls}`}>
       <span className="d" />
       {STATUS_LBL[s] ?? s}
     </span>

@@ -50,60 +50,84 @@ export default async function AdminSettingsPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">系统设置</h1>
-          <p className="page-sub">
-            当前生效的配置(只读)。修改环境变量后需重启服务才生效;AI 配置在
-            <a href="/admin/llm" style={{ color: "var(--accent-strong)", marginLeft: 4 }}>AI 配置</a> 页编辑后即时生效。
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STUDIO · 系统设置</span>
+          </div>
+          <h1 className="page-title at-h2" style={{ fontFamily: "var(--font-display)", marginTop: 4 }}>系统设置</h1>
+          <p className="page-sub" style={{ color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 11.5 }}>
+            当前生效的配置(只读) · AI 配置在{" "}
+            <a href="/admin/llm" style={{ color: "var(--terra)" }}>AI 配置</a> 页编辑后即时生效
           </p>
         </div>
       </div>
 
+      {/* DB KPI strip */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 22 }}>
+        {[
+          { label: "用户数", num: info.userCount },
+          { label: "检测记录数", num: info.runCount },
+          { label: "项目案例数", num: info.caseCount },
+          { label: "AI 配置数", num: info.llmCfgCount },
+        ].map((k) => (
+          <div key={k.label} className="at-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="at-card-eyebrow">{k.label}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 44, lineHeight: 1, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: "var(--terra)" }}>
+              {k.num.toLocaleString()}
+            </div>
+          </div>
+        ))}
+      </div>
+
       {/* Active LLM */}
-      <div className="section-title">当前启用的 AI 配置</div>
+      <div className="at-eyebrow" style={{ marginBottom: 10 }}>
+        <span className="at-eyebrow-rule" />
+        <span>当前启用的 AI 配置</span>
+      </div>
       {info.activeLlm ? (
-        <div className="panel" style={{ padding: "14px 18px" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "120px 1fr", gap: "8px 16px", fontSize: 12.5 }}>
-            <span className="muted">配置名称</span><b>{info.activeLlm.name}</b>
-            <span className="muted">服务商</span><span className="mono">{info.activeLlm.provider}</span>
-            <span className="muted">模型</span><span className="mono"><b>{info.activeLlm.model}</b></span>
-            <span className="muted">接入地址</span><span className="mono">{info.activeLlm.base_url ?? "(用服务商默认地址)"}</span>
-            <span className="muted">采样温度</span><span className="mono">{info.activeLlm.temperature}</span>
-            <span className="muted">超时(毫秒)</span><span className="mono">{info.activeLlm.timeout_ms}</span>
+        <div className="at-card" style={{ padding: "18px 22px", marginBottom: 20 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "10px 18px", fontSize: 13 }}>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", letterSpacing: "0.14em", textTransform: "uppercase", paddingTop: 2 }}>配置名称</span>
+            <span style={{ fontFamily: "var(--font-display)", fontSize: 18 }}>{info.activeLlm.name}</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", letterSpacing: "0.14em", textTransform: "uppercase", paddingTop: 2 }}>服务商</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 12.5 }}>{info.activeLlm.provider}</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", letterSpacing: "0.14em", textTransform: "uppercase", paddingTop: 2 }}>模型</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 12.5, color: "var(--terra)", fontWeight: 600 }}>{info.activeLlm.model}</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", letterSpacing: "0.14em", textTransform: "uppercase", paddingTop: 2 }}>接入地址</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--ink-2)" }}>{info.activeLlm.base_url ?? "(用服务商默认地址)"}</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", letterSpacing: "0.14em", textTransform: "uppercase", paddingTop: 2 }}>温度 / 超时</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--ink-2)" }}>{info.activeLlm.temperature} / {info.activeLlm.timeout_ms}ms</span>
           </div>
         </div>
       ) : (
-        <div className="banner warn">没有启用中的 AI 配置。请到 AI 配置页创建并启用一条,否则检测无法运行。</div>
+        <div style={{ marginBottom: 20, background: "var(--terra-soft)", border: "1px solid oklch(0.85 0.08 35)", borderRadius: "var(--r-md)", padding: "10px 16px", color: "var(--terra)", fontSize: 13 }}>
+          没有启用中的 AI 配置。请到 AI 配置页创建并启用一条,否则检测无法运行。
+        </div>
       )}
 
       {/* env */}
-      <div className="section-title" style={{ marginTop: 24 }}>环境变量(只读)</div>
-      <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-        <table className="tbl">
+      <div className="at-eyebrow" style={{ marginBottom: 10 }}>
+        <span className="at-eyebrow-rule" />
+        <span>环境变量(只读)</span>
+      </div>
+      <div className="at-card table-wrap" style={{ padding: 0, overflow: "hidden", marginBottom: 20 }}>
+        <table className="at-tbl tbl">
           <thead>
             <tr><th style={{ width: "30%" }}>变量名</th><th>当前值</th></tr>
           </thead>
           <tbody>
             {Object.entries(info.env).map(([k, v]) => (
               <tr key={k}>
-                <td className="mono" style={{ fontSize: 11.5 }}>{k}</td>
-                <td className="mono" style={{ fontSize: 11.5, color: v.includes("unset") || v.includes("default") ? "var(--ink-3)" : "var(--ink)" }}>{v}</td>
+                <td style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--ink-2)" }}>{k}</td>
+                <td style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: v.includes("unset") || v.includes("default") ? "var(--ink-3)" : "var(--terra)" }}>{v}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      {/* DB 概览 */}
-      <div className="section-title" style={{ marginTop: 24 }}>数据库概览</div>
-      <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
-        <Kpi label="用户数" num={info.userCount} />
-        <Kpi label="检测记录数" num={info.runCount} />
-        <Kpi label="项目案例数" num={info.caseCount} />
-        <Kpi label="AI 配置数" num={info.llmCfgCount} />
-      </div>
-
-      <div className="muted-2" style={{ fontSize: 11.5, marginTop: 16, lineHeight: 1.6 }}>
-        💡 后续优化方向:把上传大小上限、默认每日配额等参数挪到数据库持久化,管理员编辑后即时生效,不需要重启服务。当前阶段先保持只读简版。
+      <div style={{ fontSize: 11.5, color: "var(--ink-3)", lineHeight: 1.6, fontFamily: "var(--font-mono)" }}>
+        · 后续优化方向:把上传大小上限、默认每日配额等参数挪到数据库持久化,管理员编辑后即时生效,不需要重启服务。当前阶段先保持只读简版。
       </div>
     </div>
   );

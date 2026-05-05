@@ -143,14 +143,16 @@ export function LLMConfigView({ items, configError }: Props) {
       </div>
 
       {configError && (
-        <div className="banner warn" style={{ marginBottom: 12, borderLeft: "3px solid var(--terra)" }}>
-          <b>配置加载错误:</b> <span className="mono">{configError}</span>
+        <div className="banner warn" style={{ marginBottom: 12, background: "var(--terra-soft)", border: "1px solid oklch(0.85 0.08 35)", borderRadius: "var(--r-md)", padding: "10px 16px", display: "flex", gap: 10 }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: "0.14em", color: "var(--terra)", fontWeight: 700, whiteSpace: "nowrap" }}>配置加载错误</span>
+          <span className="mono" style={{ fontSize: 12, color: "var(--terra)" }}>{configError}</span>
         </div>
       )}
 
       {activeCount === 0 && (
-        <div className="banner warn" style={{ marginBottom: 12, borderLeft: "3px solid var(--terra)" }}>
-          <b>没有启用中的 AI 配置:</b>检测流程无法运行。请启用一条或新增一条配置。
+        <div className="banner warn" style={{ marginBottom: 12, background: "var(--terra-soft)", border: "1px solid oklch(0.85 0.08 35)", borderRadius: "var(--r-md)", padding: "10px 16px" }}>
+          <b style={{ color: "var(--terra)" }}>没有启用中的 AI 配置:</b>
+          <span style={{ fontSize: 13 }}> 检测流程无法运行。请启用一条或新增一条配置。</span>
         </div>
       )}
 
@@ -194,9 +196,9 @@ export function LLMConfigView({ items, configError }: Props) {
             {items.map((c) => (
               <tr key={c.id} className={c.is_active ? "selected" : ""}>
                 <td>
-                  <div style={{ fontWeight: 500, color: "var(--ink)" }}>{c.name}</div>
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 400, color: "var(--ink)" }}>{c.name}</div>
                   <div style={{ fontSize: 11, marginTop: 2, display: "flex", alignItems: "center", gap: 6 }}>
-                    <span className="muted mono">{c.provider}</span>
+                    <span className="muted mono" style={{ fontFamily: "var(--font-mono)", color: "var(--ink-3)" }}>{c.provider}</span>
                     <span
                       className="at-tag at-tag-q"
                       style={{ fontSize: 10 }}
@@ -207,18 +209,18 @@ export function LLMConfigView({ items, configError }: Props) {
                   </div>
                 </td>
                 <td>
-                  <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-2)" }}>
+                  <div className="mono" style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
                     {c.base_url ?? "(用服务商默认地址)"}
                   </div>
-                  <div className="api-key" style={{ marginTop: 3 }}>
+                  <div className="api-key" style={{ marginTop: 3, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-2)", letterSpacing: "0.08em" }}>
                     {c.api_key_masked}
                   </div>
                 </td>
                 <td>
-                  <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-2)" }}>{c.model}</span>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>{c.model}</span>
                 </td>
                 <td>
-                  <span className="muted-2 mono" style={{ fontSize: 10.5 }}>
+                  <span className="muted-2 mono" style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--ink-3)" }}>
                     温度 {c.temperature} / 超时 {c.timeout_ms}ms / 重试 {c.retries}
                   </span>
                 </td>
@@ -253,7 +255,7 @@ export function LLMConfigView({ items, configError }: Props) {
                     </button>
                   </div>
                   {testResult && testResult.id === c.id && (
-                    <div style={{ marginTop: 6, fontSize: 11, textAlign: "right" }}>
+                    <div style={{ marginTop: 6, fontSize: 11, textAlign: "right", fontFamily: "var(--font-mono)" }}>
                       {testResult.ok ? (
                         <span style={{ color: "var(--sage)" }}>
                           ✓ {testResult.latency_ms}ms · {testResult.sample}
@@ -293,11 +295,12 @@ export function LLMConfigView({ items, configError }: Props) {
             bottom: 24,
             left: "50%",
             transform: "translateX(-50%)",
-            background: flash.kind === "ok" ? "var(--ok)" : "var(--bad)",
+            background: flash.kind === "ok" ? "var(--sage)" : "var(--terra)",
             color: "oklch(1 0 0)",
-            padding: "8px 14px",
-            borderRadius: "var(--r-md)",
+            padding: "10px 20px",
+            borderRadius: "999px",
             fontSize: 12.5,
+            fontFamily: "var(--font-sans)",
             zIndex: 200,
             boxShadow: "var(--shadow-pop)",
           }}

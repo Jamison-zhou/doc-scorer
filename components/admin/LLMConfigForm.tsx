@@ -195,6 +195,8 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
             <div className="field">
               <label>自定义服务商 ID (英文,不超过 40 字)</label>
               <input
+                className="at-input"
+                style={{ width: "100%", boxSizing: "border-box" }}
                 value={customProvider}
                 onChange={(e) => setCustomProvider(e.target.value)}
                 placeholder="如 my-internal-llm"
@@ -204,6 +206,8 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
           <div className="field">
             <label>模型 {presetHint && <span className="hint muted-2" style={{ marginLeft: 4 }}>例: {presetHint}</span>}</label>
             <input
+              className="at-input"
+              style={{ width: "100%", boxSizing: "border-box" }}
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder={presetHint || "填模型 ID"}
@@ -215,6 +219,8 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
           <div className="field">
             <label>接入地址 base_url <span className="hint muted-2">(选预设会自动填,可改)</span></label>
             <input
+              className="at-input"
+              style={{ width: "100%", boxSizing: "border-box" }}
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder="https://api.example.com/v1"
@@ -223,6 +229,8 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
           <div className="field">
             <label>API 密钥 {mode === "edit" && <span className="hint">(留空保留原值)</span>}</label>
             <input
+              className="at-input"
+              style={{ width: "100%", boxSizing: "border-box" }}
               type="password"
               autoComplete="off"
               value={apiKey}
