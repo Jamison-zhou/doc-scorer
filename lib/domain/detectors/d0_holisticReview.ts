@@ -54,8 +54,23 @@ export interface HolisticReviewReport {
   themes: ReviewTheme[];
   /** 总评一段话 (可空) */
   closing?: string;
+  /** LLM 如果输出了 score 字段 (0-100),由 scoreToGrade 转换成等级 */
+  score?: number;
+  /** A/B/C/D 等级 (由 scoreToGrade 导出或 LLM 直接给出) */
+  grade?: "A" | "B" | "C" | "D";
   /** prompt 模型,用于追溯 */
   model?: string;
+}
+
+/**
+ * 将 0-100 分转换为 A/B/C/D 等级。
+ * A ≥ 90 / B 75-89 / C 60-74 / D < 60
+ */
+export function scoreToGrade(score: number): "A" | "B" | "C" | "D" {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  return "D";
 }
 
 const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, 专门审"项目定制需求确认单"这类文档。你的任务:通读整份需求 + 系统已经识别的若干"事实问题",综合写出一份让售前能直接拿去改文档的"专家审稿报告"。
@@ -78,7 +93,7 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
       ]
     }
   ],
-  "closing": "这份相比上一份在 X 上更好, 但在 Y 上还有大坑..."
+  "closing": "评级 X 级 / 主要失分项: A、B、C / 建议依次解决: 1. xxx 2. xxx 3. xxx"
 }
 
 # 主题分组规则 (重要 — 严格遵守)
@@ -95,7 +110,7 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
   N+1、跨需求/全局性问题       ← 字段定义冲突 / 报表只列名不列内容 / 同术语含义反转 / 数据联动未说
   N+2、技术与交付风险          ← 工作量空 / 报价空 / 替代流程缺失 / 商业后果
 
-如果某个需求写得很完整、没什么问题, 也要为它出一个 theme, items 里写 1 条 "✅ 描述基本完整, 仅 X 处可优化" 这种。**绝对不要**把 3 个不同需求的问题都丢在一个"需求描述模糊"主题里 — 那样售前不知道哪条问题对应哪个需求。
+如果某个需求写得很完整、没什么问题, 也要为它出一个 theme, items 里写 1 条 "描述基本完整, 仅 X 处可优化" 这种。**绝对不要**把 3 个不同需求的问题都丢在一个"需求描述模糊"主题里 — 那样售前不知道哪条问题对应哪个需求。
 
 如果文档只有一个需求, 那就只有"基础信息 / 需求 1: xxx / 全局/风险"3-4 个 theme。
 
@@ -114,10 +129,15 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
 
 # 写作风格
 
+- **陈述事实, 不批判不鼓励**: 用"交付日期缺失"而非"交付日期很遗憾没有填写"
 - **锐利**: "文不对题"、"万恶之源"、"会让财务崩溃"、"严重的歧义" — 不留余地
 - 用**人话**: 不要"actor/trigger/platforms[]/optionalChain" 这种行话, 售前看不懂
 - 引用文档原文要带「」括号
-- closing 一段话总评, 对比文档"哪里好了"和"还有什么大坑"
+- **不要用"总体来说"开头**, 不要写"还不错"等鼓励语
+- closing 必须严格按格式: "评级 X 级 / 主要失分项: A、B、C / 建议依次解决: 1. xxx 2. xxx 3. xxx"
+  - 评级用 A/B/C/D (A≥90分、B=75-89、C=60-74、D<60), 依据文档完整度和严重问题数量判断
+  - 主要失分项列出 2-4 个关键问题的简短名称
+  - 建议依次解决按优先级排列, 每条一句话
 
 # 你拿到的输入会包括
 
@@ -192,7 +212,7 @@ const D0_FEW_SHOT = `
       ]
     }
   ],
-  "closing": "这份文档比上一份在硬件清单上更细, 但**核心需求逻辑全是坑** —— 同一术语反向、报表关系混乱、加班核算粒度互相矛盾, 开发拿到根本没法实现。建议打回让售前先把术语和报表关系两个表理清楚再来。"
+  "closing": "评级 D 级 / 主要失分项: 术语含义反转、报表数量矛盾、工作量空白 / 建议依次解决: 1. 统一「AB减」定义并改写全部引用 2. 明确报表数量及联动关系 3. 补填工作量上限和费用区间"
 }
 
 (以上是输出示例, 不要照抄措辞。请基于真实输入文档独立分析, 但保持锐利风格 + JSON 严格结构。)`;
@@ -264,6 +284,10 @@ export async function runD0HolisticReview(
       return null;
     }
     const report = result.json;
+    // 如果 LLM 输出了 score 字段, 派生 grade
+    if (typeof report.score === "number" && !report.grade) {
+      report.grade = scoreToGrade(report.score);
+    }
     // 简单 sanitize: 去掉空主题 + 空 items
     report.themes = report.themes
       .filter((t) => t && typeof t.title === "string" && Array.isArray(t.items))

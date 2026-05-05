@@ -29,7 +29,7 @@ export default async function AdminStandardModulesPage() {
 
   const [modules, candidates, pendingCount] = await Promise.all([
     db.standardModule.findMany({
-      orderBy: { promoted_at: "desc" },
+      orderBy: { usage_count: "desc" },
       take: 100,
       select: {
         id: true,
@@ -39,6 +39,9 @@ export default async function AdminStandardModulesPage() {
         is_active: true,
         promoted_at: true,
         promoted_by: true,
+        usage_count: true,
+        last_used_at: true,
+        owner: { select: { id: true, name: true } },
         candidate: { select: { topic: true } },
       },
     }),
@@ -69,6 +72,9 @@ export default async function AdminStandardModulesPage() {
     promoted_at: m.promoted_at.toISOString(),
     promoted_by: m.promoted_by,
     candidate_topic: m.candidate?.topic ?? null,
+    usage_count: m.usage_count,
+    last_used_at: m.last_used_at?.toISOString() ?? null,
+    owner_name: m.owner?.name ?? null,
   }));
 
   const candidateRows: CandidateRow[] = candidates.map((c) => ({

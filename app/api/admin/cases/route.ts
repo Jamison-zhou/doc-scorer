@@ -43,6 +43,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     industry: url.searchParams.get("industry") ?? undefined,
     hasSolution: url.searchParams.get("hasSolution") ?? undefined,
     search: url.searchParams.get("search") ?? undefined,
+    showArchived: url.searchParams.get("showArchived") ?? undefined,
     page: url.searchParams.get("page") ?? undefined,
     pageSize: url.searchParams.get("pageSize") ?? undefined,
   };
@@ -79,9 +80,16 @@ export async function GET(req: NextRequest): Promise<Response> {
       { industry_tag: { contains: q.search, mode: "insensitive" } },
     ];
   }
+  // 默认隐藏归档 (archived_at IS NULL), showArchived=true 则全部显示
+  if (q.showArchived !== "true") {
+    where.archived_at = null;
+  }
 
-  const [total, items] = await Promise.all([
+  const [total, archivedTotal, items] = await Promise.all([
     db.projectCase.count({ where }),
+    q.showArchived !== "true"
+      ? db.projectCase.count({ where: { ...where, archived_at: { not: null } } })
+      : Promise.resolve(0),
     db.projectCase.findMany({
       where,
       orderBy: { created_at: "desc" },
@@ -96,9 +104,12 @@ export async function GET(req: NextRequest): Promise<Response> {
         source: true,
         created_at: true,
         updated_at: true,
+        last_accessed_at: true,
+        archived_at: true,
         solution_id: true,
         requirement_run_id: true,
         reviewer: { select: { id: true, name: true, email: true } },
+        owner: { select: { id: true, name: true, email: true } },
       },
     }),
   ]);
@@ -108,6 +119,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     page: q.page,
     pageSize: q.pageSize,
     total,
+    archivedTotal,
   });
 }
 

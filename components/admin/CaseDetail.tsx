@@ -23,6 +23,12 @@ import type { RequirementsBreakdown } from "@/lib/domain/requirementsBreakdown";
 
 type Outcome = "draft" | "standard" | "custom" | "failed";
 
+interface SimpleUser {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
 interface CaseData {
   id: string;
   title: string;
@@ -34,6 +40,10 @@ interface CaseData {
   source: "auto" | "manual";
   created_at: string;
   updated_at: string;
+  last_accessed_at: string | null;
+  archived_at: string | null;
+  owner: SimpleUser | null;
+  ownerCandidates: SimpleUser[];
   requirement_run: {
     id: string;
     status: string;
@@ -54,10 +64,24 @@ interface CaseData {
     created_at: string;
     file: { id: string; filename: string; uploaded_at: string } | null;
   } | null;
-  reviewer: { id: string; name: string; email: string | null } | null;
+  reviewer: SimpleUser | null;
   requirements_breakdown: RequirementsBreakdown | null;
   breakdown_generated_at: string | null;
   breakdown_generated_by: string | null;
+}
+
+/** 相对时间: "3 天前" / "1 小时前" 等 */
+function relativeTime(isoStr: string): string {
+  const diff = Date.now() - new Date(isoStr).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "刚刚";
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  const months = Math.floor(days / 30);
+  return `${months} 个月前`;
 }
 
 const OUTCOME_LABEL: Record<Outcome, string> = {
@@ -85,6 +109,34 @@ export function CaseDetail({ data }: { data: CaseData }) {
   const [reviewBusy, setReviewBusy] = React.useState(false);
   const [reviewErr, setReviewErr] = React.useState<string | null>(null);
   const [reviewedAt, setReviewedAt] = React.useState<string | null>(null);
+
+  // owner
+  const [ownerPickerOpen, setOwnerPickerOpen] = React.useState(false);
+  const [ownerBusy, setOwnerBusy] = React.useState(false);
+
+  async function setOwner(userId: string | null) {
+    setOwnerBusy(true);
+    try {
+      await fetch(`/api/admin/cases/${data.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ owner_id: userId }),
+      });
+      router.refresh();
+    } finally {
+      setOwnerBusy(false);
+      setOwnerPickerOpen(false);
+    }
+  }
+
+  async function restoreCase() {
+    await fetch(`/api/admin/cases/${data.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived_at: null }),
+    });
+    router.refresh();
+  }
 
   const dirty = outcome !== data.outcome || (note ?? "") !== (data.outcome_note ?? "");
 
@@ -144,6 +196,37 @@ export function CaseDetail({ data }: { data: CaseData }) {
 
   return (
     <div className="page">
+      {/* 归档 banner */}
+      {data.archived_at && (
+        <div
+          className="banner"
+          style={{
+            marginBottom: 12,
+            background: "oklch(0.75 0.12 55 / 0.15)",
+            border: "1px solid oklch(0.75 0.12 55 / 0.5)",
+            color: "oklch(0.55 0.12 55)",
+            borderRadius: "var(--r)",
+            padding: "10px 14px",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            fontSize: 13,
+          }}
+        >
+          <span style={{ flex: 1 }}>
+            此案例已归档（归档时间：{relativeTime(data.archived_at)}）— 6 个月未访问自动归档
+          </span>
+          <button
+            type="button"
+            className="btn"
+            onClick={restoreCase}
+            style={{ flexShrink: 0 }}
+          >
+            恢复
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="page-head" style={{ alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -156,8 +239,90 @@ export function CaseDetail({ data }: { data: CaseData }) {
             <span>来源:{data.source === "auto" ? "自动归档" : "手动新建"}</span>
             <span>创建时间:{data.created_at.slice(0, 10)}</span>
             {data.reviewer && <span>复盘人:{data.reviewer.name}</span>}
+            {/* 负责人 */}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              负责人:
+              <button
+                type="button"
+                disabled={ownerBusy}
+                onClick={() => setOwnerPickerOpen((o) => !o)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  color: "var(--accent-strong)",
+                  fontSize: 12,
+                  textDecoration: "underline",
+                  textUnderlineOffset: 2,
+                }}
+              >
+                {data.owner?.name ?? "—（点击指派）"}
+              </button>
+            </span>
+            {/* 最后访问 */}
+            {data.last_accessed_at && (
+              <span>最后访问：{relativeTime(data.last_accessed_at)}</span>
+            )}
             <OutcomeChip outcome={data.outcome} />
           </div>
+          {/* owner picker 下拉 */}
+          {ownerPickerOpen && (
+            <div
+              style={{
+                marginTop: 6,
+                background: "var(--panel)",
+                border: "1px solid var(--line)",
+                borderRadius: "var(--r)",
+                boxShadow: "var(--shadow-pop)",
+                padding: "6px 0",
+                minWidth: 200,
+                maxHeight: 220,
+                overflowY: "auto",
+                zIndex: 50,
+                position: "relative",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setOwner(null)}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "6px 14px",
+                  fontSize: 12.5,
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  color: "var(--ink-3)",
+                }}
+              >
+                — 清除负责人
+              </button>
+              {data.ownerCandidates.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => setOwner(u.id)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "6px 14px",
+                    fontSize: 12.5,
+                    background: data.owner?.id === u.id ? "var(--panel-2)" : "none",
+                    border: "none",
+                    cursor: "pointer",
+                    color: "var(--ink)",
+                  }}
+                >
+                  {u.name}
+                  {u.email && <span className="muted-2" style={{ marginLeft: 6, fontSize: 11 }}>{u.email}</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="flex gap8">
           <button type="button" className="btn" onClick={() => setEditOpen(true)}>

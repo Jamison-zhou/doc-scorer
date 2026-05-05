@@ -41,7 +41,8 @@ const createSchema = z.object({
   email: z.string().email({ message: "email invalid" }),
   name: z.string().min(1, "name required").max(50),
   role: z.enum(ROLES).default("presales"),
-  daily_quota: z.number().int().min(0).default(100),
+  // null = 无上限 (admin/director/pm 默认); 售前默认 20
+  daily_quota: z.number().int().min(0).nullable().optional(),
   password: z.string().min(6).optional(),
 });
 
@@ -55,6 +56,7 @@ export async function GET() {
       phone: true,
       name: true,
       role: true,
+      avatar_url: true,
       is_active: true,
       daily_quota: true,
       last_login_at: true,
@@ -92,13 +94,18 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const initial = password ?? generateInitialPassword();
   const password_hash = await bcrypt.hash(initial, 10);
+  // 配额规则: 显式传入用传入值; 未传 → presales=20, 其他=null (无上限)
+  const finalQuota: number | null = daily_quota === undefined
+    ? (role === "presales" ? 20 : null)
+    : daily_quota;
   const u = await db.user.create({
     data: {
       email: normalizedEmail,
       name,
       role,
-      daily_quota,
+      daily_quota: finalQuota,
       password_hash,
+      password_must_change: true, // admin 创建的用户首次登录必须改密
       is_active: true,
     },
     select: { id: true, email: true },

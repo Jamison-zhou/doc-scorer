@@ -22,7 +22,34 @@ function hashIdx(s: string, n: number): number {
   return Math.abs(h) % n;
 }
 
-export function Avatar({ name, size }: { name: string; size?: number }) {
+export function Avatar({ name, size, avatarUrl }: { name: string; size?: number; avatarUrl?: string | null }) {
+  // 自定义头像 URL → 直接显示图片(eager,不挂 next/image,避免外链 domains 配置)
+  if (avatarUrl) {
+    const px = size ?? 24;
+    return (
+      <span
+        className={size ? undefined : "av"}
+        style={{
+          width: px,
+          height: px,
+          borderRadius: "50%",
+          overflow: "hidden",
+          display: "inline-block",
+          flexShrink: 0,
+          background: "var(--panel-2, #f0f0f0)",
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatarUrl}
+          alt={name}
+          width={px}
+          height={px}
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+        />
+      </span>
+    );
+  }
   const ch = (name || "?").slice(-2);
   const m = MASCOT[hashIdx(name || "?", MASCOT.length)];
   if (size && size !== 24) {

@@ -185,11 +185,11 @@ describe("checkUserDailyQuota", () => {
     txExecuteRaw.mockResolvedValue(undefined);
   });
 
-  it("user.daily_quota=null → 用 DEFAULT_DAILY_QUOTA(默认 100)", async () => {
+  it("user.daily_quota=null → 无上限 (limit=Infinity, allowed=true)", async () => {
     mockFindUnique.mockResolvedValue({ daily_quota: null });
     mockCount.mockResolvedValue(0);
     const r = await checkUserDailyQuota("u1");
-    expect(r.limit).toBe(_internals.DEFAULT_DAILY_QUOTA);
+    expect(r.limit).toBe(Number.POSITIVE_INFINITY);
     expect(r.allowed).toBe(true);
   });
 

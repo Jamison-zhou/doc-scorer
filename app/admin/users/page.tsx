@@ -27,6 +27,7 @@ export default async function AdminUsersPage() {
         phone: true,
         name: true,
         role: true,
+        avatar_url: true,
         is_active: true,
         daily_quota: true,
         last_login_at: true,

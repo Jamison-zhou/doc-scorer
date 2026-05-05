@@ -68,9 +68,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const newHash = await bcrypt.hash(newPassword, 10);
+  // 同时清掉强制改密 flag (首次登录场景)
   await db.user.update({
     where: { id: userId },
-    data: { password_hash: newHash },
+    data: { password_hash: newHash, password_must_change: false },
   });
 
   return NextResponse.json({ ok: true });

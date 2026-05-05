@@ -47,6 +47,8 @@ export const caseUpdateSchema = z
     industry_tag: z.string().trim().max(60).optional(),
     outcome: z.enum(CASE_OUTCOMES).optional(),
     outcome_note: z.string().trim().max(20_000).optional(),
+    owner_id: z.string().min(1).nullable().optional(), // null = 清除负责人
+    archived_at: z.null().optional(), // null = 恢复归档案例
   })
   .refine((d) => Object.keys(d).length > 0, { message: "no fields to update" });
 
@@ -62,6 +64,7 @@ export const caseListQuerySchema = z.object({
   industry: z.string().trim().min(1).optional(),
   hasSolution: z.enum(["true", "false"]).optional(),
   search: z.string().trim().min(1).max(80).optional(),
+  showArchived: z.enum(["true", "false"]).default("false"), // 默认隐藏归档
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });

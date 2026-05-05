@@ -34,9 +34,12 @@ export interface CaseRow {
   source: Source;
   created_at: string;
   updated_at: string;
+  last_accessed_at: string | null;
+  archived_at: string | null;
   has_solution: boolean;
   has_run: boolean;
   reviewer: { id: string; name: string; email: string | null } | null;
+  owner: { id: string; name: string; email: string | null } | null;
 }
 
 export interface OutcomeCounts {
@@ -53,10 +56,26 @@ interface ListResp {
     client_name: string | null; industry_tag: string | null;
     outcome: Outcome; source: Source;
     created_at: string; updated_at: string;
+    last_accessed_at: string | null; archived_at: string | null;
     solution_id: string | null; requirement_run_id: string | null;
     reviewer: { id: string; name: string; email: string | null } | null;
+    owner: { id: string; name: string; email: string | null } | null;
   }>;
-  page: number; pageSize: number; total: number;
+  page: number; pageSize: number; total: number; archivedTotal: number;
+}
+
+/** 相对时间: "3 天前" 等 */
+function relativeTime(isoStr: string): string {
+  const diff = Date.now() - new Date(isoStr).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "刚刚";
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  const months = Math.floor(days / 30);
+  return `${months} 个月前`;
 }
 
 const OUTCOME_LABEL: Record<Outcome | "all", string> = {
@@ -78,9 +97,10 @@ interface Props {
   initial: CaseRow[];
   initialTotal: number;
   counts: OutcomeCounts;
+  initialArchivedTotal?: number;
 }
 
-export function CaseList({ initial, initialTotal, counts }: Props) {
+export function CaseList({ initial, initialTotal, counts, initialArchivedTotal = 0 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -100,6 +120,7 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
   const [search, setSearch] = React.useState(searchParams.get("q") ?? "");
   const [searchDebounced, setSearchDebounced] = React.useState(searchParams.get("q") ?? "");
   const [hasSolution, setHasSolution] = React.useState<"all" | "yes" | "no">(initHasSolution);
+  const [showArchived, setShowArchived] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -113,20 +134,22 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
     if (outcomeFilter !== "all") qs.set("outcome", outcomeFilter);
     if (searchDebounced) qs.set("q", searchDebounced);
     if (hasSolution !== "all") qs.set("hasSol", hasSolution);
+    if (showArchived) qs.set("archived", "1");
     const qstr = qs.toString();
     router.replace(qstr ? `?${qstr}` : "?", { scroll: false });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outcomeFilter, searchDebounced, hasSolution]);
+  }, [outcomeFilter, searchDebounced, hasSolution, showArchived]);
 
   // 拼 query
   const qs = new URLSearchParams();
   if (outcomeFilter !== "all") qs.set("outcome", outcomeFilter);
   if (searchDebounced) qs.set("search", searchDebounced);
   if (hasSolution !== "all") qs.set("hasSolution", hasSolution === "yes" ? "true" : "false");
+  if (showArchived) qs.set("showArchived", "true");
   qs.set("pageSize", "100");
 
-  const isInitial = outcomeFilter === "all" && !searchDebounced && hasSolution === "all";
-  const { data, error, mutate } = useSWR<ListResp>(
+  const isInitial = outcomeFilter === "all" && !searchDebounced && hasSolution === "all" && !showArchived;
+  const { data, error } = useSWR<ListResp>(
     isInitial ? null : `/api/admin/cases?${qs.toString()}`,
     swrFetcher,
     { revalidateOnFocus: false },
@@ -143,12 +166,16 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
         source: r.source,
         created_at: r.created_at,
         updated_at: r.updated_at,
+        last_accessed_at: r.last_accessed_at,
+        archived_at: r.archived_at,
         has_solution: r.solution_id !== null,
         has_run: r.requirement_run_id !== null,
         reviewer: r.reviewer,
+        owner: r.owner,
       }));
 
   const total = isInitial ? initialTotal : data?.total ?? 0;
+  const archivedTotal = isInitial ? initialArchivedTotal : data?.archivedTotal ?? 0;
 
   return (
     <div className="page">
@@ -161,6 +188,17 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
           </p>
         </div>
         <div className="flex gap8">
+          {/* 归档 toggle */}
+          {(archivedTotal > 0 || showArchived) && (
+            <button
+              type="button"
+              className={`btn ${showArchived ? "primary" : ""}`}
+              onClick={() => setShowArchived((v) => !v)}
+              title="显示/隐藏已归档案例"
+            >
+              {showArchived ? "隐藏已归档" : `显示已归档 ${archivedTotal} 条`}
+            </button>
+          )}
           <button
             type="button"
             className="btn primary"
@@ -231,30 +269,37 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
         <table className="tbl">
           <thead>
             <tr>
-              <th style={{ width: "32%" }}>标题</th>
-              <th style={{ width: "14%" }}>客户</th>
-              <th style={{ width: "10%" }}>行业</th>
+              <th style={{ width: "26%" }}>标题</th>
+              <th style={{ width: "10%" }}>客户</th>
+              <th style={{ width: "8%" }}>行业</th>
               <th style={{ width: "8%" }}>复盘状态</th>
-              <th style={{ width: "8%" }}>来源</th>
-              <th style={{ width: "12%" }}>创建时间</th>
-              <th style={{ width: "6%", textAlign: "center" }} title="是否已挂方案">📎</th>
-              <th style={{ width: "10%" }}>复盘人</th>
+              <th style={{ width: "7%" }}>来源</th>
+              <th style={{ width: "9%" }}>创建时间</th>
+              <th style={{ width: "5%", textAlign: "center" }} title="是否已挂方案">📎</th>
+              <th style={{ width: "9%" }}>负责人</th>
+              <th style={{ width: "9%" }}>最后访问</th>
+              <th style={{ width: "9%" }}>复盘人</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={8} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
+                <td colSpan={10} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
                   {isInitial ? "还没有案例 — 业务端审核通过的需求会自动归档进来,也可以点上方 [+ 手动新建案例]" : "没有匹配的结果"}
                 </td>
               </tr>
             ) : (
               items.map((r) => {
                 const detailHref = `/admin/cases/${r.id}`;
+                const isArchived = r.archived_at != null;
                 return (
                 <tr
                   key={r.id}
-                  style={{ cursor: "pointer" }}
+                  style={{
+                    cursor: "pointer",
+                    opacity: isArchived ? 0.6 : 1,
+                    background: isArchived ? "var(--panel-2)" : undefined,
+                  }}
                   onClick={(e) => {
                     if (e.ctrlKey || e.metaKey || e.shiftKey) {
                       window.open(detailHref, "_blank");
@@ -274,6 +319,21 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
                     >
                       {r.title}
                     </Link>
+                    {isArchived && (
+                      <span
+                        className="mono"
+                        style={{
+                          marginLeft: 6,
+                          fontSize: 10,
+                          color: "oklch(0.55 0.12 55)",
+                          border: "1px dashed oklch(0.75 0.12 55)",
+                          borderRadius: 3,
+                          padding: "0 4px",
+                        }}
+                      >
+                        已归档
+                      </span>
+                    )}
                   </td>
                   <td className="muted">{r.client_name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}</td>
                   <td className="muted">{r.industry_tag ?? <span style={{ color: "var(--ink-4)" }}>—</span>}</td>
@@ -294,6 +354,14 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
                     ) : (
                       <span style={{ color: "var(--ink-4)" }}>—</span>
                     )}
+                  </td>
+                  <td className="muted-2" style={{ fontSize: 11.5 }}>
+                    {r.owner?.name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}
+                  </td>
+                  <td className="muted-2" style={{ fontSize: 11.5 }}>
+                    {r.last_accessed_at
+                      ? relativeTime(r.last_accessed_at)
+                      : <span style={{ color: "var(--ink-4)" }}>—</span>}
                   </td>
                   <td className="muted-2" style={{ fontSize: 11.5 }}>
                     {r.reviewer?.name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}

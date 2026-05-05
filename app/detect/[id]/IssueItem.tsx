@@ -22,7 +22,7 @@ interface Props {
   issue: Issue;
 }
 
-const SEV_LABEL: Record<Severity, string> = { high: "高", mid: "中", low: "低" };
+const SEV_LABEL: Record<Severity, string> = { high: "需修正", mid: "建议修改", low: "可优化" };
 const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
 const EVIDENCE_PREVIEW = 60;
 

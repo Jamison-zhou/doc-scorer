@@ -67,10 +67,6 @@ const ADMIN_PREFIXES = ["/admin", "/api/admin"];
  * middleware 只兜底"模块入口"权限.
  */
 const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
-  // Phase 3 待加的 5 角色化模块(占位,目前可能 404,加上权限映射方便后续上线)
-  { prefix: "/admin/overview", permission: "module:overview" },
-  { prefix: "/admin/standards", permission: "module:standards" },
-  { prefix: "/admin/ops", permission: "module:ops" },
   // 现有功能模块
   { prefix: "/admin/cases", permission: "module:cases" },
   { prefix: "/admin/runlogs", permission: "module:runlogs" },
@@ -81,8 +77,8 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/admin/snapshots", permission: "module:snapshots" },
   { prefix: "/admin/usage", permission: "module:usage" },
   { prefix: "/admin/maintenance", permission: "module:maintenance" },
-  { prefix: "/admin/permissions", permission: "action:permission_manage" },
   { prefix: "/admin/standard-modules", permission: "module:standards" },
+  { prefix: "/admin/role-reference", permission: "module:users" },
   // API 路由按对应 module 映射
   { prefix: "/api/admin/cases", permission: "module:cases" },
   { prefix: "/api/admin/runlogs", permission: "module:runlogs" },
@@ -93,11 +89,10 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/api/admin/snapshots", permission: "module:snapshots" },
   { prefix: "/api/admin/usage", permission: "module:usage" },
   { prefix: "/api/admin/maintenance", permission: "module:maintenance" },
-  { prefix: "/api/admin/permissions", permission: "action:permission_manage" },
   { prefix: "/api/admin/pattern-candidates", permission: "module:standards" },
   { prefix: "/api/admin/standard-modules", permission: "module:standards" },
-  { prefix: "/api/admin/sidebar-counts", permission: "module:overview" },
-  { prefix: "/api/admin/search", permission: "module:overview" },
+  // sidebar-counts and search are accessible to any admin-area user (no specific permission needed)
+  // They are not listed here so getRequiredPermission returns null → admin role check applies only
 ];
 
 function getRequiredPermission(pathname: string): string | null {
@@ -128,6 +123,21 @@ export async function middleware(req: NextRequest) {
     url.pathname = "/login";
     url.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(url);
+  }
+
+  // 3.5 强制改密拦截 — password_must_change=true 时,只放行改密页和相关 API
+  const pmc = session.user.password_must_change ?? false;
+  if (pmc) {
+    const allowedWhilePmc = ["/change-password", "/api/me/password", "/api/auth"];
+    const isAllowed = allowedWhilePmc.some(
+      (p) => pathname === p || pathname.startsWith(`${p}/`),
+    );
+    if (!isAllowed) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/change-password";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
   }
 
   // 4. admin 路由权限校验

@@ -146,7 +146,7 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
       // 同 value + 不同量纲组 → 报
       if (pa.value === pb.value && pa.dimensionGroup !== pb.dimensionGroup) {
         issues.push(makeIssue(req, ++slotCounter, A, B,
-          `${A.fieldKey} 与 ${B.fieldKey} 同数值不同量纲：${pa.raw} 量纲=${pa.dimensionGroup}，${pb.raw} 量纲=${pb.dimensionGroup}`));
+          `数值一致性: ${A.fieldKey} 与 ${B.fieldKey} 数值相同但量纲不同（${pa.raw} 量纲=${pa.dimensionGroup}，${pb.raw} 量纲=${pb.dimensionGroup}）\n改: 统一量纲或核实两处引用是否指向同一概念`));
       }
       // 同量纲（时间组特殊处理）+ 不同实际值 → 报
       else if (pa.dimensionGroup === pb.dimensionGroup && pa.dimensionGroup === "时间") {
@@ -157,10 +157,10 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
         //   - 同字段不同单位 → 仍报(精度差异,例如"30 天 vs 1 个月"在同一段难以解读)
         if (!sameField && (pa.unit !== pb.unit || pa.value !== pb.value)) {
           issues.push(makeIssue(req, ++slotCounter, A, B,
-            `${A.fieldKey} 与 ${B.fieldKey} 时间不一致：${pa.raw} vs ${pb.raw}`));
+            `数值一致性: ${A.fieldKey} 与 ${B.fieldKey} 时间口径不一致（${pa.raw} vs ${pb.raw}）\n改: 统一时间单位和数值，或注明两处分别指不同阶段`));
         } else if (sameField && pa.unit !== pb.unit) {
           issues.push(makeIssue(req, ++slotCounter, A, B,
-            `${A.fieldKey} 与 ${B.fieldKey} 时间不一致：${pa.raw} vs ${pb.raw}`));
+            `数值一致性: ${A.fieldKey} 同字段内时间单位不一致（${pa.raw} vs ${pb.raw}）\n改: 统一使用同一时间单位表达`));
         }
         // sameField + same unit + different value: 不报(同字段内通常是不同业务概念)
       }
@@ -168,7 +168,7 @@ export function detectD1NumericConsistency(req: Requirement): Issue[] {
                pa.unit === pb.unit && pa.value !== pb.value) {
         // 非时间组同字段同单位不同数值仍报(例如"4个 vs 5个字段"在同字段内是真不一致)
         issues.push(makeIssue(req, ++slotCounter, A, B,
-          `${A.fieldKey} 与 ${B.fieldKey} 同单位不同数值：${pa.raw} vs ${pb.raw}`));
+          `数值一致性: ${A.fieldKey} 与 ${B.fieldKey} 同单位但数值不同（${pa.raw} vs ${pb.raw}）\n改: 核实正确数值并统一，删除矛盾表述`));
       }
     }
   }

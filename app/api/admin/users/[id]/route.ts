@@ -25,7 +25,7 @@ import { db } from "@/lib/platform/db";
 const ROLES = ["presales", "pm", "director", "admin"] as const;
 const patchSchema = z.object({
   role: z.enum(ROLES).optional(),
-  daily_quota: z.number().int().min(0).optional(),
+  daily_quota: z.number().int().min(0).nullable().optional(), // null = 无上限
   is_active: z.boolean().optional(),
   name: z.string().min(1).max(50).optional(),
 });

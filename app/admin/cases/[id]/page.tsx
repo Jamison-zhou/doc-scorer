@@ -21,37 +21,53 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
   if (session.user.role !== "admin") redirect("/");
 
   const { id } = await params;
-  const c = await db.projectCase.findUnique({
-    where: { id },
-    include: {
-      requirement_run: {
-        select: {
-          id: true,
-          status: true,
-          completed_at: true,
-          high_count: true,
-          mid_count: true,
-          low_count: true,
-          total_issues: true,
-          detection_report: true,
-          file: { select: { id: true, filename: true, uploaded_at: true } },
-          user: { select: { id: true, name: true, email: true } },
+
+  // 并行: 拉 case + 更新 last_accessed_at
+  const [c] = await Promise.all([
+    db.projectCase.findUnique({
+      where: { id },
+      include: {
+        requirement_run: {
+          select: {
+            id: true,
+            status: true,
+            completed_at: true,
+            high_count: true,
+            mid_count: true,
+            low_count: true,
+            total_issues: true,
+            detection_report: true,
+            file: { select: { id: true, filename: true, uploaded_at: true } },
+            user: { select: { id: true, name: true, email: true } },
+          },
         },
-      },
-      solution: {
-        select: {
-          id: true,
-          title: true,
-          body: true,
-          source: true,
-          created_at: true,
-          file: { select: { id: true, filename: true, uploaded_at: true } },
+        solution: {
+          select: {
+            id: true,
+            title: true,
+            body: true,
+            source: true,
+            created_at: true,
+            file: { select: { id: true, filename: true, uploaded_at: true } },
+          },
         },
+        reviewer: { select: { id: true, name: true, email: true } },
+        owner: { select: { id: true, name: true, email: true } },
       },
-      reviewer: { select: { id: true, name: true, email: true } },
-    },
-  });
+    }),
+    db.projectCase.updateMany({
+      where: { id },
+      data: { last_accessed_at: new Date() },
+    }),
+  ]);
   if (!c) notFound();
+
+  // 拉可选 owner 用户列表 (admin / director / pm)
+  const ownerCandidates = await db.user.findMany({
+    where: { role: { in: ["admin", "director", "pm"] }, is_active: true },
+    select: { id: true, name: true, email: true },
+    orderBy: { name: "asc" },
+  });
 
   // 单独 select breakdown 字段(避免 default include 把整 case 拉太大)
   const breakdown = await db.projectCase.findUnique({
@@ -83,6 +99,9 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
         source: c.source,
         created_at: c.created_at.toISOString(),
         updated_at: c.updated_at.toISOString(),
+        last_accessed_at: c.last_accessed_at?.toISOString() ?? null,
+        archived_at: c.archived_at?.toISOString() ?? null,
+        owner: c.owner ?? null,
         requirement_run: c.requirement_run
           ? {
               id: c.requirement_run.id,
@@ -125,6 +144,7 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
           null,
         breakdown_generated_at: breakdown?.breakdown_generated_at?.toISOString() ?? null,
         breakdown_generated_by: breakdown?.breakdown_generated_by ?? null,
+        ownerCandidates,
       }}
     />
   );

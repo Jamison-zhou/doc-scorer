@@ -213,6 +213,14 @@ export async function checkUserDailyQuota(userId: string): Promise<QuotaCheckRes
       return { allowed: false, used: 0, limit: 0, resetAt: reset };
     }
 
+    // daily_quota = null → 无上限 (admin/director/pm 默认),limit 设 Infinity 表示
+    if (user.daily_quota === null) {
+      const used = await tx.detectionRun.count({
+        where: { user_id: userId, file: { uploaded_at: { gte: start } } },
+      });
+      return { allowed: true, used, limit: Number.POSITIVE_INFINITY, resetAt: reset };
+    }
+
     const limit = user.daily_quota ?? DEFAULT_DAILY_QUOTA;
 
     // 计数:今日(UTC)上传的文件所触发的 detection run 数。

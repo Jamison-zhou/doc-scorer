@@ -175,7 +175,7 @@ describe("P4 Task 14 — admin users API (真 DB)", () => {
       // 验证落库且可登录
       const u = await db.user.findUnique({ where: { id: json.id } });
       expect(u?.role).toBe("presales");
-      expect(u?.daily_quota).toBe(100);
+      expect(u?.daily_quota).toBe(20); // presales 默认 20
       expect(u?.is_active).toBe(true);
       expect(await bcrypt.compare(json.initial_password, u!.password_hash)).toBe(true);
     });
@@ -261,12 +261,12 @@ describe("P4 Task 14 — admin users API (真 DB)", () => {
         },
       });
       const r = await detailPATCH(
-        patchReq("http://x", { role: "product", daily_quota: 500, name: "New Name" }) as never,
+        patchReq("http://x", { role: "pm", daily_quota: 500, name: "New Name" }) as never,
         ctx(u.id),
       );
       expect(r.status).toBe(200);
       const fresh = await db.user.findUnique({ where: { id: u.id } });
-      expect(fresh?.role).toBe("product");
+      expect(fresh?.role).toBe("pm");
       expect(fresh?.daily_quota).toBe(500);
       expect(fresh?.name).toBe("New Name");
     });

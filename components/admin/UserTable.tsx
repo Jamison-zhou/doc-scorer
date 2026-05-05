@@ -42,8 +42,9 @@ interface UserRow {
   phone: string | null;
   name: string;
   role: Role;
+  avatar_url?: string | null;
   is_active: boolean;
-  daily_quota: number;
+  daily_quota: number | null; // null = 无上限 (admin/director/pm); 售前默认 20
   last_login_at: Date | string | null;
   created_at: Date | string;
   // D 聚合(可选 — 列表 SSR 写,详情/SWR 不带也没事)
@@ -332,8 +333,10 @@ interface RowProps {
 }
 
 function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPassword, onDelete }: RowProps) {
-  const [quotaLocal, setQuotaLocal] = React.useState(user.daily_quota);
+  // null = 无上限. UI 用 -1 表示 null,方便 number input
+  const [quotaLocal, setQuotaLocal] = React.useState<number | null>(user.daily_quota);
   React.useEffect(() => setQuotaLocal(user.daily_quota), [user.daily_quota]);
+  const isUnlimited = quotaLocal === null;
 
   return (
     <tr
@@ -342,7 +345,7 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
     >
       <td>
         <div className="cell-name">
-          <Avatar name={user.name} />
+          <Avatar name={user.name} avatarUrl={user.avatar_url} />
           <div className="nm">
             <b>
               <Link
@@ -390,22 +393,50 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
           <option value="presales">售前</option>
         </select>
       </td>
-      <td>
-        <input
-          type="number"
-          className="qn mono"
-          value={quotaLocal}
-          step={50}
-          min={0}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => setQuotaLocal(Number(e.target.value))}
-          onBlur={() => {
-            if (quotaLocal !== user.daily_quota && Number.isFinite(quotaLocal)) {
-              onPatch({ daily_quota: quotaLocal });
-            }
-          }}
-        />
-        <span className="muted-2 mono" style={{ fontSize: 11, marginLeft: 4 }}>/日</span>
+      <td onClick={(e) => e.stopPropagation()}>
+        {isUnlimited ? (
+          <button
+            type="button"
+            className="muted-2 mono"
+            style={{ fontSize: 11, padding: "2px 8px", border: "1px dashed var(--line)", borderRadius: 4, background: "transparent", cursor: "pointer" }}
+            title="点击设置上限"
+            onClick={() => {
+              setQuotaLocal(20);
+              onPatch({ daily_quota: 20 });
+            }}
+          >
+            无上限
+          </button>
+        ) : (
+          <>
+            <input
+              type="number"
+              className="qn mono"
+              value={quotaLocal ?? 0}
+              step={50}
+              min={0}
+              onChange={(e) => setQuotaLocal(Number(e.target.value))}
+              onBlur={() => {
+                if (quotaLocal !== user.daily_quota && quotaLocal !== null && Number.isFinite(quotaLocal)) {
+                  onPatch({ daily_quota: quotaLocal });
+                }
+              }}
+            />
+            <span className="muted-2 mono" style={{ fontSize: 11, marginLeft: 4 }}>/日</span>
+            <button
+              type="button"
+              className="muted-2"
+              style={{ fontSize: 10, marginLeft: 6, padding: 0, border: "none", background: "transparent", color: "var(--ink-3)", cursor: "pointer", textDecoration: "underline" }}
+              title="设置为无上限"
+              onClick={() => {
+                setQuotaLocal(null);
+                onPatch({ daily_quota: null });
+              }}
+            >
+              设无上限
+            </button>
+          </>
+        )}
       </td>
       <td>
         <div className="status-cell" onClick={(e) => e.stopPropagation()}>
@@ -520,7 +551,12 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [role, setRole] = React.useState<Role>("presales");
-  const [quota, setQuota] = React.useState(100);
+  // 默认: presales = 20, 其他 = null (无上限)
+  const [quota, setQuota] = React.useState<number | null>(role === "presales" ? 20 : null);
+  // role 切换时同步默认配额 (用户没改过的情况下)
+  React.useEffect(() => {
+    setQuota(role === "presales" ? 20 : null);
+  }, [role]);
   const [pw, setPw] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
@@ -536,7 +572,7 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), name: name.trim(), role, daily_quota: quota }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim(), role, daily_quota: quota }), // null = 无上限
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };
@@ -579,8 +615,19 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
             </div>
             <div className="field">
               <label>每日检测配额</label>
-              <input type="number" value={quota} onChange={(e) => setQuota(Number(e.target.value))} min={0} step={50} />
-              <span className="hint">单日可发起检测的次数上限。售前默认 100 / 产品 200 / 管理员 500。</span>
+              {quota === null ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="mono" style={{ fontSize: 13, padding: "6px 10px", border: "1px dashed var(--line)", borderRadius: "var(--r)", color: "var(--ink-3)" }}>无上限</span>
+                  <button type="button" className="btn ghost sm" onClick={() => setQuota(20)}>改为有上限</button>
+                </div>
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <input type="number" value={quota} onChange={(e) => setQuota(Number(e.target.value))} min={0} step={5} style={{ width: 100 }} />
+                  <span className="muted-2 mono" style={{ fontSize: 12 }}>次/日</span>
+                  <button type="button" className="btn ghost sm" onClick={() => setQuota(null)}>设无上限</button>
+                </div>
+              )}
+              <span className="hint">售前默认 20 次/日。其他角色 (admin/director/pm) 默认无上限。</span>
             </div>
             {err && (
               <div className="banner warn" style={{ marginTop: 8 }}>

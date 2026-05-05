@@ -214,12 +214,18 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         // RBAC: 登录时查权限,塞进 user → jwt callback 缓存到 token (避免 middleware 端查 DB)
         const { getRolePermissions } = await import("./permissions");
         const permsSet = await getRolePermissions(u.role);
+        // 顺带读 password_must_change 字段 (强制首次改密)
+        const fullUser = await db.user.findUnique({
+          where: { id: u.id },
+          select: { password_must_change: true },
+        });
         return {
           id: u.id,
           email: u.email,
           name: u.name,
           role: u.role,
           permissions: Array.from(permsSet),
+          password_must_change: fullUser?.password_must_change ?? false,
         };
       },
     }),

@@ -52,12 +52,13 @@ export const authConfig = {
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        // 第一次 login 时(在 auth.ts authorize 成功后)把 id/role/permissions 注入 token
-        // permissions 由 auth.ts authorize 在 nodejs 端查 DB 后塞入 user 对象
+        // 第一次 login 时(在 auth.ts authorize 成功后)把 id/role/permissions/pmc 注入 token
         token.uid = (user as { id: string }).id;
         token.role = (user as { role?: Role }).role;
         const perms = (user as { permissions?: string[] }).permissions;
         if (perms) token.permissions = perms;
+        const pmc = (user as { password_must_change?: boolean }).password_must_change;
+        token.password_must_change = pmc ?? false;
       }
       return token;
     },
@@ -65,8 +66,8 @@ export const authConfig = {
       if (session.user) {
         session.user.id = token.uid as string;
         session.user.role = token.role as Role;
-        // 权限列表透传给 SSR / client(用于 sidebar 显隐 / page guard)
         session.user.permissions = (token.permissions as string[]) ?? [];
+        session.user.password_must_change = (token.password_must_change as boolean) ?? false;
       }
       return session;
     },
@@ -84,14 +85,16 @@ declare module "next-auth" {
   interface User {
     role?: Role;
     permissions?: string[];
+    password_must_change?: boolean;
   }
   interface Session {
     user: {
       id: string;
-      email: string | null; // P4 W2:支持手机号登录,email 可空
+      email: string | null;
       name: string;
       role: Role;
-      permissions: string[]; // RBAC: jwt 缓存的权限列表
+      permissions: string[];
+      password_must_change: boolean;
       image?: string | null;
     };
   }
@@ -102,5 +105,6 @@ declare module "next-auth/jwt" {
     uid?: string;
     role?: Role;
     permissions?: string[];
+    password_must_change?: boolean;
   }
 }

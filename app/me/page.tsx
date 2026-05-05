@@ -157,7 +157,7 @@ export default async function MePage() {
             >
               <Field k="邮箱" v={user.email ? <span className="mono">{user.email}</span> : <span className="muted-2">未绑定</span>} />
               <Field k="手机号" v={user.phone ? <span className="mono">{user.phone}</span> : <span className="muted-2">未绑定</span>} />
-              <Field k="每日检测配额" v={<span className="mono tnum">{user.daily_quota}/日</span>} />
+              <Field k="每日检测配额" v={user.daily_quota == null ? <span className="mono" style={{ color: "var(--ok)" }}>无上限</span> : <span className="mono tnum">{user.daily_quota}/日</span>} />
               <Field k="最近登录时间" v={<span className="mono">{user.last_login_at ? fmtFull(user.last_login_at) : "—"}</span>} />
               <Field k="账号创建时间" v={<span className="mono">{fmtFull(user.created_at)}</span>} />
             </dl>
@@ -187,8 +187,8 @@ export default async function MePage() {
           tokens 是 AI 模型的计费单位。当日检测次数上限由管理员配置,如需调整请联系管理员。
         </div>
 
-        {/* 我最近常出现的问题 TOP 5 (#A 个人化反馈循环) */}
-        <div className="section-title" style={{ marginBottom: 8, marginTop: 8 }}>我最近常出现的问题</div>
+        {/* 近 30 次检测中最常出现的问题 (#A 个人化反馈循环) */}
+        <div className="section-title" style={{ marginBottom: 8, marginTop: 8 }}>近 30 次检测中,你最常出现的问题</div>
         <PatternPanel patterns={topPatterns} />
 
         {/* 改密码 */}
@@ -269,7 +269,7 @@ function QuotaCard({
               padding: "2px 9px",
             }}
           >
-            剩余 {remaining} 次,注意节省
+            剩余 {remaining} 次
           </span>
         )}
       </div>
@@ -356,7 +356,7 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
           const isRising = trend > 0;
           const trendLabel = trend > 0 ? `↑ +${trend}%` : trend < 0 ? `↓ ${trend}%` : "—";
           const trendColor = isRising ? "oklch(0.50 0.20 15)" : "oklch(0.42 0.14 150)";
-          const warn = isRising && trend >= 50;
+          const risingFast = isRising && trend >= 50;
 
           return (
             <li
@@ -400,7 +400,7 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
                 }}
               >
                 {p.category}
-                {warn && (
+                {risingFast && (
                   <span
                     style={{
                       marginLeft: 8,
@@ -412,7 +412,7 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
                       padding: "1px 7px",
                     }}
                   >
-                    要注意!
+                    近期出现频率上升
                   </span>
                 )}
               </span>
@@ -425,7 +425,19 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
                   color: "var(--ink-2)",
                 }}
               >
-                {p.hit_count} 次
+                出现 {p.hit_count} 次
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  fontSize: 11.5,
+                  fontWeight: 400,
+                  color: "var(--ink-3)",
+                  minWidth: 70,
+                  textAlign: "right",
+                }}
+              >
+                近 30 天 {p.last_30d_count} 次
               </span>
               <span
                 style={{

@@ -35,7 +35,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const rows = await db.standardModule.findMany({
     where,
-    orderBy: { promoted_at: "desc" },
+    orderBy: { usage_count: "desc" },
     select: {
       id: true,
       name: true,
@@ -44,6 +44,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       is_active: true,
       promoted_at: true,
       promoted_by: true,
+      usage_count: true,
+      last_used_at: true,
+      owner: { select: { id: true, name: true } },
       candidate: { select: { topic: true } },
     },
   });
@@ -57,6 +60,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     promoted_at: r.promoted_at.toISOString(),
     promoted_by: r.promoted_by,
     candidate_topic: r.candidate?.topic ?? null,
+    usage_count: r.usage_count,
+    last_used_at: r.last_used_at?.toISOString() ?? null,
+    owner_name: r.owner?.name ?? null,
   }));
 
   return NextResponse.json({ items });

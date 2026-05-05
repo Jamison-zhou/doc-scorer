@@ -4,22 +4,21 @@
  *
  * 角色定位:
  *   - 定义所有 permission key 常量(module:* 和 action:*)
- *   - 提供默认权限矩阵(各 role 的预设)
- *   - 提供 getUserPermissions() 查 DB(带短 TTL 缓存)
+ *   - 提供默认权限矩阵(硬编码,不查 DB)
+ *   - 提供 getRolePermissions() 直接返回 DEFAULT_PERMISSIONS[role] set
  *   - 提供 requirePermission(key) helper 给 admin route 用
  *   - 提供 hasPermission(session, key) 给 SSR page / sidebar 用
  *
  * 设计要点:
- *   1. 权限 key 用字符串(不用 enum)便于扩展. 新增模块时只需加 key + UI + DB.
- *   2. 默认矩阵在 seed 时写入 RolePermission, admin 可在 /admin/permissions 调整.
- *   3. permission 列表缓存到 JWT 减少 DB 查询(权限变更 1 小时内生效).
- *   4. requirePermission 返回跟 requireAdmin 同款 discriminated union.
+ *   1. 权限 key 用字符串(不用 enum)便于扩展.
+ *   2. 权限矩阵硬编码在 DEFAULT_PERMISSIONS. 如需调整,修改此文件并提交 PR.
+ *   3. requirePermission 返回跟 requireAdmin 同款 discriminated union.
+ *   4. 不再查 DB / 不再有缓存 — 内部工具 50 人规模无需动态权限.
  */
 
 import { NextResponse } from "next/server";
 import type { Session } from "next-auth";
 import { auth } from "./auth";
-import { db } from "./db";
 import type { Role } from "@/lib/generated/prisma";
 
 // =================================================================== //
@@ -28,9 +27,7 @@ import type { Role } from "@/lib/generated/prisma";
 
 /** 模块入口权限 — 控制 sidebar 显隐 + page route 准入 */
 export const MODULE_PERMISSIONS = {
-  overview: "module:overview", // 业务总览
-  standards: "module:standards", // 标准模块管理 (R3)
-  ops: "module:ops", // 系统运维 (R5)
+  standards: "module:standards", // 标准模块管理
   cases: "module:cases", // 项目案例库
   runlogs: "module:runlogs", // 运行日志
   samples: "module:samples", // 样本与回归
@@ -52,7 +49,6 @@ export const ACTION_PERMISSIONS = {
   case_export: "action:case_export",
   runlog_export: "action:runlog_export",
   maintenance_purge: "action:maintenance_purge",
-  permission_manage: "action:permission_manage", // /admin/permissions 自身保护
 } as const;
 
 export const ALL_PERMISSIONS = [
@@ -63,34 +59,31 @@ export const ALL_PERMISSIONS = [
 export type PermissionKey = (typeof ALL_PERMISSIONS)[number];
 
 // =================================================================== //
-// 默认权限矩阵 (seed 时写入,admin 可调)
+// 默认权限矩阵 (硬编码,如需调整修改此常量并提交 PR)
 // =================================================================== //
 
 /**
  * 默认权限矩阵.
  * 当前活跃角色: admin / director / pm / presales
  * legacy 角色 (region_pm / standards_pm / product_new / product) 已合并到 pm,
- * 但保留默认值以便万一有旧数据仍然 graceful 工作.
+ * 保留默认值以便旧数据 graceful 工作.
  */
 export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
   presales: [],
 
-  // R5 admin: 全部
+  // admin: 全部
   admin: ALL_PERMISSIONS as unknown as PermissionKey[],
 
-  // R1 director: 只读全局视图 + 导出
+  // director: 只读全局视图 + 导出
   director: [
-    "module:overview",
     "module:standards",
     "module:cases",
     "module:usage",
     "action:case_export",
   ],
 
-  // PM (合并 region_pm + standards_pm + product_new + product 并集, 删 region 后)
-  // 业务总览 / 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 案例和日志导出
+  // PM: 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 导出
   pm: [
-    "module:overview",
     "module:standards",
     "module:cases",
     "module:runlogs",
@@ -102,14 +95,12 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
 
   // ───── legacy 角色 (向后兼容,迁移脚本已把所有用户改成 pm,这里保留默认值兜底) ─────
   region_pm: [
-    "module:overview",
     "module:cases",
     "module:runlogs",
     "action:case_export",
     "action:runlog_export",
   ],
   standards_pm: [
-    "module:overview",
     "module:standards",
     "module:cases",
     "module:samples",
@@ -118,7 +109,6 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
     "module:cases",
   ],
   product: [
-    "module:overview",
     "module:standards",
     "module:cases",
     "module:runlogs",
@@ -132,37 +122,11 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
 // =================================================================== //
 
 /**
- * 进程内权限缓存:role → permissions[].
- * 5 分钟 TTL.权限变更后用户最多等 5 分钟生效;着急可让用户重登.
+ * 取指定 role 的权限集合.直接从 DEFAULT_PERMISSIONS 返回,不查 DB.
+ * 权限现在硬编码;如需调整,修改 DEFAULT_PERMISSIONS 并提交 PR.
  */
-const _permissionCache = new Map<Role, { perms: Set<string>; at: number }>();
-const PERM_CACHE_TTL_MS = 5 * 60 * 1000;
-
-export function _clearPermissionCache(): void {
-  _permissionCache.clear();
-}
-
-/**
- * 取指定 role 的权限集合.先查缓存,miss 查 DB.
- * 出错时(DB 挂了)回落到 DEFAULT_PERMISSIONS,保证关键路径不挂.
- */
-export async function getRolePermissions(role: Role): Promise<Set<string>> {
-  const cached = _permissionCache.get(role);
-  if (cached && Date.now() - cached.at < PERM_CACHE_TTL_MS) {
-    return cached.perms;
-  }
-  try {
-    const rows = await db.rolePermission.findMany({
-      where: { role },
-      select: { permission: true },
-    });
-    const perms = new Set(rows.map((r) => r.permission));
-    _permissionCache.set(role, { perms, at: Date.now() });
-    return perms;
-  } catch (e) {
-    console.error("[permissions] DB query failed, fallback to defaults:", e);
-    return new Set(DEFAULT_PERMISSIONS[role] ?? []);
-  }
+export function getRolePermissions(role: Role): Promise<Set<string>> {
+  return Promise.resolve(new Set(DEFAULT_PERMISSIONS[role] ?? []));
 }
 
 /**
@@ -258,6 +222,7 @@ export async function requireAnyPermission(
       ),
     };
   }
+  if (role === "admin") return { ok: true, session };
   const perms = await getRolePermissions(role);
   if (!keys.some((k) => perms.has(k))) {
     return {

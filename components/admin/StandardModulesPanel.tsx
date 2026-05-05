@@ -31,6 +31,9 @@ export interface ModuleRow {
   promoted_at: string;
   promoted_by: string;
   candidate_topic: string | null;
+  usage_count: number;
+  last_used_at: string | null;
+  owner_name: string | null;
 }
 
 export interface CandidateRow {
@@ -198,7 +201,31 @@ export function StandardModulesPanel(props: Props) {
   );
 }
 
+/** 相对时间辅助 */
+function relativeTime(isoStr: string): string {
+  const diff = Date.now() - new Date(isoStr).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "刚刚";
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  const months = Math.floor(days / 30);
+  return `${months} 个月前`;
+}
+
+const SIX_MONTHS_MS = 6 * 30 * 24 * 60 * 60 * 1000;
+
+function isLowUsage(m: ModuleRow): boolean {
+  if (m.usage_count >= 3) return false;
+  if (!m.last_used_at) return true; // 从未使用也算低
+  return Date.now() - new Date(m.last_used_at).getTime() > SIX_MONTHS_MS;
+}
+
 // ============================================================ Modules ===
+
+type ModuleSortKey = "usage_count" | "promoted_at";
 
 function ModulesTable({
   rows,
@@ -209,29 +236,84 @@ function ModulesTable({
   onView: (id: string) => void;
   onToggleActive: (id: string, next: boolean) => void;
 }) {
+  const [sortKey, setSortKey] = React.useState<ModuleSortKey>("usage_count");
+  const [sortDir, setSortDir] = React.useState<"asc" | "desc">("desc");
+
+  function toggleSort(key: ModuleSortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  }
+
+  const sorted = [...rows].sort((a, b) => {
+    let cmp = 0;
+    if (sortKey === "usage_count") {
+      cmp = a.usage_count - b.usage_count;
+    } else {
+      cmp = new Date(a.promoted_at).getTime() - new Date(b.promoted_at).getTime();
+    }
+    return sortDir === "desc" ? -cmp : cmp;
+  });
+
+  function SortHead({ label, k }: { label: string; k: ModuleSortKey }) {
+    const active = sortKey === k;
+    return (
+      <button
+        type="button"
+        onClick={() => toggleSort(k)}
+        style={{
+          background: "none",
+          border: "none",
+          cursor: "pointer",
+          fontWeight: active ? 700 : 500,
+          color: active ? "var(--accent-strong)" : "inherit",
+          padding: 0,
+          fontSize: "inherit",
+        }}
+      >
+        {label} {active ? (sortDir === "desc" ? "↓" : "↑") : ""}
+      </button>
+    );
+  }
+
   return (
     <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
       <table className="tbl">
         <thead>
           <tr>
-            <th style={{ width: "30%" }}>名称</th>
-            <th style={{ width: "8%" }}>版本</th>
-            <th style={{ width: "30%" }}>描述</th>
-            <th style={{ width: "12%" }}>晋升时间</th>
-            <th style={{ width: "10%" }}>晋升人</th>
+            <th style={{ width: "26%" }}>名称</th>
+            <th style={{ width: "6%" }}>版本</th>
+            <th style={{ width: "22%" }}>描述</th>
+            <th style={{ width: "10%", textAlign: "right" }}>
+              <SortHead label="使用次数" k="usage_count" />
+            </th>
+            <th style={{ width: "10%" }}>最后使用</th>
+            <th style={{ width: "8%" }}>负责人</th>
+            <th style={{ width: "8%" }}>
+              <SortHead label="晋升时间" k="promoted_at" />
+            </th>
             <th style={{ width: "10%", textAlign: "right" }}>操作</th>
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
+          {sorted.length === 0 ? (
             <tr>
-              <td colSpan={6} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
+              <td colSpan={8} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
                 还没有已发布的标准模块 — 切到「待审核候选模式」选一条 [审批] 即可
               </td>
             </tr>
           ) : (
-            rows.map((m) => (
-              <tr key={m.id}>
+            sorted.map((m) => {
+              const lowUse = isLowUsage(m);
+              return (
+              <tr
+                key={m.id}
+                style={lowUse ? { background: "oklch(0.97 0.03 25 / 0.6)" } : undefined}
+                title={lowUse ? "低使用候选审查：使用次数 < 3 且 6 个月以上未引用" : undefined}
+              >
                 <td>
                   <button
                     type="button"
@@ -267,11 +349,44 @@ function ModulesTable({
                       已下线
                     </span>
                   )}
+                  {lowUse && (
+                    <span
+                      className="mono"
+                      style={{
+                        marginLeft: 6,
+                        fontSize: 10,
+                        color: "var(--high)",
+                        border: "1px solid var(--high)",
+                        borderRadius: 3,
+                        padding: "0 4px",
+                      }}
+                      title="低使用候选审查"
+                    >
+                      低使用
+                    </span>
+                  )}
                 </td>
                 <td className="mono muted-2" style={{ fontSize: 11.5 }}>{m.version}</td>
-                <td className="muted">{m.description}</td>
+                <td className="muted" style={{ fontSize: 12 }}>{m.description}</td>
+                <td
+                  className="mono"
+                  style={{
+                    textAlign: "right",
+                    fontWeight: 600,
+                    color: m.usage_count === 0 ? "var(--ink-4)" : m.usage_count < 3 ? "var(--high)" : "var(--ok)",
+                  }}
+                >
+                  {m.usage_count}
+                </td>
+                <td className="muted-2" style={{ fontSize: 11.5 }}>
+                  {m.last_used_at
+                    ? relativeTime(m.last_used_at)
+                    : <span style={{ color: "var(--ink-4)" }}>—</span>}
+                </td>
+                <td className="muted-2" style={{ fontSize: 11.5 }}>
+                  {m.owner_name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}
+                </td>
                 <td className="mono muted-2" style={{ fontSize: 11.5 }}>{m.promoted_at.slice(0, 10)}</td>
-                <td className="muted-2" style={{ fontSize: 11.5 }}>{m.promoted_by}</td>
                 <td style={{ textAlign: "right" }}>
                   <button
                     type="button"
@@ -291,7 +406,8 @@ function ModulesTable({
                   </button>
                 </td>
               </tr>
-            ))
+              );
+            })
           )}
         </tbody>
       </table>

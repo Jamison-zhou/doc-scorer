@@ -59,6 +59,7 @@ const I = {
   maint:  <Ico d='<path d="m14.7 6.3 3 3-9.4 9.4H5.3v-3z"/><path d="m12.5 8.5 3 3"/>' />,
   cases:  <Ico d='<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/>' />,
   std:    <Ico d='<path d="M4 4h6v6H4z"/><path d="M14 4h6v6h-6z"/><path d="M4 14h6v6H4z"/><path d="M14 14h6v6h-6z"/>' />,
+  shield: <Ico d='<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' />,
 };
 
 function formatCount(n: number): string {
@@ -92,7 +93,6 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
       group: "概览",
       items: [
         { id: "dash", label: "概览首页", href: "/admin", icon: I.home },
-        { id: "overview", label: "业务总览", href: "/admin/overview", icon: I.home, permission: "module:overview" },
       ],
     },
     {
@@ -113,6 +113,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
       group: "运营",
       items: [
         { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined, permission: "module:users" },
+        { id: "role-reference", label: "角色权限对照", href: "/admin/role-reference", icon: I.shield, permission: "module:users" },
         { id: "roster", label: "员工花名册", href: "/admin/roster", icon: I.users, permission: "module:roster" },
         { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined, permission: "module:runlogs" },
       ],
@@ -127,11 +128,9 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
     {
       group: "运维",
       items: [
-        { id: "ops", label: "系统监控", href: "/admin/ops", icon: I.detect, permission: "module:ops" },
         { id: "snap", label: "配置快照", href: "/admin/snapshots", icon: I.snap, permission: "module:snapshots" },
         { id: "usage", label: "用量与账单", href: "/admin/usage", icon: I.usage, permission: "module:usage" },
         { id: "maint", label: "数据清理与维护", href: "/admin/maintenance", icon: I.maint, permission: "module:maintenance" },
-        { id: "perms", label: "角色权限管理", href: "/admin/permissions", icon: I.std, permission: "action:permission_manage" },
         { id: "settings", label: "系统设置", href: "/admin/settings", icon: I.detect },
       ],
     },

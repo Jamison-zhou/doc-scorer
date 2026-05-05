@@ -141,8 +141,8 @@ export function TopNav({ userName, userEmail, userRole, quota }: Props) {
 
         <span style={{ flex: 1 }} />
 
-        {/* 今日配额 badge */}
-        {quota && (
+        {/* 今日配额 badge — 无上限时不显示 (避免视觉噪声) */}
+        {quota && Number.isFinite(quota.limit) && (
           <span
             style={{
               fontSize: 11.5,

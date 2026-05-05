@@ -111,6 +111,22 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
     prevTotalIssues = prevRun?.total_issues ?? null;
   }
 
+  // 版本序号: 当前 run 在同 file 所有已完成 run 中排第几 (按 completed_at 升序)
+  const runVersion = await (async () => {
+    const runWithFileId = await db.detectionRun.findUnique({
+      where: { id },
+      select: { file_id: true },
+    });
+    if (!runWithFileId) return null;
+    const allForFile = await db.detectionRun.findMany({
+      where: { file_id: runWithFileId.file_id, status: "completed" },
+      select: { id: true, completed_at: true },
+      orderBy: { completed_at: "asc" },
+    });
+    const idx = allForFile.findIndex((r) => r.id === id);
+    return idx >= 0 ? idx + 1 : null;
+  })();
+
   return (
     <>
       <TopNav
@@ -142,6 +158,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               holisticReport={run.holistic_report as unknown as HolisticReviewReport | null}
               adoptionRate={run.adoption_rate ?? null}
               prevTotalIssues={prevTotalIssues}
+              runVersion={runVersion}
             />
             {/* 版本对比 shell (有 compareWith 参数且拉到 compareRun 才显示) */}
             {compareReport && compareRun && (

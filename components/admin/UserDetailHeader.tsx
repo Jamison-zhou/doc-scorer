@@ -34,7 +34,8 @@ interface UserData {
   name: string;
   role: Role;
   is_active: boolean;
-  daily_quota: number;
+  daily_quota: number | null;
+  avatar_url?: string | null;
   last_login_at: Date | null;
   created_at: Date;
 }
@@ -58,7 +59,7 @@ interface Props {
 
 export function UserDetailHeader({ user, isMe }: Props) {
   const router = useRouter();
-  const [quota, setQuota] = React.useState(user.daily_quota);
+  const [quota, setQuota] = React.useState<number | null>(user.daily_quota);
   const [name, setName] = React.useState(user.name);
   const [showResetPw, setShowResetPw] = React.useState(false);
   const [tempPw, setTempPw] = React.useState<string | null>(null);
@@ -191,17 +192,27 @@ export function UserDetailHeader({ user, isMe }: Props) {
               <span className="mono">{user.email ?? user.phone ?? "(无)"}</span>
             </Field>
             <Field k="每日配额">
-              <input
-                type="number"
-                className="qn mono"
-                value={quota}
-                step={50}
-                min={0}
-                onChange={(e) => setQuota(Number(e.target.value))}
-                onBlur={() => quota !== user.daily_quota && Number.isFinite(quota) && patch({ daily_quota: quota })}
-                style={{ width: 70, textAlign: "right" }}
-              />
-              <span className="muted-2 mono" style={{ fontSize: 11, marginLeft: 4 }}>/日</span>
+              {quota === null ? (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span className="mono" style={{ color: "var(--ok)", fontSize: 12 }}>无上限</span>
+                  <button type="button" className="btn ghost sm" onClick={() => { setQuota(20); patch({ daily_quota: 20 }); }} style={{ fontSize: 10 }}>设上限</button>
+                </span>
+              ) : (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <input
+                    type="number"
+                    className="qn mono"
+                    value={quota}
+                    step={50}
+                    min={0}
+                    onChange={(e) => setQuota(Number(e.target.value))}
+                    onBlur={() => quota !== user.daily_quota && quota !== null && Number.isFinite(quota) && patch({ daily_quota: quota })}
+                    style={{ width: 70, textAlign: "right" }}
+                  />
+                  <span className="muted-2 mono" style={{ fontSize: 11 }}>/日</span>
+                  <button type="button" className="btn ghost sm" onClick={() => { setQuota(null); patch({ daily_quota: null }); }} style={{ fontSize: 10 }}>无上限</button>
+                </span>
+              )}
             </Field>
             <Field k="最近登录">
               <span className="mono">{user.last_login_at ? fmtFull(user.last_login_at) : "从未登录"}</span>

@@ -61,8 +61,10 @@ model User {
   role          Role
   region        String?   // 大区(R2 region_pm 必填,其他可选). 关联 EmployeeRoster.department 顶级
   password_hash String
+  password_must_change Boolean @default(false) // 首次登录或被重置密码后强制改密
+  avatar_url    String?   // 自定义头像 URL (相对 public/ 路径或外链), null 用 Avatar 组件按姓名生成色块
   is_active     Boolean   @default(true)
-  daily_quota   Int       @default(100)
+  daily_quota   Int?      @default(100) // null = 无上限 (admin/director/pm); 售前默认 20
   created_at     DateTime  @default(now())
   last_login_at  DateTime?
   last_action_at DateTime?
@@ -70,16 +72,18 @@ model User {
   org_id         String?
   emailVerified DateTime?
 
-  uploaded_files UploadedFile[]
-  detection_runs DetectionRun[]
-  feedbacks      IssueFeedback[]
-  accounts       Account[]
-  sessions       Session[]
-  roster         EmployeeRoster?
-  solutions      Solution[]
-  reviewed_cases ProjectCase[]
+  uploaded_files  UploadedFile[]
+  detection_runs  DetectionRun[]
+  feedbacks       IssueFeedback[]
+  accounts        Account[]
+  sessions        Session[]
+  roster          EmployeeRoster?
+  solutions       Solution[]
+  reviewed_cases  ProjectCase[]
   pattern_reviews PatternCandidate[]
-  user_patterns  UserPattern[]
+  user_patterns   UserPattern[]
+  owned_cases     ProjectCase[]    @relation(name: "OwnedCases")
+  owned_modules   StandardModule[] @relation(name: "OwnedModules")
 }
 
 /// 员工花名册 —— 注册前 admin 录入,用户注册时校验"部门 + 姓名"是否在册
@@ -348,6 +352,9 @@ model ProjectCase {
   outcome            CaseOutcome @default(draft)
   outcome_note       String?     @db.Text
   reviewer_id        String? // 谁打的 outcome
+  owner_id           String?   // 案例的负责人 (默认 = creator, 可改)
+  last_accessed_at   DateTime? // 最后访问时间 (admin 翻看更新)
+  archived_at        DateTime? // 归档时间 (6 个月未访问自动归档,可手动恢复)
   source             CaseSource  @default(auto)
   // P5: B 级需求清单 (PM 拆完丢云效用),手动按钮触发,内置 v3.0 提示词跑 LLM
   requirements_breakdown    Json?
@@ -359,10 +366,13 @@ model ProjectCase {
   requirement_run DetectionRun? @relation(fields: [requirement_run_id], references: [id])
   solution        Solution?     @relation(fields: [solution_id], references: [id])
   reviewer        User?         @relation(fields: [reviewer_id], references: [id])
+  owner           User?         @relation(name: "OwnedCases", fields: [owner_id], references: [id])
 
   @@index([outcome])
   @@index([client_name])
   @@index([created_at])
+  @@index([owner_id])
+  @@index([archived_at])
 }
 
 /// PatternCandidate —— "标准方案模式"候选种子
@@ -416,16 +426,23 @@ model UserPattern {
 /// 由 PatternCandidate.promote 创建。一旦发布,is_active=true 进入"在用"集合。
 /// 不实现 DELETE,仅支持 is_active=false 下线 (保留追溯)。
 model StandardModule {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  version     String   @default("v1.0")
-  description String   @db.Text
-  content     String   @db.Text // markdown 全文 (从 PatternCandidate 拷贝)
-  is_active   Boolean  @default(true)
-  promoted_at DateTime @default(now())
-  promoted_by String // session.user.email (字符串,不外键)
+  id           String    @id @default(cuid())
+  name         String    @unique
+  version      String    @default("v1.0")
+  description  String    @db.Text
+  content      String    @db.Text // markdown 全文 (从 PatternCandidate 拷贝)
+  is_active    Boolean   @default(true)
+  promoted_at  DateTime  @default(now())
+  promoted_by  String    // session.user.email (字符串,不外键)
+  owner_id     String?   // 模块负责人 (默认创建者)
+  usage_count  Int       @default(0)  // 引用次数 (跨 case 聚合, 后续 worker 维护)
+  last_used_at DateTime? // 最后被引用的时间
+  archived_at  DateTime?
 
   candidate PatternCandidate? // 反向 1:1
+  owner     User?             @relation(name: "OwnedModules", fields: [owner_id], references: [id])
 
   @@index([is_active])
+  @@index([owner_id])
+  @@index([usage_count])
 }
