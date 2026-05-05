@@ -83,8 +83,7 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
     >
       <div
         style={{
-          maxWidth: 1280,
-          margin: "0 auto",
+          // 不再 maxWidth: 1280, 让 chip 贴屏幕右边 (跟管理端视觉一致)
           padding: "0 32px",
           height: "100%",
           display: "flex",
@@ -166,8 +165,8 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
           >
             {userAvatarUrl ? (
               <span
-                className="av"
-                style={{ overflow: "hidden", padding: 0, background: "var(--paper-2)" }}
+                className="at-avatar"
+                style={{ width: 28, height: 28, padding: 0, overflow: "hidden", background: "var(--paper-2)" }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -177,7 +176,9 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
                 />
               </span>
             ) : (
-              <span className="av">{avatarText(userName, userEmail)}</span>
+              <span className="at-avatar" style={{ width: 28, height: 28, fontSize: 11 }}>
+                {avatarText(userName, userEmail)}
+              </span>
             )}
             <span className="meta">
               <b>{userName}</b>
