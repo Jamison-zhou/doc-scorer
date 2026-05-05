@@ -34,15 +34,8 @@ export default async function AdminPermissionsPage() {
     "@/lib/platform/permissions"
   );
 
-  const ROLES: Role[] = [
-    "admin",
-    "director",
-    "region_pm",
-    "standards_pm",
-    "product_new",
-    "product",
-    "presales",
-  ];
+  // 矩阵只暴露 4 个活跃角色 (legacy region_pm/standards_pm/product_new/product 已合并到 pm)
+  const ROLES: Role[] = ["admin", "director", "pm", "presales"];
 
   const rows = await db.rolePermission.findMany({
     select: { role: true, permission: true },

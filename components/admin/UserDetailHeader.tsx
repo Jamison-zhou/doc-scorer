@@ -23,6 +23,7 @@ type Role =
   | "product_new"
   | "region_pm"
   | "standards_pm"
+  | "pm"
   | "director"
   | "admin";
 
@@ -40,11 +41,13 @@ interface UserData {
 
 const ROLE_LABEL: Record<Role, string> = {
   admin: "管理员",
-  product: "产品",
-  product_new: "产品 (新人)",
-  region_pm: "大区 PM",
-  standards_pm: "标准化 PM",
-  director: "产品总监",
+  director: "总监",
+  pm: "PM",
+  // legacy 已合并到 pm,保留以防显示
+  product: "PM",
+  product_new: "PM",
+  region_pm: "PM",
+  standards_pm: "PM",
   presales: "售前",
 };
 

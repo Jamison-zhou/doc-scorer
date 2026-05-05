@@ -21,7 +21,8 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
-const ROLES = ["presales", "product", "admin"] as const;
+// 当前活跃 4 角色 (legacy 已合并 pm)
+const ROLES = ["presales", "pm", "director", "admin"] as const;
 const patchSchema = z.object({
   role: z.enum(ROLES).optional(),
   daily_quota: z.number().int().min(0).optional(),

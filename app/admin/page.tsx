@@ -189,22 +189,11 @@ export default async function AdminHome({
 }: {
   searchParams: Record<string, string | string[] | undefined>;
 }) {
-  // ── 按角色分发到默认主入口 ──────────────────────────────────────────────
+  // /admin = 通用概览首页, 所有有 admin 任意 module 权限的用户都能看.
+  // (之前在这里做"按 role 跳到子页面"的分发器, 但导致 sidebar 点"概览首页"
+  // 永远跳走, UX 反直觉. 改成不分发, 各 role 通过 sidebar 自己进子页面.)
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-
-  const role = session.user.role;
-  const perms: string[] = session.user.permissions ?? [];
-
-  if (role === "director" && perms.includes("module:overview")) redirect("/admin/overview");
-  if (role === "region_pm" && perms.includes("module:region")) redirect("/admin/region");
-  if (role === "standards_pm" && perms.includes("module:standards")) redirect("/admin/standards");
-  if (role === "product_new" && perms.includes("module:onboarding")) redirect("/admin/onboarding");
-  if (role === "admin" && perms.includes("module:ops")) redirect("/admin/ops");
-  // legacy product 默认看总览 (若有权限)
-  if (role === "product" && perms.includes("module:overview")) redirect("/admin/overview");
-  // ─────────────────────────────────────────────────────────────────────────
-  // 其他:继续显示当前的概览数据 (向后兼容 / 无特定角色用户)
 
   const data = await fetchOverview(searchParams);
   const max = Math.max(...data.days.map((d) => d.count), 1);

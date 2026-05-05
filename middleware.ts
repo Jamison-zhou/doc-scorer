@@ -71,7 +71,6 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/admin/overview", permission: "module:overview" },
   { prefix: "/admin/region", permission: "module:region" },
   { prefix: "/admin/standards", permission: "module:standards" },
-  { prefix: "/admin/onboarding", permission: "module:onboarding" },
   { prefix: "/admin/ops", permission: "module:ops" },
   // 现有功能模块
   { prefix: "/admin/cases", permission: "module:cases" },
@@ -139,10 +138,12 @@ export async function middleware(req: NextRequest) {
   if (isAdminPath) {
     const userPerms = (session.user.permissions ?? []) as string[];
     const requiredPerm = getRequiredPermission(pathname);
+    // admin role 永远视为有所有权限 (避免 RBAC 上线前的旧 session permissions 数组为空时被误拦)
+    const isAdminRole = session.user.role === "admin";
 
     // /admin 根路径 → 任何已登录有 admin 区任意 module 权限的用户都可访问(分发器)
     if (pathname === "/admin") {
-      const hasAnyAdminAccess = userPerms.some((p) => p.startsWith("module:"));
+      const hasAnyAdminAccess = isAdminRole || userPerms.some((p) => p.startsWith("module:"));
       if (!hasAnyAdminAccess) {
         if (pathname.startsWith("/api/")) {
           return NextResponse.json(
@@ -155,10 +156,12 @@ export async function middleware(req: NextRequest) {
       return NextResponse.next();
     }
 
-    // 具体路径必须有对应权限(找不到映射 → fallback 到 admin role 兜底)
-    const allowed = requiredPerm
+    // 具体路径必须有对应权限 (admin role 直接放行兜底)
+    const allowed = isAdminRole
+      ? true
+      : requiredPerm
       ? userPerms.includes(requiredPerm)
-      : session.user.role === "admin";
+      : false;
 
     if (!allowed) {
       if (pathname.startsWith("/api/")) {

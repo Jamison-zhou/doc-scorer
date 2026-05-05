@@ -59,16 +59,16 @@ const PERM_LABELS: Record<string, string> = {
   "action:permission_manage": "权限矩阵管理",
 };
 
-// 角色中文名
+// 角色中文名 (legacy 4 角色已合并到 pm,矩阵只展示 admin/director/pm/presales 4 列)
 const ROLE_LABELS: Record<string, string> = {
   admin: "管理员",
   director: "总监",
-  region_pm: "大区 PM",
-  standards_pm: "标准 PM",
-  product_new: "新人产品",
-  product: "产品(旧)",
+  pm: "PM",
   presales: "售前",
 };
+
+// 矩阵展示的角色顺序 (legacy 角色不展示但 DB 里仍可能有数据)
+const VISIBLE_ROLES = ["admin", "director", "pm", "presales"] as const;
 
 type ChangeKey = string; // `${role}::${perm}`
 
@@ -77,7 +77,11 @@ function changeKey(role: string, perm: string): ChangeKey {
 }
 
 export function PermissionMatrix({ data, currentUserRole }: Props) {
-  const { roles, permissions, matrix, defaults } = data;
+  const { permissions, matrix, defaults } = data;
+  // 矩阵只展示 4 个活跃角色 (legacy region_pm/standards_pm/product_new/product 已合并到 pm)
+  const roles = VISIBLE_ROLES.filter((r) =>
+    data.roles.includes(r as Role),
+  ) as Role[];
 
   // 本地当前矩阵状态 (从 data.matrix 初始化)
   const [localMatrix, setLocalMatrix] = React.useState<

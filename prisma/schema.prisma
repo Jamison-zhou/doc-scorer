@@ -12,10 +12,11 @@ datasource db {
 
 enum Role {
   presales      // 业务端用户(售前工程师)
-  product       // legacy generic 产品角色 — 默认权限同 director
-  product_new   // R4 新人产品(入职 < 3 月)
-  region_pm     // R2 大区 PM
-  standards_pm  // R3 标准化 PM
+  product       // [legacy 已合并到 pm] - 不再使用,迁移脚本会把现有 product 用户改成 pm
+  product_new   // [legacy 已合并到 pm]
+  region_pm     // [legacy 已合并到 pm]
+  standards_pm  // [legacy 已合并到 pm]
+  pm            // 产品经理 (合并自 region_pm / standards_pm / product_new / product)
   director      // R1 产品总监
   admin         // R5 系统管理员
 }

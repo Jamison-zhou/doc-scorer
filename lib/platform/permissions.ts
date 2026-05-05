@@ -31,7 +31,6 @@ export const MODULE_PERMISSIONS = {
   overview: "module:overview", // 业务总览
   region: "module:region", // 大区运营 (R2)
   standards: "module:standards", // 标准模块管理 (R3)
-  onboarding: "module:onboarding", // 新人导览 (R4)
   ops: "module:ops", // 系统运维 (R5)
   cases: "module:cases", // 项目案例库
   runlogs: "module:runlogs", // 运行日志
@@ -69,9 +68,10 @@ export type PermissionKey = (typeof ALL_PERMISSIONS)[number];
 // =================================================================== //
 
 /**
- * 5 个内置 role 的默认权限矩阵.
- * presales 不在 admin 端,无任何 admin 权限.
- * product (legacy) 默认等于 director (向后兼容).
+ * 默认权限矩阵.
+ * 当前活跃角色: admin / director / pm / presales
+ * legacy 角色 (region_pm / standards_pm / product_new / product) 已合并到 pm,
+ * 但保留默认值以便万一有旧数据仍然 graceful 工作.
  */
 export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
   presales: [],
@@ -89,7 +89,21 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
     "action:case_export",
   ],
 
-  // R2 region_pm: 只看大区相关 + 案例 + 运行日志
+  // PM (合并 region_pm + standards_pm + product_new + product 并集)
+  // 业务总览 / 大区 / 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 案例和日志导出
+  pm: [
+    "module:overview",
+    "module:region",
+    "module:standards",
+    "module:cases",
+    "module:runlogs",
+    "module:samples",
+    "module:usage",
+    "action:case_export",
+    "action:runlog_export",
+  ],
+
+  // ───── legacy 角色 (向后兼容,迁移脚本已把所有用户改成 pm,这里保留默认值兜底) ─────
   region_pm: [
     "module:overview",
     "module:region",
@@ -98,22 +112,15 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
     "action:case_export",
     "action:runlog_export",
   ],
-
-  // R3 standards_pm: 标准模块 + 案例 + 样本
   standards_pm: [
     "module:overview",
     "module:standards",
     "module:cases",
     "module:samples",
   ],
-
-  // R4 product_new: 学习导向,只读
   product_new: [
-    "module:onboarding",
     "module:cases",
   ],
-
-  // legacy product: 默认等于 director (兼容现有数据)
   product: [
     "module:overview",
     "module:region",
@@ -215,6 +222,8 @@ export async function requirePermission(
       ),
     };
   }
+  // admin role 永远有所有权限 (兜底,避免 legacy session 拒绝)
+  if (role === "admin") return { ok: true, session };
   const perms = await getRolePermissions(role);
   if (!perms.has(key)) {
     return {

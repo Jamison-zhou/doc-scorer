@@ -27,13 +27,11 @@ import {
 import { db } from "@/lib/platform/db";
 import type { Role } from "@/lib/generated/prisma";
 
+// 矩阵只暴露 4 个活跃角色 (legacy region_pm/standards_pm/product_new/product 已合并到 pm)
 const ROLES: Role[] = [
   "admin",
   "director",
-  "region_pm",
-  "standards_pm",
-  "product_new",
-  "product",
+  "pm",
   "presales",
 ];
 

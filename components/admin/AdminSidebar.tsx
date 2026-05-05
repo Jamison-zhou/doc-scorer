@@ -69,9 +69,11 @@ function formatCount(n: number): string {
 interface AdminSidebarProps {
   /** 当前用户的 permission 列表 (从 SSR session 注入). 空数组等于无权限 → 啥都不显示. */
   permissions: string[];
+  /** 当前用户的 role. admin role 兜底视为有所有权限 (避免 legacy session 空 perms 显示空 sidebar). */
+  role?: string;
 }
 
-export function AdminSidebar({ permissions }: AdminSidebarProps) {
+export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
   const pathname = usePathname() ?? "";
   const { data } = useSWR<{ users: number; runs: number; casesDraft: number }>(
     "/api/admin/sidebar-counts",
@@ -80,9 +82,10 @@ export function AdminSidebar({ permissions }: AdminSidebarProps) {
   );
   const loaded = data != null;
   const counts = data ?? { users: 0, runs: 0, casesDraft: 0 };
+  const isAdmin = role === "admin";
   const has = React.useCallback(
-    (perm?: string) => !perm || permissions.includes(perm),
-    [permissions],
+    (perm?: string) => isAdmin || !perm || permissions.includes(perm),
+    [permissions, isAdmin],
   );
   const NAV: NavGroup[] = [
     {
@@ -91,7 +94,6 @@ export function AdminSidebar({ permissions }: AdminSidebarProps) {
         { id: "dash", label: "概览首页", href: "/admin", icon: I.home },
         { id: "overview", label: "业务总览", href: "/admin/overview", icon: I.home, permission: "module:overview" },
         { id: "region", label: "大区运营", href: "/admin/region", icon: I.users, permission: "module:region" },
-        { id: "onboarding", label: "新人导览", href: "/admin/onboarding", icon: I.dict, permission: "module:onboarding" },
       ],
     },
     {

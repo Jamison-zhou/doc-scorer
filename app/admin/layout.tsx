@@ -32,7 +32,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
   const permissions = session.user.permissions ?? [];
-  const hasAnyAdminAccess = permissions.some((p) => p.startsWith("module:"));
+  const role = session.user.role;
+  // admin role 兜底视为有所有权限 (避免 RBAC 上线前的旧 session permissions 数组为空被误拦)
+  const hasAnyAdminAccess = role === "admin" || permissions.some((p) => p.startsWith("module:"));
   if (!hasAnyAdminAccess) redirect("/");
 
   const userName = session.user.name ?? session.user.email ?? "admin";
@@ -42,7 +44,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="app">
       <AdminBrand />
       <AdminTopBar userName={userName} userEmail={userEmail} />
-      <AdminSidebar permissions={permissions} />
+      <AdminSidebar permissions={permissions} role={role} />
       <main className="main">{children}</main>
       <CommandPalette />
     </div>

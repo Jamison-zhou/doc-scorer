@@ -32,12 +32,14 @@ interface Props {
 
 const ROLE_LABEL: Record<string, string> = {
   presales: "售前",
-  product: "产品",
-  product_new: "产品 (新人)",
-  region_pm: "大区 PM",
-  standards_pm: "标准化 PM",
-  director: "产品总监",
+  pm: "PM",
+  director: "总监",
   admin: "管理员",
+  // legacy 已合并到 pm
+  product: "PM",
+  product_new: "PM",
+  region_pm: "PM",
+  standards_pm: "PM",
 };
 
 function avatarText(name: string, email: string): string {

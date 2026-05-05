@@ -30,7 +30,13 @@ import bcrypt from "bcryptjs";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
-const ROLES = ["presales", "product", "admin"] as const;
+// 当前可创建的 4 个活跃角色 (legacy product/product_new/region_pm/standards_pm 已合并到 pm)
+const ROLES = [
+  "presales",
+  "pm",
+  "director",
+  "admin",
+] as const;
 const createSchema = z.object({
   email: z.string().email({ message: "email invalid" }),
   name: z.string().min(1, "name required").max(50),

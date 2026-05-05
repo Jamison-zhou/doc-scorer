@@ -25,13 +25,14 @@ import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { Avatar } from "./Avatar";
 import { useModalShortcuts } from "@/components/ui/useModalShortcuts";
 
-// RBAC: 7 角色 union (跟 Prisma Role enum 对齐)
+// RBAC: 8 角色 union (跟 Prisma Role enum 对齐, 含 4 个 legacy)
 type Role =
   | "presales"
   | "product"
   | "product_new"
   | "region_pm"
   | "standards_pm"
+  | "pm"
   | "director"
   | "admin";
 
@@ -61,11 +62,13 @@ interface Props {
 
 const ROLE_LABEL: Record<Role, string> = {
   admin: "管理员",
-  product: "产品",
-  product_new: "产品 (新人)",
-  region_pm: "大区 PM",
-  standards_pm: "标准化 PM",
-  director: "产品总监",
+  director: "总监",
+  pm: "PM",
+  // legacy (用户已被迁到 pm,保留以防显示)
+  product: "PM",
+  product_new: "PM",
+  region_pm: "PM",
+  standards_pm: "PM",
   presales: "售前",
 };
 
@@ -224,9 +227,10 @@ export function UserTable({ initial, currentUserId }: Props) {
         <span className="muted" style={{ fontSize: 11.5 }}>角色</span>
         <ChipRow>
           <Chip on={roleFilter === "all"} onClick={() => setRoleFilter("all")} label="全部" n={counts.all} />
-          <Chip on={roleFilter === "admin"} onClick={() => setRoleFilter("admin")} label="管理员" n={counts.admin} />
-          <Chip on={roleFilter === "product"} onClick={() => setRoleFilter("product")} label="产品" n={counts.product} />
-          <Chip on={roleFilter === "presales"} onClick={() => setRoleFilter("presales")} label="售前" n={counts.presales} />
+          <Chip on={roleFilter === "admin"} onClick={() => setRoleFilter("admin")} label="管理员" n={counts.admin ?? 0} />
+          <Chip on={roleFilter === "director"} onClick={() => setRoleFilter("director")} label="总监" n={counts.director ?? 0} />
+          <Chip on={roleFilter === "pm"} onClick={() => setRoleFilter("pm")} label="PM" n={counts.pm ?? 0} />
+          <Chip on={roleFilter === "presales"} onClick={() => setRoleFilter("presales")} label="售前" n={counts.presales ?? 0} />
         </ChipRow>
         <span className="muted" style={{ fontSize: 11.5, marginLeft: 8 }}>状态</span>
         <ChipRow>
@@ -561,10 +565,12 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
               <div className="field">
                 <label>角色</label>
                 <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                  <option value="admin">管理员</option>
-                  <option value="product">产品</option>
-                  <option value="presales">售前</option>
+                  <option value="admin">管理员 (系统管理)</option>
+                  <option value="director">产品总监 (全局只读)</option>
+                  <option value="pm">PM (产品经理)</option>
+                  <option value="presales">售前 (业务端)</option>
                 </select>
+                <span className="hint">不同角色默认权限可在 [角色权限管理] 页调整</span>
               </div>
             </div>
             <div className="field">
