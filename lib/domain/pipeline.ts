@@ -1,18 +1,13 @@
 // lib/domain/pipeline.ts
 //
-// P5 简化(2026-05-04):产品方向定型为"D0 全文 LLM 综述给售前看",字典化的
-// D2/D3/D4/D5/D6/D7/D10 detector 跟 D0 输出大量重叠 → 一并砍掉,只留:
-//   - D1 数值一致性 (规则强项,LLM 算数不准,保留)
-//   - D0 全文综述 (Layer 2 主舞台)
-//
-// applyRewrites 仍保留: D1 issue 也需要 LLM 给"具体改写建议"(数值矛盾改成什么)。
+// P5 简化(2026-05-05):D1 数值一致性规则检测产出重复噪声、与 D0 统计口径不一致,
+// 已移除。只保留:
+//   - D0 全文综述 (唯一主舞台,AI 通读全文给出所有问题)
 import { extractDocument } from "./extractor";
-import { detectD1NumericConsistency } from "./detectors/d1_numericConsistency";
 import { aggregateReport } from "./aggregator";
-import { applyRewrites } from "./rewriter";
 import { runD0HolisticReview, type HolisticReviewReport } from "./detectors/d0_holisticReview";
 import type { LLMClient, LLMVisionImage } from "@/lib/platform/llm";
-import type { DetectionReport, Issue } from "./types";
+import type { DetectionReport } from "./types";
 
 export interface PipelineResult {
   report: DetectionReport;
@@ -43,8 +38,7 @@ export async function runDetectionPipeline(
 
 /**
  * 含 D0 综述的完整 pipeline。
- *   - Layer 1: D1 数值一致性 (唯一保留的规则 detector,LLM 算数不准)
- *   - Layer 2: D0 全文综述 (主舞台,产品定位)
+ *   - D0 全文综述 (唯一主舞台,AI 通读全文给出所有问题)
  *
  * D0 失败/跳过 → holisticReport=null,主 report 不受影响。
  */
@@ -55,43 +49,32 @@ export async function runDetectionPipelineFull(
 ): Promise<PipelineResult> {
   const t0 = Date.now();
 
-  // Stage 1: 抽取需求 (extractor 仍 LLM 一次,把 docx 拆成结构化 requirements)
+  // Stage 1: 抽取需求结构 (LLM 把 docx 拆成结构化 requirements)
   const extracted = await extractDocument(rawText, llm);
-  let llmCalls = 1;
+  const llmCalls = 1;
 
-  // Stage 2: D1 数值一致性 (唯一规则 detector)
-  const d1Issues: Issue[] = extracted.requirements.flatMap((r) => detectD1NumericConsistency(r));
-
-  // Stage 3: 聚合
-  const report = aggregateReport(extracted, d1Issues, {
+  // Stage 2: 聚合 (D1 已移除,issues 为空)
+  const report = aggregateReport(extracted, [], {
     llm_calls: llmCalls,
     elapsed_ms: Date.now() - t0,
   });
 
-  // Stage 4+5: 改写填空 (D1 数值矛盾) 与 D0 综述并行跑 — 两者互不依赖
-  // applyRewrites: 给 D1 issue 生成 LLM 改写建议
-  // runD0HolisticReview: Layer 2 主舞台,多模态附图
-  // 用 Promise.allSettled 让单个失败不拖垮另一方
+  // Stage 3: D0 全文综述
   const d0Text = multimodalOpts?.textWithImageMarkers ?? rawText;
-  const [rewriteSettled, d0Settled] = await Promise.allSettled([
-    applyRewrites(report, llm),
+  const d0Settled = await Promise.allSettled([
     runD0HolisticReview(
       d0Text,
-      d1Issues,
+      [],
       report.project_name,
       llm,
       multimodalOpts?.images,
     ),
   ]);
 
-  if (rewriteSettled.status === "rejected") {
-    console.error("[pipeline] applyRewrites failed (non-fatal):", rewriteSettled.reason);
-  }
-
   const holisticReport =
-    d0Settled.status === "fulfilled" ? d0Settled.value : null;
-  if (d0Settled.status === "rejected") {
-    console.error("[pipeline] runD0HolisticReview failed (non-fatal):", d0Settled.reason);
+    d0Settled[0].status === "fulfilled" ? d0Settled[0].value : null;
+  if (d0Settled[0].status === "rejected") {
+    console.error("[pipeline] runD0HolisticReview failed (non-fatal):", d0Settled[0].reason);
   }
   if (holisticReport) {
     report.meta.llm_calls += 1;

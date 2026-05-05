@@ -184,6 +184,28 @@ export async function processDetectionJob(
     }
 
     // Step 8:running → completed,写扁平 meta 字段
+    // D0 综述是主舞台,优先用 D0 的 severity 统计覆盖 D1 的规则计数
+    const d0Items = holisticReport ? holisticReport.themes.flatMap((t) => t.items) : null;
+    const effectiveCounts = d0Items
+      ? {
+          high: d0Items.filter((i) => i.severity === "high").length,
+          mid: d0Items.filter((i) => i.severity === "mid").length,
+          low: d0Items.filter((i) => (i.severity ?? "low") === "low").length,
+          total: d0Items.length,
+        }
+      : {
+          high: report.meta.severity_counts.high,
+          mid: report.meta.severity_counts.mid,
+          low: report.meta.severity_counts.low,
+          total: report.meta.total_issues,
+        };
+
+    // 同步更新 detection_report 内嵌的 meta,保证 ReportView 读到的数据一致
+    if (d0Items) {
+      report.meta.severity_counts = { high: effectiveCounts.high, mid: effectiveCounts.mid, low: effectiveCounts.low };
+      report.meta.total_issues = effectiveCounts.total;
+    }
+
     await db.detectionRun.update({
       where: { id: job.runId },
       data: {
@@ -192,10 +214,10 @@ export async function processDetectionJob(
         completed_at: new Date(),
         // Prisma Json 列接受任意 serializable 对象
         detection_report: report as unknown as object,
-        total_issues: report.meta.total_issues,
-        high_count: report.meta.severity_counts.high,
-        mid_count: report.meta.severity_counts.mid,
-        low_count: report.meta.severity_counts.low,
+        total_issues: effectiveCounts.total,
+        high_count: effectiveCounts.high,
+        mid_count: effectiveCounts.mid,
+        low_count: effectiveCounts.low,
         llm_calls: report.meta.llm_calls,
         total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
         total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
