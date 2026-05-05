@@ -69,9 +69,10 @@ export default async function HomePage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const [runs, quota] = await Promise.all([
+  const [runs, quota, profile] = await Promise.all([
     loadRecentRuns(session.user.id),
     checkUserDailyQuota(session.user.id),
+    db.user.findUnique({ where: { id: session.user.id }, select: { avatar_url: true } }),
   ]);
 
   const firstName = (session.user.name ?? "售前").split(/[\s·,，]/)[0];
@@ -84,6 +85,7 @@ export default async function HomePage() {
         userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
+        userAvatarUrl={profile?.avatar_url}
         quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemaining }}
       />
       <main

@@ -66,7 +66,10 @@ export default async function HistoryPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const runs = await loadAllRuns(session.user.id);
+  const [runs, profile] = await Promise.all([
+    loadAllRuns(session.user.id),
+    db.user.findUnique({ where: { id: session.user.id }, select: { avatar_url: true } }),
+  ]);
 
   // 简单的状态聚合(展示在副标题)
   const counts = runs.reduce(
@@ -86,6 +89,7 @@ export default async function HistoryPage() {
         userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
+        userAvatarUrl={profile?.avatar_url}
       />
       <main
         style={{

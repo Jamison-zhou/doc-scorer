@@ -47,6 +47,7 @@ export default async function MePage() {
       phone: true,
       name: true,
       role: true,
+      avatar_url: true,
       daily_quota: true,
       last_login_at: true,
       created_at: true,
@@ -90,6 +91,7 @@ export default async function MePage() {
         userName={user.name}
         userEmail={user.email ?? ""}
         userRole={user.role}
+        userAvatarUrl={user.avatar_url}
         quota={{ used: quotaUsed, limit: quotaLimit, remaining: quotaRemaining }}
       />
       <main

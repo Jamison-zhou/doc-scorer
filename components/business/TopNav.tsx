@@ -26,6 +26,8 @@ interface Props {
   userName: string;
   userEmail: string;
   userRole: string; // 兼容 RBAC 多角色 (presales/product/product_new/region_pm/standards_pm/director/admin)
+  /** 自定义头像 URL — 有则渲染 <img>, 无则字母色块 fallback */
+  userAvatarUrl?: string | null;
   /** 今日配额信息,有则显示顶栏 badge */
   quota?: QuotaInfo;
 }
@@ -46,7 +48,7 @@ function avatarText(name: string, email: string): string {
   return (name || email || "?").slice(0, 2).toUpperCase();
 }
 
-export function TopNav({ userName, userEmail, userRole, quota }: Props) {
+export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: Props) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
@@ -162,7 +164,21 @@ export function TopNav({ userName, userEmail, userRole, quota }: Props) {
             aria-haspopup="menu"
             aria-expanded={open}
           >
-            <span className="av">{avatarText(userName, userEmail)}</span>
+            {userAvatarUrl ? (
+              <span
+                className="av"
+                style={{ overflow: "hidden", padding: 0, background: "var(--paper-2)" }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={userAvatarUrl}
+                  alt={userName}
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+              </span>
+            ) : (
+              <span className="av">{avatarText(userName, userEmail)}</span>
+            )}
             <span className="meta">
               <b>{userName}</b>
               <span>{userEmail}</span>

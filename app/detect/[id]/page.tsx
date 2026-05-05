@@ -42,6 +42,11 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
   const session = await auth();
   if (!session?.user?.id) notFound();
 
+  const profile = await db.user.findUnique({
+    where: { id: session.user.id },
+    select: { avatar_url: true },
+  });
+
   const run = await db.detectionRun.findUnique({
     where: { id },
     select: {
@@ -135,6 +140,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
         userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
+        userAvatarUrl={profile?.avatar_url}
       />
       {(() => {
         if (run.status === "queued" || run.status === "running") {
