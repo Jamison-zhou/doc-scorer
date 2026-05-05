@@ -235,7 +235,7 @@ export function TopNav({ userName, userEmail, userRole, quota }: Props) {
               >
                 我的历史
               </Link>
-              {userRole === "admin" && (
+              {userRole !== "presales" && (
                 <Link
                   href="/admin"
                   role="menuitem"

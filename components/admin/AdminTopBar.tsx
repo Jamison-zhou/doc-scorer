@@ -52,9 +52,11 @@ function avatarText(name: string, email: string): string {
 interface Props {
   userName: string;
   userEmail: string;
+  /** 自定义头像 URL — 有则渲染 <img>, 无则字母色块 fallback */
+  userAvatarUrl?: string | null;
 }
 
-export function AdminTopBar({ userName, userEmail }: Props) {
+export function AdminTopBar({ userName, userEmail, userAvatarUrl }: Props) {
   const pathname = usePathname() ?? "";
   const sectionName = deriveSectionName(pathname);
   const av = avatarText(userName, userEmail);
@@ -202,9 +204,23 @@ export function AdminTopBar({ userName, userEmail }: Props) {
             padding: "2px 8px 2px 2px",
           }}
         >
-          <span className="at-avatar" style={{ width: 28, height: 28, fontSize: 11 }}>
-            {av}
-          </span>
+          {userAvatarUrl ? (
+            <span
+              className="at-avatar"
+              style={{ width: 28, height: 28, padding: 0, overflow: "hidden", background: "var(--paper-2)" }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={userAvatarUrl}
+                alt={userName}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            </span>
+          ) : (
+            <span className="at-avatar" style={{ width: 28, height: 28, fontSize: 11 }}>
+              {av}
+            </span>
+          )}
           <span className="meta" style={{ marginLeft: 6 }}>
             <b>{userName}</b>
             <span>{userEmail}</span>

@@ -17,6 +17,7 @@
 
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
+import { db } from "@/lib/platform/db";
 import type { Session } from "next-auth";
 import { AdminBrand } from "@/components/admin/AdminBrand";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
@@ -40,10 +41,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const userName = session.user.name ?? session.user.email ?? "admin";
   const userEmail = session.user.email ?? "";
 
+  // 拉自定义头像 URL — 跟业务端 TopNav 同款逻辑
+  const profile = await db.user.findUnique({
+    where: { id: session.user.id },
+    select: { avatar_url: true },
+  });
+
   return (
     <div className="app">
       <AdminBrand />
-      <AdminTopBar userName={userName} userEmail={userEmail} />
+      <AdminTopBar userName={userName} userEmail={userEmail} userAvatarUrl={profile?.avatar_url} />
       <AdminSidebar permissions={permissions} role={role} />
       <main className="main">{children}</main>
       <CommandPalette />

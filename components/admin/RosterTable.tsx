@@ -211,7 +211,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
               <th style={{ width: "10%" }}>状态</th>
               <th style={{ width: "20%" }}>已注册账号</th>
               <th style={{ width: "16%" }}>最近登录</th>
-              <th style={{ width: "12%", textAlign: "right" }}>操作</th>
+              <th style={{ width: "12%" }}>操作</th>
             </tr>
           </thead>
           <tbody>
@@ -240,7 +240,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
                   <td className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
                     {r.user?.last_login_at ? r.user.last_login_at.slice(0, 10) : "—"}
                   </td>
-                  <td style={{ textAlign: "right" }}>
+                  <td>
                     <button type="button" className="at-btn" style={{ padding: "5px 12px", fontSize: 12, marginRight: 4 }} onClick={() => toggleActive(r)}>
                       {r.is_active ? "停用" : "恢复"}
                     </button>
