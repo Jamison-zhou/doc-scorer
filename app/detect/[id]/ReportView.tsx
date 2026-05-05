@@ -50,26 +50,59 @@ function fmtFull(iso: string): string {
 }
 
 function allIssues(report: DetectionReport): Issue[] {
-  const out: Issue[] = [...report.global_warnings];
-  report.requirement_groups.forEach((g) => out.push(...g.issues));
-  return out;
+  // 按 issue.id 去重 — LLM 可能把同一条 issue 既塞进 global_warnings 又塞进 group.issues
+  const seen = new Map<string, Issue>();
+  const push = (i: Issue) => { if (!seen.has(i.id)) seen.set(i.id, i); };
+  report.global_warnings.forEach(push);
+  report.requirement_groups.forEach((g) => g.issues.forEach(push));
+  return Array.from(seen.values());
+}
+
+/** 从 holisticReport.closing 抽取「评级 X 级」中的 X (A/B/C/D),null 表示没法 parse */
+function extractGradeFromHolistic(closing: string | undefined | null): string | null {
+  if (!closing) return null;
+  const m = closing.match(/评级\s*([A-D][+−\-]?)\s*级/);
+  return m ? m[1] : null;
+}
+
+/** Detector ID → 友好中文名(给 IssueCard aside 用) */
+const DETECTOR_LABEL: Record<string, string> = {
+  D0_holistic_review: "全文复核",
+  D1_numeric_consistency: "数值一致性",
+  D2_pronoun_anchoring: "代词指代",
+  D3_unit_dimension: "量纲单位",
+  D4_term_consistency: "术语一致性",
+  D5_acronym_definition: "缩写定义",
+  D6_internal_link: "内部链接",
+  D7_structure_integrity: "结构完整性",
+  D8_quantifier: "量词使用",
+};
+function detectorLabel(id: string): string {
+  return DETECTOR_LABEL[id] ?? id.replace(/^D\d+_/, "").replace(/_/g, " ");
 }
 
 /* ---- Score dial SVG ---- */
-function ScoreDial({ score }: { score: number }) {
-  const grade =
-    score >= 90 ? "A" :
-    score >= 80 ? "B" :
-    score >= 70 ? "B−" :
-    score >= 60 ? "C" :
-    score >= 50 ? "C−" :
-    score >= 40 ? "D+" :
-    "D";
+function ScoreDial({
+  totalIssues,
+  highCount,
+  midCount,
+  lowCount,
+  gradeFromHolistic,
+}: {
+  totalIssues: number;
+  highCount: number;
+  midCount: number;
+  lowCount: number;
+  /** 从 holistic LLM 总评抽出的等级 (A/B/C/D), null = 无 holistic 报告 */
+  gradeFromHolistic: string | null;
+}) {
+  // 圆环填充率 = 1 - issue 占比 (high 权重 8, mid 3, low 1, 上限 100 等价分)
+  const penalty = highCount * 8 + midCount * 3 + lowCount * 1;
+  const fillPct = Math.max(0, Math.min(100, 100 - penalty));
 
   const R = 84;
   const C = 2 * Math.PI * R;
-  const clampedScore = Math.max(0, Math.min(100, score));
-  const dash = (clampedScore / 100) * C;
+  const dash = (fillPct / 100) * C;
 
   return (
     <div style={{ position: "relative", width: 200, height: 200, margin: "0 auto" }}>
@@ -103,11 +136,17 @@ function ScoreDial({ score }: { score: number }) {
         <div style={{
           fontSize: 72, lineHeight: 1, fontWeight: 400, letterSpacing: "-0.04em",
           fontVariantNumeric: "tabular-nums", color: "var(--ink)",
-        }}>{clampedScore}</div>
+        }}>{totalIssues}</div>
         <div style={{
-          fontSize: 22, fontStyle: "italic", color: "var(--terra)",
-          marginTop: 2,
-        }}>{grade}</div>
+          fontSize: 13, color: "var(--ink-3)", marginTop: 4,
+          fontFamily: "var(--font-sans)", fontStyle: "normal", letterSpacing: "0.04em",
+        }}>项问题</div>
+        {gradeFromHolistic && (
+          <div style={{
+            fontSize: 22, fontStyle: "italic", color: "var(--terra)",
+            marginTop: 6, lineHeight: 1,
+          }}>{gradeFromHolistic} 级</div>
+        )}
       </div>
     </div>
   );
@@ -217,12 +256,14 @@ function IssueCard({ runId, issue }: { runId: string; issue: Issue }) {
         <span className={`at-tag at-tag-${issue.severity === "high" ? "high" : issue.severity === "mid" ? "mid" : "low"}`}>
           {SEV_LABEL[issue.severity]}
         </span>
-        <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)", lineHeight: 1.5 }}>
-          {issue.detector}
+        <span style={{ fontSize: 12, color: "var(--ink-3)", lineHeight: 1.5, fontFamily: "var(--font-sans)" }}>
+          <span title={issue.detector}>{detectorLabel(issue.detector)}</span>
           {issue.affected_seqs.length > 0 && (
             <>
               <br />
-              {issue.scope === "cross" ? "跨章节 " : "§"}{issue.affected_seqs.join(", ")}
+              <span className="mono" style={{ fontSize: 11 }}>
+                {issue.scope === "cross" ? "跨章节 " : "§"}{issue.affected_seqs.join(", ")}
+              </span>
             </>
           )}
         </span>
@@ -522,21 +563,23 @@ export function ReportView({
     }
   }
 
-  const totalIssues = report.meta.total_issues;
+  // 用去重后的 issue 数据(allIssues 已按 id dedup), 替代 report.meta.total_issues
+  // 否则: report.meta.total_issues 由后端按 group + global 简单求和, 跟前端去重显示不一致
+  const totalIssues = issues.length;
+  const dedupSeverityCounts = {
+    high: highIssues.length,
+    mid: midIssues.length,
+    low: lowIssues.length,
+  };
   const groupCount = report.requirement_groups.length;
   const llmCalls = report.meta.llm_calls;
+
+  // 圆环等级跟「总评」用同一个数据源 — 从 holistic.closing 抽出 X 级,前后端两处一致
+  const gradeFromHolistic = extractGradeFromHolistic(holisticReport?.closing);
 
   const visibleHighIssues = sevFilter === null || sevFilter === "high" ? highIssues : [];
   const visibleMidIssues = sevFilter === null || sevFilter === "mid" ? midIssues : [];
   const visibleLowIssues = sevFilter === null || sevFilter === "low" ? lowIssues : [];
-
-  /* computed score */
-  const score = Math.max(0, Math.round(
-    100
-    - report.meta.severity_counts.high * 8
-    - report.meta.severity_counts.mid * 3
-    - report.meta.severity_counts.low * 1,
-  ));
 
   const maxCount = Math.max(
     report.meta.severity_counts.high,
@@ -653,7 +696,13 @@ export function ReportView({
         }}>
           <div style={{ position: "absolute", top: 14, left: 18 }}><Sprig size={16} /></div>
           <div className="at-card-eyebrow" style={{ alignSelf: "flex-start" }}>OVERALL · 综合评分</div>
-          <ScoreDial score={score} />
+          <ScoreDial
+            totalIssues={totalIssues}
+            highCount={dedupSeverityCounts.high}
+            midCount={dedupSeverityCounts.mid}
+            lowCount={dedupSeverityCounts.low}
+            gradeFromHolistic={gradeFromHolistic}
+          />
           {runVersion && runVersion > 1 && prevTotalIssues != null && (
             <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--ink-3)", textAlign: "center" }}>
               第 <span className="mono">{runVersion}</span> 版
