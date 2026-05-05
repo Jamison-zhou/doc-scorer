@@ -196,20 +196,42 @@ export function UserTable({ initial, currentUserId }: Props) {
 
   return (
     <div className="page">
+      {/* KPI strip */}
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 14, marginBottom: 22 }}>
+        {[
+          { k: "总账号", v: String(counts.all), unit: "人", color: "var(--ink)" },
+          { k: "启用中", v: String(counts.active), unit: "个", color: "var(--sage)" },
+          { k: "管理员", v: String(counts.admin ?? 0), unit: "个", color: "var(--ink)" },
+          { k: "PM", v: String(counts.pm ?? 0), unit: "个", color: "var(--ink)" },
+          { k: "售前", v: String(counts.presales ?? 0), unit: "个", color: "var(--terra)" },
+        ].map((kpi) => (
+          <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
+            <div className="at-card-eyebrow">{kpi.k}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", color: kpi.color, marginTop: 6 }}>
+              {kpi.v}
+            </div>
+            <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 4 }}>{kpi.unit}</div>
+          </div>
+        ))}
+      </section>
+
       {/* page-head */}
       <div className="page-head">
         <div>
-          <h1 className="page-title">用户管理</h1>
-          <p className="page-sub">
-            管理员、产品、售前账号 · 共 {counts.all} 人,{counts.active} 个启用中
-          </p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>USERS · 用户管理</span>
+          </div>
+          <h1 className="at-h2" style={{ fontSize: 28 }}>
+            账号与权限
+          </h1>
         </div>
         <div className="flex gap8">
-          <button className="btn" type="button" onClick={() => setShowCsv(true)}>
+          <button className="at-btn" type="button" onClick={() => setShowCsv(true)}>
             <span className="icn">{I.upload}</span>
             批量导入 CSV
           </button>
-          <button className="btn primary" type="button" onClick={() => setShowAdd(true)}>
+          <button className="at-btn at-btn-solid" type="button" onClick={() => setShowAdd(true)}>
             <span className="icn">{I.plus}</span>
             新增用户
           </button>
@@ -217,15 +239,16 @@ export function UserTable({ initial, currentUserId }: Props) {
       </div>
 
       {/* filter-bar */}
-      <div className="filter-bar">
+      <div className="filter-bar" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
         <input
-          className="input search"
+          className="at-input"
+          style={{ flexBasis: 240, fontSize: 13 }}
           placeholder="按姓名 / 邮箱搜索"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <span style={{ width: 1, height: 18, background: "var(--line)" }} />
-        <span className="muted" style={{ fontSize: 11.5 }}>角色</span>
+        <span style={{ width: 1, height: 18, background: "var(--line)", flexShrink: 0 }} />
+        <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)", letterSpacing: "0.08em" }}>角色</span>
         <ChipRow>
           <Chip on={roleFilter === "all"} onClick={() => setRoleFilter("all")} label="全部" n={counts.all} />
           <Chip on={roleFilter === "admin"} onClick={() => setRoleFilter("admin")} label="管理员" n={counts.admin ?? 0} />
@@ -233,19 +256,20 @@ export function UserTable({ initial, currentUserId }: Props) {
           <Chip on={roleFilter === "pm"} onClick={() => setRoleFilter("pm")} label="PM" n={counts.pm ?? 0} />
           <Chip on={roleFilter === "presales"} onClick={() => setRoleFilter("presales")} label="售前" n={counts.presales ?? 0} />
         </ChipRow>
-        <span className="muted" style={{ fontSize: 11.5, marginLeft: 8 }}>状态</span>
+        <span style={{ width: 1, height: 18, background: "var(--line)", flexShrink: 0 }} />
+        <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)", letterSpacing: "0.08em" }}>状态</span>
         <ChipRow>
           <Chip on={statusFilter === "all"} onClick={() => setStatusFilter("all")} label="全部" n={counts.all} />
           <Chip on={statusFilter === "active"} onClick={() => setStatusFilter("active")} label="启用" n={counts.active} />
           <Chip on={statusFilter === "disabled"} onClick={() => setStatusFilter("disabled")} label="停用" n={counts.disabled} />
         </ChipRow>
-        <span className="spacer" />
-        <span className="muted" style={{ fontSize: 11.5 }}>{filtered.length} / {counts.all}</span>
+        <span className="spacer" style={{ flex: 1 }} />
+        <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>{filtered.length} / {counts.all}</span>
       </div>
 
       {/* table */}
-      <div className="table-wrap">
-        <table className="tbl">
+      <div className="at-card" style={{ padding: 0, overflow: "hidden" }}>
+        <table className="at-tbl tbl">
           <thead>
             <tr>
               <th style={{ width: "26%" }}>姓名 · 账号</th>
@@ -279,9 +303,9 @@ export function UserTable({ initial, currentUserId }: Props) {
           </tbody>
         </table>
 
-        <div className="tbl-foot">
-          <span>共 <b className="tnum">{filtered.length}</b> 人 · 当前选中 <b className="tnum">{selected ? 1 : 0}</b> 行</span>
-          <span className="right">
+        <div className="tbl-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px", borderTop: "1px solid var(--line)", fontSize: 12, color: "var(--ink-3)" }}>
+          <span>共 <b className="tnum" style={{ color: "var(--ink-2)" }}>{filtered.length}</b> 人 · 当前选中 <b className="tnum" style={{ color: "var(--ink-2)" }}>{selected ? 1 : 0}</b> 行</span>
+          <span style={{ display: "flex", gap: 4 }}>
             <button className="pg x" type="button">‹</button>
             <button className="pg on" type="button">1</button>
             <button className="pg x" type="button">›</button>
@@ -290,7 +314,7 @@ export function UserTable({ initial, currentUserId }: Props) {
       </div>
 
       {/* footnote */}
-      <div className="muted" style={{ fontSize: 11.5, marginTop: 14, lineHeight: 1.7 }}>
+      <div className="mono" style={{ fontSize: 11, marginTop: 14, lineHeight: 1.8, color: "var(--ink-3)" }}>
         · 角色 / 配额修改后立即生效。<br />
         · 删除 = 标记为停用(可恢复);用户无法登录但历史日志保留。<br />
         · 当前登录账号自己的 角色 / 状态 / 删除 已锁定,避免误把自己锁出管理后台。
@@ -529,12 +553,12 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
     <div
       className="modal-mask"
       onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 100 }}
+      style={{ position: "fixed", inset: 0, zIndex: 100, background: "oklch(0.20 0.02 260 / 0.32)", display: "grid", placeItems: "center", padding: "40px 20px" }}
     >
-      <div ref={containerRef} className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h3>{title}</h3>
-          <button className="x" type="button" onClick={onClose}>
+      <div ref={containerRef} className="at-card modal" onClick={(e) => e.stopPropagation()} style={{ minWidth: 420, maxWidth: 560, width: "100%", padding: 0 }}>
+        <div className="modal-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 22px", borderBottom: "1px solid var(--line)" }}>
+          <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 400, fontSize: 20 }}>{title}</h3>
+          <button className="at-btn" type="button" onClick={onClose} style={{ padding: "6px 10px", fontSize: 12 }}>
             {I.x}
           </button>
         </div>
@@ -635,11 +659,10 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
               </div>
             )}
           </div>
-          <div className="modal-foot">
-            <span className="hint muted-2">系统会生成一次性临时密码,关闭后无法再看。</span>
-            <span className="spacer" />
-            <button className="btn ghost" type="button" onClick={onClose}>取消</button>
-            <button className="btn primary" type="button" disabled={submitting} onClick={submit}>
+          <div className="modal-foot" style={{ display: "flex", alignItems: "center", padding: "12px 22px", borderTop: "1px solid var(--line)", gap: 8 }}>
+            <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)", flex: 1 }}>系统会生成一次性临时密码,关闭后无法再看。</span>
+            <button className="at-btn" type="button" onClick={onClose} style={{ padding: "8px 16px", fontSize: 13 }}>取消</button>
+            <button className="at-btn at-btn-solid" type="button" disabled={submitting} onClick={submit} style={{ padding: "8px 16px", fontSize: 13 }}>
               {submitting ? "提交中…" : "创建并生成密码"}
             </button>
           </div>
@@ -661,9 +684,8 @@ function AddUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
               请把账号 <b className="mono">{email}</b> 和上面这个临时密码一并发给用户。用户首次登录后必须修改密码。
             </div>
           </div>
-          <div className="modal-foot">
-            <span className="spacer" />
-            <button className="btn primary" type="button" onClick={onClose}>知道了</button>
+          <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
+            <button className="at-btn at-btn-solid" type="button" onClick={onClose} style={{ padding: "8px 16px", fontSize: 13 }}>知道了</button>
           </div>
         </>
       )}
@@ -780,11 +802,10 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
               </div>
             )}
           </div>
-          <div className="modal-foot">
-            <span className="hint muted-2">邮箱相同会更新已有用户的姓名 / 角色 / 配额。</span>
-            <span className="spacer" />
-            <button className="btn ghost" type="button" onClick={onClose}>取消</button>
-            <button className="btn primary" type="button" disabled={!file || submitting} onClick={submit}>
+          <div className="modal-foot" style={{ display: "flex", alignItems: "center", padding: "12px 22px", borderTop: "1px solid var(--line)", gap: 8 }}>
+            <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)", flex: 1 }}>邮箱相同会更新已有用户的姓名 / 角色 / 配额。</span>
+            <button className="at-btn" type="button" onClick={onClose} style={{ padding: "8px 16px", fontSize: 13 }}>取消</button>
+            <button className="at-btn at-btn-solid" type="button" disabled={!file || submitting} onClick={submit} style={{ padding: "8px 16px", fontSize: 13 }}>
               {submitting ? "导入中…" : "开始导入"}
             </button>
           </div>
@@ -820,9 +841,8 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
               </>
             )}
           </div>
-          <div className="modal-foot">
-            <span className="spacer" />
-            <button className="btn primary" type="button" onClick={onClose}>完成</button>
+          <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
+            <button className="at-btn at-btn-solid" type="button" onClick={onClose} style={{ padding: "8px 16px", fontSize: 13 }}>完成</button>
           </div>
         </>
       )}
@@ -883,9 +903,8 @@ function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void })
           </>
         )}
       </div>
-      <div className="modal-foot">
-        <span className="spacer" />
-        <button className="btn primary" type="button" onClick={onClose}>知道了</button>
+      <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
+        <button className="at-btn at-btn-solid" type="button" onClick={onClose} style={{ padding: "8px 16px", fontSize: 13 }}>知道了</button>
       </div>
     </Modal>
   );

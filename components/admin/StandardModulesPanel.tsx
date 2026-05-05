@@ -103,33 +103,57 @@ export function StandardModulesPanel(props: Props) {
 
   return (
     <div className="page">
+      {/* KPI strip */}
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginBottom: 22 }}>
+        {[
+          { k: "在用标准模块", v: String(activeModules), unit: "个", color: "var(--sage)" },
+          { k: "总模块", v: String(modules.length), unit: "个", color: "var(--ink)" },
+          { k: "待审核候选", v: String(pendingCandidates), unit: "个", color: "var(--terra)" },
+          { k: "总候选", v: String(candidates.length), unit: "条", color: "var(--ink)" },
+        ].map((kpi) => (
+          <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
+            <div className="at-card-eyebrow">{kpi.k}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", color: kpi.color, marginTop: 6 }}>
+              {kpi.v}
+            </div>
+            <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 4 }}>{kpi.unit}</div>
+          </div>
+        ))}
+      </section>
+
       <div className="page-head">
         <div>
-          <h1 className="page-title">标准系统</h1>
-          <p className="page-sub">
-            <b>{activeModules}</b> 个标准模块在用 · 待审核候选 <b>{pendingCandidates}</b>
-            {" · "}总候选 {candidates.length} 条(基于 14 类预设模式种子)
-          </p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STANDARDS · 标准系统</span>
+          </div>
+          <h1 className="at-h2" style={{ fontSize: 28 }}>
+            <em>模式库</em>与候选审核
+          </h1>
         </div>
       </div>
 
       {/* tabs */}
-      <div className="chip-row" style={{ marginBottom: 14 }}>
+      <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
         <button
           type="button"
-          className={`chip ${tab === "modules" ? "on" : ""}`}
+          className={`at-btn ${tab === "modules" ? "at-btn-active" : ""}`}
           onClick={() => setTab("modules")}
+          style={{ padding: "8px 18px", fontSize: 13 }}
         >
           已发布标准模块
-          <span className="n mono">{modules.length}</span>
+          <span className="mono" style={{ fontSize: 11, opacity: 0.7, marginLeft: 6 }}>{modules.length}</span>
         </button>
         <button
           type="button"
-          className={`chip ${tab === "candidates" ? "on" : ""}`}
+          className={`at-btn ${tab === "candidates" ? "at-btn-active" : ""}`}
           onClick={() => setTab("candidates")}
+          style={{ padding: "8px 18px", fontSize: 13 }}
         >
           待审核候选模式
-          <span className="n mono">{pendingCandidates}</span>
+          {pendingCandidates > 0 && (
+            <span style={{ marginLeft: 6, background: "var(--terra)", color: "oklch(1 0 0)", borderRadius: 999, padding: "1px 7px", fontSize: 10.5 }}>{pendingCandidates}</span>
+          )}
         </button>
       </div>
 
@@ -280,8 +304,8 @@ function ModulesTable({
   }
 
   return (
-    <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-      <table className="tbl">
+    <div className="at-card" style={{ padding: 0, overflow: "hidden" }}>
+      <table className="at-tbl tbl">
         <thead>
           <tr>
             <th style={{ width: "26%" }}>名称</th>
@@ -335,39 +359,18 @@ function ModulesTable({
                     {m.name}
                   </button>
                   {!m.is_active && (
-                    <span
-                      className="mono"
-                      style={{
-                        marginLeft: 8,
-                        fontSize: 10.5,
-                        color: "var(--ink-4)",
-                        border: "1px dashed var(--line-2)",
-                        borderRadius: 3,
-                        padding: "0 4px",
-                      }}
-                    >
+                    <span className="at-tag at-tag-q" style={{ marginLeft: 8, fontSize: 10, padding: "1px 6px" }}>
                       已下线
                     </span>
                   )}
                   {lowUse && (
-                    <span
-                      className="mono"
-                      style={{
-                        marginLeft: 6,
-                        fontSize: 10,
-                        color: "var(--high)",
-                        border: "1px solid var(--high)",
-                        borderRadius: 3,
-                        padding: "0 4px",
-                      }}
-                      title="低使用候选审查"
-                    >
+                    <span className="at-tag at-tag-high" style={{ marginLeft: 6, fontSize: 10, padding: "1px 6px" }} title="低使用候选审查">
                       低使用
                     </span>
                   )}
                 </td>
-                <td className="mono muted-2" style={{ fontSize: 11.5 }}>{m.version}</td>
-                <td className="muted" style={{ fontSize: 12 }}>{m.description}</td>
+                <td className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)" }}>{m.version}</td>
+                <td style={{ fontSize: 12, color: "var(--ink-2)" }}>{m.description}</td>
                 <td
                   className="mono"
                   style={{
@@ -378,29 +381,30 @@ function ModulesTable({
                 >
                   {m.usage_count}
                 </td>
-                <td className="muted-2" style={{ fontSize: 11.5 }}>
+                <td style={{ fontSize: 11.5, color: "var(--ink-2)" }}>
                   {m.last_used_at
                     ? relativeTime(m.last_used_at)
                     : <span style={{ color: "var(--ink-4)" }}>—</span>}
                 </td>
-                <td className="muted-2" style={{ fontSize: 11.5 }}>
+                <td style={{ fontSize: 11.5, color: "var(--ink-2)" }}>
                   {m.owner_name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}
                 </td>
-                <td className="mono muted-2" style={{ fontSize: 11.5 }}>{m.promoted_at.slice(0, 10)}</td>
+                <td className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)" }}>{m.promoted_at.slice(0, 10)}</td>
                 <td style={{ textAlign: "right" }}>
                   <button
                     type="button"
-                    className="btn"
+                    className="at-btn"
                     onClick={() => onView(m.id)}
-                    style={{ marginRight: 6 }}
+                    style={{ padding: "5px 12px", fontSize: 12, marginRight: 6 }}
                     title="查看完整文档"
                   >
                     查看
                   </button>
                   <button
                     type="button"
-                    className="btn"
+                    className="at-btn"
                     onClick={() => onToggleActive(m.id, !m.is_active)}
+                    style={{ padding: "5px 12px", fontSize: 12 }}
                   >
                     {m.is_active ? "下线" : "上架"}
                   </button>
@@ -431,8 +435,8 @@ function CandidatesTable({
   onRestore: (id: string) => void;
 }) {
   return (
-    <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-      <table className="tbl">
+    <div className="at-card" style={{ padding: 0, overflow: "hidden" }}>
+      <table className="at-tbl tbl">
         <thead>
           <tr>
             <th style={{ width: "32%" }}>候选模式</th>
@@ -473,26 +477,26 @@ function CandidatesTable({
                   >
                     {c.name}
                   </button>
-                  <div className="mono muted-2" style={{ fontSize: 10.5, marginTop: 2 }}>
+                  <div className="mono" style={{ fontSize: 10.5, marginTop: 2, color: "var(--ink-3)" }}>
                     {c.topic}
                   </div>
                 </td>
                 <td className="mono" style={{ textAlign: "right", fontWeight: 600 }}>
                   {c.reuse_count}
-                  <span className="muted-2" style={{ fontWeight: 400, fontSize: 10.5 }}>{" / 199"}</span>
+                  <span style={{ fontWeight: 400, fontSize: 10.5, color: "var(--ink-3)" }}>{" / 199"}</span>
                 </td>
-                <td className="muted" style={{ fontSize: 11.5 }}>
+                <td style={{ fontSize: 11.5, color: "var(--ink-2)" }}>
                   {c.industries && c.industries.length > 0
                     ? c.industries.slice(0, 4).join(" · ")
                     : <span style={{ color: "var(--ink-4)" }}>—</span>}
                   {c.industries && c.industries.length > 4 && (
-                    <span className="muted-2"> +{c.industries.length - 4}</span>
+                    <span style={{ color: "var(--ink-3)" }}> +{c.industries.length - 4}</span>
                   )}
                 </td>
                 <td>
                   <StatusChip status={c.status} />
                 </td>
-                <td className="mono muted-2" style={{ textAlign: "right", fontSize: 11.5 }}>
+                <td className="mono" style={{ textAlign: "right", fontSize: 11.5, color: "var(--ink-3)" }}>
                   {c.source_files_count}
                 </td>
                 <td style={{ textAlign: "right" }}>
@@ -500,23 +504,34 @@ function CandidatesTable({
                     <>
                       <button
                         type="button"
-                        className="btn primary"
+                        className="at-btn at-btn-solid"
                         onClick={() => onPromote(c.id)}
-                        style={{ marginRight: 6 }}
+                        style={{ padding: "5px 12px", fontSize: 12, marginRight: 6 }}
                         title="晋升为标准模块"
                       >
                         晋升为标准
                       </button>
-                      <button type="button" className="btn" onClick={() => onReject(c.id)}>
+                      <button
+                        type="button"
+                        className="at-btn"
+                        onClick={() => onReject(c.id)}
+                        style={{ padding: "5px 12px", fontSize: 12 }}
+                      >
                         拒绝
                       </button>
                     </>
                   ) : c.status === "rejected" ? (
-                    <button type="button" className="btn" onClick={() => onRestore(c.id)} title="恢复为待审核">
+                    <button
+                      type="button"
+                      className="at-btn"
+                      onClick={() => onRestore(c.id)}
+                      title="恢复为待审核"
+                      style={{ padding: "5px 12px", fontSize: 12 }}
+                    >
                       恢复
                     </button>
                   ) : (
-                    <span className="muted-2 mono" style={{ fontSize: 11 }}>已晋升</span>
+                    <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>已晋升</span>
                   )}
                 </td>
               </tr>
@@ -529,18 +544,13 @@ function CandidatesTable({
 }
 
 function StatusChip({ status }: { status: PatternStatus }) {
+  const cls: Record<PatternStatus, string> = {
+    pending: "at-tag-mid",
+    promoted: "at-tag-ok",
+    rejected: "at-tag-q",
+  };
   return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: "2px 8px",
-        fontSize: 11,
-        fontWeight: 500,
-        borderRadius: "var(--r)",
-        color: STATUS_COLOR[status],
-        border: `1px solid ${STATUS_COLOR[status]}`,
-      }}
-    >
+    <span className={`at-tag ${cls[status]}`}>
       {STATUS_LABEL[status]}
     </span>
   );
@@ -606,7 +616,7 @@ function DetailDrawer({
               {drawer.kind === "module" ? "标准模块" : "候选模式"}
             </div>
           </div>
-          <button type="button" className="btn" onClick={onClose}>关闭</button>
+          <button type="button" className="at-btn" onClick={onClose} style={{ padding: "7px 16px", fontSize: 13 }}>关闭</button>
         </div>
         <div style={{ flex: 1, overflow: "auto", padding: 16 }}>
           {error && (

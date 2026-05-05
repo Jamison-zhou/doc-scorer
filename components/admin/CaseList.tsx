@@ -1,12 +1,15 @@
 "use client";
 
+import { Sprig } from "@/components/ui/Sprig";
+
 /**
  * CaseList —— /admin/cases 列表 (P5 Phase A Task 5)
  *
  * 包含:
- *   - page-head: 标题 + 4 outcome chip (all/draft/standard/custom/failed) + [+ 手动新建]
- *   - filter row: search (title/client/industry) + industry input + hasSolution toggle
- *   - 表格:title / client / industry / outcome chip / source / created / 📎 / reviewer
+ *   - KPI strip: 5 列 (全部 / 已用标准 / 大量定制 / 待复盘 / 失败)
+ *   - page-head: Atelier 眉 + at-h2 标题 + at-btn-solid 新建
+ *   - filter chips: at-btn + at-input
+ *   - 3 列 at-card 网格 (含 Sprig for standard+has_solution)
  *   - 行点击 → /admin/cases/[id]
  *   - SWR 重拉:每次 outcome chip / search / pageSize 变化触发
  *
@@ -179,85 +182,98 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
 
   return (
     <div className="page">
-      <div className="page-head">
+      {/* KPI strip — 5 列 */}
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 14, marginBottom: 28 }}>
+        {[
+          { k: "全部案例", v: String(counts.all), unit: "篇", color: "var(--ink)" },
+          { k: "已用标准", v: String(counts.standard), unit: "占 " + (counts.all > 0 ? Math.round(counts.standard / counts.all * 100) : 0) + "%", color: "var(--sage)" },
+          { k: "大量定制", v: String(counts.custom), unit: "篇", color: "oklch(0.55 0.15 70)" },
+          { k: "待复盘", v: String(counts.draft), unit: "draft", color: "var(--ink-2)" },
+          { k: "失败 / 被否", v: String(counts.failed), unit: "需复盘", color: "var(--terra)" },
+        ].map((kpi) => (
+          <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
+            <div className="at-card-eyebrow">{kpi.k}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums", color: kpi.color, marginTop: 6 }}>
+              {kpi.v}
+            </div>
+            <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 4 }}>{kpi.unit}</div>
+          </div>
+        ))}
+      </section>
+
+      {/* page-head */}
+      <div className="page-head" style={{ marginBottom: 22 }}>
         <div>
-          <h1 className="page-title">项目案例库</h1>
-          <p className="page-sub">
-            共 <b>{counts.all}</b> 条 · 待复盘 <b>{counts.draft}</b> · 已用标准模块 <b>{counts.standard}</b>
-            {" · "}大量定制 <b>{counts.custom}</b> · 失败 / 被否 <b>{counts.failed}</b>
-          </p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>PORTFOLIO · 作品集</span>
+          </div>
+          <h1 className="at-h2" style={{ fontSize: 28 }}>
+            <em>一座慢慢长高</em>的方案库
+          </h1>
         </div>
-        <div className="flex gap8">
-          {/* 归档 toggle */}
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           {(archivedTotal > 0 || showArchived) && (
             <button
               type="button"
-              className={`btn ${showArchived ? "primary" : ""}`}
+              className={`at-btn ${showArchived ? "at-btn-active" : ""}`}
               onClick={() => setShowArchived((v) => !v)}
               title="显示/隐藏已归档案例"
+              style={{ padding: "8px 16px", fontSize: 13 }}
             >
-              {showArchived ? "隐藏已归档" : `显示已归档 ${archivedTotal} 条`}
+              {showArchived ? "隐藏已归档" : `归档 ${archivedTotal} 条`}
             </button>
           )}
           <button
             type="button"
-            className="btn primary"
+            className="at-btn at-btn-solid"
             onClick={() => setCreateOpen(true)}
             title="手动新建一条案例(不通过业务端上传走自动归档)"
+            style={{ padding: "8px 16px", fontSize: 13 }}
           >
             + 手动新建案例
           </button>
         </div>
       </div>
 
-      {/* outcome chip 行 */}
-      <div className="chip-row" style={{ marginBottom: 10 }}>
+      {/* filter chips + search */}
+      <section style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         {(["all", "draft", "standard", "custom", "failed"] as const).map((o) => (
           <button
             key={o}
             type="button"
-            className={`chip ${outcomeFilter === o ? "on" : ""}`}
+            className={`at-btn ${outcomeFilter === o ? "at-btn-active" : ""}`}
             onClick={() => setOutcomeFilter(o)}
+            style={{ padding: "8px 16px", fontSize: 12.5 }}
           >
             {OUTCOME_LABEL[o]}
-            <span className="n mono">{counts[o]}</span>
+            <span className="mono" style={{ fontSize: 11, opacity: 0.7, marginLeft: 4 }}>{counts[o]}</span>
           </button>
         ))}
-      </div>
-
-      {/* search + hasSolution */}
-      <div className="flex gap8" style={{ marginBottom: 12, alignItems: "center" }}>
-        <input
-          type="text"
-          placeholder="搜索标题 / 客户 / 行业…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{
-            flex: 1,
-            height: 32,
-            padding: "0 12px",
-            border: "1px solid var(--line)",
-            borderRadius: "var(--r)",
-            background: "var(--panel)",
-            fontSize: 13,
-            color: "var(--ink)",
-            outline: "none",
-          }}
-        />
-        <div className="chip-row">
+        <span style={{ flex: 1 }} />
+        <div style={{ display: "flex", gap: 6 }}>
           {(["all", "yes", "no"] as const).map((v) => (
             <button
               key={v}
               type="button"
-              className={`chip ${hasSolution === v ? "on" : ""}`}
+              className={`at-btn ${hasSolution === v ? "at-btn-active" : ""}`}
               onClick={() => setHasSolution(v)}
               title="是否已挂方案"
+              style={{ padding: "7px 13px", fontSize: 12 }}
             >
-              {v === "all" ? "方案:全部" : v === "yes" ? "已挂方案" : "未挂方案"}
+              {v === "all" ? "方案:全部" : v === "yes" ? "已挂" : "未挂"}
             </button>
           ))}
         </div>
-      </div>
+        <input
+          className="at-input"
+          type="text"
+          placeholder="搜索案例 / 客户 / 行业…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ flexBasis: 260, fontSize: 13 }}
+        />
+      </section>
 
       {error && (
         <div className="banner danger" style={{ marginBottom: 12 }}>
@@ -265,122 +281,115 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
         </div>
       )}
 
-      <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th style={{ width: "26%" }}>标题</th>
-              <th style={{ width: "10%" }}>客户</th>
-              <th style={{ width: "8%" }}>行业</th>
-              <th style={{ width: "8%" }}>复盘状态</th>
-              <th style={{ width: "7%" }}>来源</th>
-              <th style={{ width: "9%" }}>创建时间</th>
-              <th style={{ width: "5%", textAlign: "center" }} title="是否已挂方案">📎</th>
-              <th style={{ width: "9%" }}>负责人</th>
-              <th style={{ width: "9%" }}>最后访问</th>
-              <th style={{ width: "9%" }}>复盘人</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={10} style={{ textAlign: "center", padding: "40px 20px", color: "var(--ink-3)" }}>
-                  {isInitial ? "还没有案例 — 业务端审核通过的需求会自动归档进来,也可以点上方 [+ 手动新建案例]" : "没有匹配的结果"}
-                </td>
-              </tr>
-            ) : (
-              items.map((r) => {
-                const detailHref = `/admin/cases/${r.id}`;
-                const isArchived = r.archived_at != null;
-                return (
-                <tr
-                  key={r.id}
-                  style={{
-                    cursor: "pointer",
-                    opacity: isArchived ? 0.6 : 1,
-                    background: isArchived ? "var(--panel-2)" : undefined,
-                  }}
-                  onClick={(e) => {
-                    if (e.ctrlKey || e.metaKey || e.shiftKey) {
-                      window.open(detailHref, "_blank");
-                    } else {
-                      router.push(detailHref);
-                    }
-                  }}
-                  onAuxClick={(e) => {
-                    if (e.button === 1) window.open(detailHref, "_blank");
-                  }}
-                >
-                  <td>
-                    <Link
-                      href={`/admin/cases/${r.id}`}
-                      onClick={(e) => e.stopPropagation()}
-                      style={{ color: "var(--ink)", textDecoration: "none", fontWeight: 500 }}
-                    >
-                      {r.title}
-                    </Link>
-                    {isArchived && (
-                      <span
-                        className="mono"
-                        style={{
-                          marginLeft: 6,
-                          fontSize: 10,
-                          color: "oklch(0.55 0.12 55)",
-                          border: "1px dashed oklch(0.75 0.12 55)",
-                          borderRadius: 3,
-                          padding: "0 4px",
-                        }}
-                      >
-                        已归档
-                      </span>
-                    )}
-                  </td>
-                  <td className="muted">{r.client_name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}</td>
-                  <td className="muted">{r.industry_tag ?? <span style={{ color: "var(--ink-4)" }}>—</span>}</td>
-                  <td>
-                    <OutcomeChip outcome={r.outcome} />
-                  </td>
-                  <td>
-                    <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
-                      {r.source === "auto" ? "自动归档" : "手动新建"}
+      {/* Card grid — 3 columns */}
+      {items.length === 0 ? (
+        <div className="at-card" style={{ textAlign: "center", padding: "48px 20px", color: "var(--ink-3)" }}>
+          {isInitial ? "还没有案例 — 业务端审核通过的需求会自动归档进来,也可以点上方 [+ 手动新建案例]" : "没有匹配的结果"}
+        </div>
+      ) : (
+        <section style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+          {items.map((r) => {
+            const detailHref = `/admin/cases/${r.id}`;
+            const isArchived = r.archived_at != null;
+            const TAG_CLASS: Record<Outcome, string> = {
+              draft: "at-tag-q",
+              standard: "at-tag-ok",
+              custom: "at-tag-mid",
+              failed: "at-tag-fail",
+            };
+            return (
+              <article
+                key={r.id}
+                className="at-card"
+                style={{
+                  display: "flex", flexDirection: "column", gap: 12, minHeight: 220,
+                  position: "relative", overflow: "hidden",
+                  opacity: isArchived ? 0.65 : 1,
+                  cursor: "pointer",
+                }}
+                onClick={(e) => {
+                  if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                    window.open(detailHref, "_blank");
+                  } else {
+                    router.push(detailHref);
+                  }
+                }}
+                onAuxClick={(e) => {
+                  if (e.button === 1) window.open(detailHref, "_blank");
+                }}
+              >
+                {r.outcome === "standard" && r.has_solution && (
+                  <div style={{ position: "absolute", top: 14, right: 16, opacity: 0.7 }}>
+                    <Sprig size={14} />
+                  </div>
+                )}
+                <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start" }}>
+                  <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>{r.id.slice(0, 12)}</span>
+                  <span className={`at-tag ${TAG_CLASS[r.outcome]}`}>{OUTCOME_LABEL[r.outcome]}</span>
+                </header>
+                <h3 style={{
+                  fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 400,
+                  letterSpacing: "-0.015em", margin: 0, lineHeight: 1.2,
+                  fontVariationSettings: '"opsz" 96, "SOFT" 50',
+                }}>
+                  <Link
+                    href={detailHref}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ color: "inherit", textDecoration: "none" }}
+                  >
+                    {r.title}
+                  </Link>
+                  {isArchived && (
+                    <span className="mono" style={{ marginLeft: 6, fontSize: 10, color: "oklch(0.55 0.12 55)", border: "1px dashed oklch(0.75 0.12 55)", borderRadius: 3, padding: "0 4px" }}>
+                      已归档
                     </span>
-                  </td>
-                  <td className="mono muted-2" style={{ fontSize: 11.5 }}>
-                    {r.created_at.slice(0, 10)}
-                  </td>
-                  <td style={{ textAlign: "center" }}>
-                    {r.has_solution ? (
-                      <span style={{ color: "var(--ok)", fontSize: 13 }}>✓</span>
-                    ) : (
-                      <span style={{ color: "var(--ink-4)" }}>—</span>
-                    )}
-                  </td>
-                  <td className="muted-2" style={{ fontSize: 11.5 }}>
-                    {r.owner?.name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}
-                  </td>
-                  <td className="muted-2" style={{ fontSize: 11.5 }}>
-                    {r.last_accessed_at
-                      ? relativeTime(r.last_accessed_at)
-                      : <span style={{ color: "var(--ink-4)" }}>—</span>}
-                  </td>
-                  <td className="muted-2" style={{ fontSize: 11.5 }}>
-                    {r.reviewer?.name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}
-                  </td>
-                </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                  )}
+                </h3>
+                <div style={{
+                  fontFamily: "var(--font-display)", fontStyle: "italic",
+                  fontSize: 14, lineHeight: 1.5, color: "var(--ink-2)",
+                  borderLeft: "2px solid var(--line-2)", paddingLeft: 12,
+                }}>
+                  「{r.client_name ?? "—"}{r.industry_tag ? ` · ${r.industry_tag}` : ""}」
+                </div>
+                <div style={{ flex: 1 }} />
+                <footer style={{
+                  display: "flex", justifyContent: "space-between", alignItems: "end",
+                  borderTop: "1px solid var(--line)", paddingTop: 12, fontSize: 12,
+                }}>
+                  <div>
+                    <div className="mono" style={{ fontSize: 9.5, letterSpacing: "0.20em", color: "var(--ink-4)", textTransform: "uppercase" }}>归档</div>
+                    <div>
+                      <em style={{ fontFamily: "var(--font-display)", fontSize: 15 }}>{r.owner?.name ?? r.reviewer?.name ?? "—"}</em>
+                      <span style={{ color: "var(--ink-3)", marginLeft: 6 }}>· {r.created_at.slice(0, 10)}</span>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div className="mono" style={{ fontSize: 9.5, letterSpacing: "0.20em", color: "var(--ink-4)", textTransform: "uppercase" }}>
+                      {r.source === "auto" ? "自动归档" : "手动新建"}
+                    </div>
+                    <div style={{
+                      fontFamily: "var(--font-display)", fontSize: 22, lineHeight: 1,
+                      color: r.has_solution ? "var(--sage)" : "var(--ink-3)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}>
+                      {r.has_solution ? "✓" : "○"}
+                    </div>
+                  </div>
+                </footer>
+              </article>
+            );
+          })}
+        </section>
+      )}
 
       {!isInitial && data && (
-        <div className="muted-2" style={{ marginTop: 8, fontSize: 11.5 }}>
+        <div className="mono" style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
           匹配 {data.total} 条,显示前 {items.length} 条
         </div>
       )}
       {isInitial && initial.length === 20 && total > 20 && (
-        <div className="muted-2" style={{ marginTop: 8, fontSize: 11.5 }}>
+        <div className="mono" style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
           仅显示最近 20 条 — 用筛选 / 搜索查看更多
         </div>
       )}
@@ -399,20 +408,21 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
 }
 
 function OutcomeChip({ outcome }: { outcome: Outcome }) {
+  const TAG_CLASS: Record<Outcome, string> = {
+    draft: "at-tag-q",
+    standard: "at-tag-ok",
+    custom: "at-tag-mid",
+    failed: "at-tag-fail",
+  };
   return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: "2px 8px",
-        fontSize: 11,
-        fontWeight: 500,
-        borderRadius: "var(--r)",
-        color: OUTCOME_COLOR[outcome],
-        background: "transparent",
-        border: `1px solid ${OUTCOME_COLOR[outcome]}`,
-      }}
-    >
+    <span className={`at-tag ${TAG_CLASS[outcome]}`}>
       {OUTCOME_LABEL[outcome]}
     </span>
   );
 }
+
+// Keep OUTCOME_COLOR for potential future use
+void OUTCOME_COLOR;
+void relativeTime;
+// OutcomeChip kept for potential table-view toggle
+void OutcomeChip;

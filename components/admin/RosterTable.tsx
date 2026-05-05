@@ -109,49 +109,62 @@ export function RosterTable({ initial }: { initial: Row[] }) {
 
   return (
     <div className="page">
+      {/* KPI strip */}
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginBottom: 22 }}>
+        {[
+          { k: "总人数", v: String(counts.total), unit: "条", color: "var(--ink)" },
+          { k: "在职", v: String(counts.active), unit: "个", color: "var(--sage)" },
+          { k: "已注册账号", v: String(counts.registered), unit: "个", color: "var(--terra)" },
+        ].map((kpi) => (
+          <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
+            <div className="at-card-eyebrow">{kpi.k}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", color: kpi.color, marginTop: 6 }}>
+              {kpi.v}
+            </div>
+            <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 4 }}>{kpi.unit}</div>
+          </div>
+        ))}
+      </section>
+
       <div className="page-head">
         <div>
-          <h1 className="page-title">员工花名册</h1>
-          <p className="page-sub">
-            注册前预录的"部门 + 姓名"白名单,售前注册时校验匹配。
-            共 <b>{counts.total}</b> 条 · 在职 <b>{counts.active}</b> · 已注册账号 <b>{counts.registered}</b>
-          </p>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>ROSTER · 花名册</span>
+          </div>
+          <h1 className="at-h2" style={{ fontSize: 28 }}>
+            注册前预录<em>白名单</em>
+          </h1>
         </div>
-        <div className="flex gap8">
-          <button type="button" className="btn" onClick={() => setBatchOpen(true)}>📋 批量粘贴</button>
-          <button type="button" className="btn primary" onClick={() => setAddOpen(true)}>+ 新增</button>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button type="button" className="at-btn" onClick={() => setBatchOpen(true)} style={{ padding: "8px 16px", fontSize: 13 }}>
+            批量粘贴
+          </button>
+          <button type="button" className="at-btn at-btn-solid" onClick={() => setAddOpen(true)} style={{ padding: "8px 16px", fontSize: 13 }}>
+            + 新增
+          </button>
         </div>
       </div>
 
       {/* 搜索 + 部门下拉 + 状态筛选 */}
-      <div className="flex gap8" style={{ marginBottom: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 10, marginBottom: 14, alignItems: "center", flexWrap: "wrap" }}>
         <input
+          className="at-input"
           type="text"
           placeholder="搜索部门 / 姓名 / 邮箱…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{
-            flex: "1 1 240px",
-            minWidth: 200,
-            height: 32,
-            padding: "0 12px",
-            border: "1px solid var(--line)",
-            borderRadius: "var(--r)",
-            background: "var(--panel)",
-            fontSize: 13,
-            color: "var(--ink)",
-            outline: "none",
-          }}
+          style={{ flex: "1 1 240px", minWidth: 200, fontSize: 13 }}
         />
         <select
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
           style={{
-            height: 32,
-            padding: "0 28px 0 12px",
+            height: 44,
+            padding: "0 28px 0 18px",
             border: "1px solid var(--line)",
-            borderRadius: "var(--r)",
-            background: "var(--panel)",
+            borderRadius: "999px",
+            background: "oklch(1 0 0 / 0.6)",
             fontSize: 13,
             color: "var(--ink)",
             outline: "none",
@@ -166,7 +179,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
             </option>
           ))}
         </select>
-        <div className="chip-row">
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {(
             [
               ["all", "全部"],
@@ -179,8 +192,9 @@ export function RosterTable({ initial }: { initial: Row[] }) {
             <button
               key={k}
               type="button"
-              className={`chip ${statusFilter === k ? "on" : ""}`}
+              className={`at-btn ${statusFilter === k ? "at-btn-active" : ""}`}
               onClick={() => setStatusFilter(k)}
+              style={{ padding: "7px 13px", fontSize: 12 }}
             >
               {lbl}
             </button>
@@ -188,8 +202,8 @@ export function RosterTable({ initial }: { initial: Row[] }) {
         </div>
       </div>
 
-      <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-        <table className="tbl">
+      <div className="at-card" style={{ padding: 0, overflow: "hidden" }}>
+        <table className="at-tbl tbl">
           <thead>
             <tr>
               <th style={{ width: "30%" }}>部门</th>
@@ -213,23 +227,33 @@ export function RosterTable({ initial }: { initial: Row[] }) {
               pageItems.map((r) => (
                 <tr key={r.id}>
                   <td>{r.department}</td>
-                  <td><b>{r.name}</b></td>
+                  <td><b style={{ fontFamily: "var(--font-display)", fontSize: 15 }}>{r.name}</b></td>
                   <td>
-                    <span style={{
-                      padding: "1px 6px", fontSize: 11, borderRadius: "var(--r)",
-                      color: r.is_active ? "var(--ok)" : "var(--ink-3)",
-                      border: `1px solid ${r.is_active ? "var(--ok)" : "var(--ink-3)"}`,
-                    }}>{r.is_active ? "在职" : "停用"}</span>
+                    <span className={`at-tag ${r.is_active ? "at-tag-ok" : "at-tag-q"}`}>
+                      {r.is_active ? "在职" : "停用"}
+                    </span>
                   </td>
-                  <td>{r.user ? <span className="muted-2" style={{ fontSize: 11.5 }}>{r.user.email ?? r.user.name}</span> : <span className="muted-2">未注册</span>}</td>
-                  <td className="mono muted-2" style={{ fontSize: 11 }}>
+                  <td>{r.user
+                    ? <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-2)" }}>{r.user.email ?? r.user.name}</span>
+                    : <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-3)" }}>未注册</span>}
+                  </td>
+                  <td className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
                     {r.user?.last_login_at ? r.user.last_login_at.slice(0, 10) : "—"}
                   </td>
                   <td style={{ textAlign: "right" }}>
-                    <button type="button" className="btn sm" onClick={() => toggleActive(r)}>
+                    <button type="button" className="at-btn" style={{ padding: "5px 12px", fontSize: 12, marginRight: 4 }} onClick={() => toggleActive(r)}>
                       {r.is_active ? "停用" : "恢复"}
                     </button>
-                    <button type="button" className="btn sm danger" style={{ marginLeft: 4 }} onClick={() => del(r)}>删除</button>
+                    <button
+                      type="button"
+                      className="at-btn"
+                      style={{ padding: "5px 12px", fontSize: 12 }}
+                      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--terra)"; (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--terra-soft)"; }}
+                      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = ""; (e.currentTarget as HTMLButtonElement).style.borderColor = ""; }}
+                      onClick={() => del(r)}
+                    >
+                      删除
+                    </button>
                   </td>
                 </tr>
               ))
@@ -238,48 +262,36 @@ export function RosterTable({ initial }: { initial: Row[] }) {
         </table>
 
         {filtered.length > 0 && (
-          <div
-            className="tbl-foot"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "8px 12px",
-              borderTop: "1px solid var(--line)",
-              fontSize: 12,
-              color: "var(--ink-3)",
-            }}
-          >
-            <span>
-              显示 <b className="tnum" style={{ color: "var(--ink-2)" }}>
-                {(safePage - 1) * PAGE_SIZE + 1}-{Math.min(safePage * PAGE_SIZE, filtered.length)}
-              </b>{" "}
-              / 共 <b className="tnum" style={{ color: "var(--ink-2)" }}>{filtered.length}</b> 条
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            padding: "10px 16px", borderTop: "1px solid var(--line)",
+            fontSize: 12, color: "var(--ink-3)",
+          }}>
+            <span className="mono">
+              {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} / <b className="tnum" style={{ color: "var(--ink-2)" }}>{filtered.length}</b> 条
               {filtered.length !== items.length && (
-                <span className="muted-2" style={{ marginLeft: 6 }}>
-                  (筛选自 {items.length} 条)
-                </span>
+                <span style={{ marginLeft: 6, color: "var(--ink-4)" }}>(筛选自 {items.length} 条)</span>
               )}
             </span>
             <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <button
                 type="button"
-                className="pg"
+                className="at-btn"
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                style={{ opacity: safePage <= 1 ? 0.4 : 1 }}
+                style={{ padding: "4px 12px", fontSize: 12, opacity: safePage <= 1 ? 0.4 : 1 }}
               >
                 ‹
               </button>
-              <span className="mono" style={{ padding: "0 6px" }}>
+              <span className="mono" style={{ padding: "0 6px", fontSize: 11 }}>
                 {safePage} / {totalPages}
               </span>
               <button
                 type="button"
-                className="pg"
+                className="at-btn"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                style={{ opacity: safePage >= totalPages ? 0.4 : 1 }}
+                style={{ padding: "4px 12px", fontSize: 12, opacity: safePage >= totalPages ? 0.4 : 1 }}
               >
                 ›
               </button>
@@ -316,21 +328,23 @@ function AddModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => vo
   }
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "oklch(0.20 0.02 260 / 0.32)", display: "grid", placeItems: "center", zIndex: 100, padding: "40px 20px" }}>
-      <div ref={containerRef} className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 420 }}>
-        <div className="modal-head"><h3>新增花名册</h3><button className="x" onClick={onClose}>✕</button></div>
-        <div className="modal-body">
+      <div ref={containerRef} className="at-card modal" onClick={(e) => e.stopPropagation()} style={{ width: 420, padding: 0 }}>
+        <div className="modal-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 22px", borderBottom: "1px solid var(--line)" }}>
+          <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 400, fontSize: 20 }}>新增花名册</h3>
+          <button className="at-btn" onClick={onClose} style={{ padding: "6px 10px", fontSize: 12 }}>✕</button>
+        </div>
+        <div className="modal-body" style={{ padding: "18px 22px" }}>
           {err && <div className="banner danger" style={{ marginBottom: 10 }}>{err}</div>}
-          <div className="field"><label>部门(完整层级)</label>
-            <input value={department} onChange={(e) => setDept(e.target.value)} placeholder="销售部-华东大区-华东技术" disabled={busy} />
+          <div className="field"><label style={{ display: "block", fontSize: 11.5, color: "var(--ink-3)", marginBottom: 6 }}>部门(完整层级)</label>
+            <input className="at-input" value={department} onChange={(e) => setDept(e.target.value)} placeholder="销售部-华东大区-华东技术" disabled={busy} style={{ width: "100%", borderRadius: "var(--r)" }} />
           </div>
-          <div className="field"><label>姓名</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="张三" disabled={busy} />
+          <div className="field" style={{ marginTop: 12 }}><label style={{ display: "block", fontSize: 11.5, color: "var(--ink-3)", marginBottom: 6 }}>姓名</label>
+            <input className="at-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="张三" disabled={busy} style={{ width: "100%", borderRadius: "var(--r)" }} />
           </div>
         </div>
-        <div className="modal-foot">
-          <span className="spacer" />
-          <button className="btn" onClick={onClose} disabled={busy}>取消</button>
-          <button className="btn primary" onClick={save} disabled={busy}>{busy ? "保存中…" : "保存"}</button>
+        <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
+          <button className="at-btn" onClick={onClose} disabled={busy} style={{ padding: "8px 16px", fontSize: 13 }}>取消</button>
+          <button className="at-btn at-btn-solid" onClick={save} disabled={busy} style={{ padding: "8px 16px", fontSize: 13 }}>{busy ? "保存中…" : "保存"}</button>
         </div>
       </div>
     </div>
@@ -362,22 +376,24 @@ function BatchModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
   }
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "oklch(0.20 0.02 260 / 0.32)", display: "grid", placeItems: "center", zIndex: 100, padding: "40px 20px" }}>
-      <div ref={containerRef} className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 540 }}>
-        <div className="modal-head"><h3>批量粘贴(每行格式:部门,姓名)</h3><button className="x" onClick={onClose}>✕</button></div>
-        <div className="modal-body">
+      <div ref={containerRef} className="at-card modal" onClick={(e) => e.stopPropagation()} style={{ width: 540, padding: 0 }}>
+        <div className="modal-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 22px", borderBottom: "1px solid var(--line)" }}>
+          <h3 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 400, fontSize: 20 }}>批量粘贴(每行格式:部门,姓名)</h3>
+          <button className="at-btn" onClick={onClose} style={{ padding: "6px 10px", fontSize: 12 }}>✕</button>
+        </div>
+        <div className="modal-body" style={{ padding: "18px 22px" }}>
           {err && <div className="banner danger" style={{ marginBottom: 10 }}>{err}</div>}
           <div className="field">
-            <label>从 Excel / CSV 复制粘贴(用逗号或 Tab 分隔)</label>
+            <label style={{ display: "block", fontSize: 11.5, color: "var(--ink-3)", marginBottom: 6 }}>从 Excel / CSV 复制粘贴(用逗号或 Tab 分隔)</label>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12}
-              style={{ fontFamily: "var(--font-mono)", fontSize: 12, padding: 10, border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel)", color: "var(--ink)", outline: "none", resize: "vertical" }}
+              style={{ width: "100%", fontFamily: "var(--font-mono)", fontSize: 12, padding: 10, border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel)", color: "var(--ink)", outline: "none", resize: "vertical" }}
               placeholder={"销售部-华东,张三\n销售部-华南,李四\n..."} disabled={busy}
             />
           </div>
         </div>
-        <div className="modal-foot">
-          <span className="spacer" />
-          <button className="btn" onClick={onClose} disabled={busy}>取消</button>
-          <button className="btn primary" onClick={save} disabled={busy}>{busy ? "导入中…" : "导入"}</button>
+        <div className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 22px", borderTop: "1px solid var(--line)" }}>
+          <button className="at-btn" onClick={onClose} disabled={busy} style={{ padding: "8px 16px", fontSize: 13 }}>取消</button>
+          <button className="at-btn at-btn-solid" onClick={save} disabled={busy} style={{ padding: "8px 16px", fontSize: 13 }}>{busy ? "导入中…" : "导入"}</button>
         </div>
       </div>
     </div>
