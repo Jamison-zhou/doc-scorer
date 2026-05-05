@@ -407,13 +407,23 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
       <td>
         <select
           className="role-sel"
-          value={user.role}
+          // legacy 角色 (product / product_new / region_pm / standards_pm) 已合并到 pm,
+          // 显示时映射成 pm 让 select 正确高亮 PM 选项, 不再 fallback 到首项 admin
+          value={
+            user.role === "product" ||
+            user.role === "product_new" ||
+            user.role === "region_pm" ||
+            user.role === "standards_pm"
+              ? "pm"
+              : user.role
+          }
           disabled={isMe}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => onPatch({ role: e.target.value as Role })}
         >
           <option value="admin">管理员</option>
-          <option value="product">产品</option>
+          <option value="director">总监</option>
+          <option value="pm">PM</option>
           <option value="presales">售前</option>
         </select>
       </td>

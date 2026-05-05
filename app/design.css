@@ -266,13 +266,16 @@ em.italic, .italic { font-family: var(--font-display); font-style: italic; font-
   grid-template-areas:
     "brand top"
     "sb    main";
-  height: 100%;
+  height: 100vh;
+  overflow: hidden;       /* 让 main / sb 各自独立滚动, 顶栏 brand/top 不动 */
   background: var(--bg);
 }
 
 /* brand corner — sits above sidebar */
 .brand {
   grid-area: brand;
+  position: relative;
+  z-index: 40;             /* 跟 .top 平齐, 都浮在 main 上方 (避免 dropdown 被 main 区 backdrop-filter 卡片遮) */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -285,6 +288,7 @@ em.italic, .italic { font-family: var(--font-display); font-style: italic; font-
   letter-spacing: -0.01em;
   color: var(--ink);
 }
+.top { position: relative; z-index: 40; }   /* 同步: 业务端如有 .top 类也提 z, 保险 */
 /* brand mark — echoes the mascot palette: black blob + purple/orange/yellow dots */
 .brand .mark {
   width: 18px; height: 18px;

@@ -86,6 +86,10 @@ export function AdminTopBar({ userName, userEmail }: Props) {
         backdropFilter: "blur(16px)",
         WebkitBackdropFilter: "blur(16px)",
         borderBottom: "1px solid var(--line)",
+        // 关键: backdrop-filter 自建 stacking context, 必须给 header 一个高 z-index
+        // 否则 main 区里 .at-card 的 backdrop-filter 也会建 ctx, 内部 dropdown 永远盖不过 main
+        position: "relative",
+        zIndex: 40,
       }}
     >
       {/* 左侧: section name only — brand area shows ✦ doc-scorer */}

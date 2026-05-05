@@ -247,9 +247,31 @@ function Field({ k, v }: { k: string; v: React.ReactNode }) {
 
 function UsageKpi({ label, num, sub }: { label: string; num: string; sub?: string }) {
   return (
-    <div className="kpi">
-      <div className="lbl">{label}</div>
-      <div className="num tnum">{num}{sub && <small style={{ marginLeft: 4 }}>{sub}</small>}</div>
+    <div className="at-card" style={{ padding: "18px 22px", display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="at-card-eyebrow">{label}</div>
+      <div style={{
+        fontFamily: "var(--font-display)",
+        fontSize: 44,
+        lineHeight: 1,
+        fontWeight: 400,
+        letterSpacing: "-0.025em",
+        fontVariantNumeric: "tabular-nums",
+        color: "var(--ink)",
+        display: "flex",
+        alignItems: "baseline",
+        gap: 8,
+      }}>
+        {num}
+        {sub && (
+          <span style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: 13,
+            color: "var(--ink-3)",
+            fontWeight: 400,
+            letterSpacing: 0,
+          }}>{sub}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -281,7 +303,9 @@ function QuotaCard({
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
         <span style={{ fontSize: 28, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: warn ? "oklch(0.5 0.15 60)" : "var(--ink)" }}>
           {used}
-          <span style={{ fontSize: 16, fontWeight: 400, color: "var(--ink-3)", marginLeft: 4 }}>/ {limit}</span>
+          <span style={{ fontSize: 16, fontWeight: 400, color: "var(--ink-3)", marginLeft: 4 }}>
+            / {Number.isFinite(limit) ? limit : "∞"}
+          </span>
         </span>
         {warn && (
           <span
@@ -321,7 +345,8 @@ function QuotaCard({
       </div>
 
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
-        今日已用 <strong className="tnum">{used}</strong> 次 · 剩余 <strong className="tnum">{remaining}</strong> 次
+        今日已用 <strong className="tnum">{used}</strong> 次 · 剩余{" "}
+        <strong className="tnum">{Number.isFinite(remaining) ? remaining : "∞"}</strong> 次
         {resetHours > 0 && (
           <> · 约 <strong>{resetHours}</strong> 小时后重置</>
         )}
