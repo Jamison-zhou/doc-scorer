@@ -38,7 +38,7 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div
-      className="min-h-screen w-full flex items-center justify-center p-0 lg:p-8 relative"
+      className="min-h-screen w-full flex items-center justify-center p-0 lg:p-4 relative"
       style={{
         background:
           "radial-gradient(900px 500px at 12% -10%, oklch(0.96 0.06 60 / 0.42), transparent 60%), radial-gradient(700px 500px at 88% 110%, oklch(0.94 0.05 280 / 0.32), transparent 60%), oklch(0.975 0.012 75)",
@@ -56,7 +56,7 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
 
       {/* === 大圆角玻璃壳 === */}
       <div
-        className={`relative w-full max-w-[1100px] min-h-screen lg:min-h-[580px] flex flex-col lg:flex-row overflow-hidden auth-glass-shell`}
+        className={`relative w-full max-w-[1080px] min-h-screen lg:min-h-0 flex flex-col lg:flex-row overflow-hidden auth-glass-shell`}
         style={{
           background: "oklch(1 0 0 / 0.7)",
           WebkitBackdropFilter: "blur(14px)",
@@ -70,7 +70,7 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
         {/* 表单列 */}
         <div
           className={`w-full lg:w-1/2 flex flex-col items-center justify-center ${decorRight ? "order-1 lg:order-1" : "order-1 lg:order-2"}`}
-          style={{ padding: "56px 56px", background: "oklch(1 0 0 / 0.55)" }}
+          style={{ padding: "32px 48px", background: "oklch(1 0 0 / 0.55)" }}
         >
           <div
             key={`form-${pathname}`}
@@ -134,7 +134,7 @@ function DecorativePane({ isRegister }: { isRegister: boolean }) {
   return (
     <div
       className="relative z-10 w-full h-full flex flex-col justify-between"
-      style={{ padding: "36px 36px 28px" }}
+      style={{ padding: "28px 32px 22px" }}
     >
       {/* 顶部 wordmark */}
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
