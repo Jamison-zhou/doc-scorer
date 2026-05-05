@@ -14,6 +14,7 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { resolveDateRange, type RangePreset } from "@/lib/platform/dateRange";
 import { OverviewFilters } from "@/components/admin/OverviewFilters";
+import { ThroughputChartClient } from "./ThroughputChartClient";
 import type { Session } from "next-auth";
 
 // 用了 searchParams → 必须 dynamic
@@ -108,7 +109,7 @@ async function fetchOverview(params: Record<string, string | string[] | undefine
         started_at: { gte: monthStart, lt: monthEnd },
         completed_at: { not: null },
       },
-      select: { started_at: true, completed_at: true },
+      select: { high_count: true },
     }),
     db.detectionRun.count({
       where: { status: "failed", started_at: { gte: monthStart, lt: monthEnd } },
@@ -131,14 +132,9 @@ async function fetchOverview(params: Record<string, string | string[] | undefine
     }),
   ]);
 
-  // P50 / P95
-  const elapsed = completedRuns
-    .map((r) => r.completed_at!.getTime() - r.started_at!.getTime())
-    .sort((a, b) => a - b);
-  const pct = (p: number) => (elapsed.length === 0 ? 0 : elapsed[Math.floor(elapsed.length * p)] ?? 0);
-  const p50 = pct(0.5);
-  const p95 = pct(0.95);
   const failRate = runsMonth > 0 ? (failedRuns / runsMonth) * 100 : 0;
+  const passedCount = completedRuns.filter((r) => (r.high_count ?? 1) === 0).length;
+  const passRate = completedRuns.length > 0 ? (passedCount / completedRuns.length) * 100 : null;
 
   // 当月每日 run 数 (1 号 → 月末)
   const dayMap = new Map(runsByDay.map((r) => [r.d, Number(r.n)]));
@@ -170,8 +166,7 @@ async function fetchOverview(params: Record<string, string | string[] | undefine
     activeUsers,
     totalUsers,
     llmCallsMonth,
-    p50,
-    p95,
+    passRate,
     failRate,
     days,
     aiStatus,
@@ -273,14 +268,14 @@ export default async function AdminHome({
           color="var(--ink)"
         />
         <KpiCard
-          label="P95 耗时"
-          num={(data.p95 / 1000).toFixed(1)}
-          unit="s"
-          delta={`→ P50 ${(data.p50 / 1000).toFixed(1)}s`}
-          up={null}
-          spark={sparkSlice.map(() => data.p95)}
-          sparkMax={Math.max(data.p95 * 1.2, 1)}
-          color="var(--ink)"
+          label="文档通过率"
+          num={data.passRate !== null ? `${data.passRate.toFixed(1)}` : "—"}
+          unit="%"
+          delta="→ 无需修正问题的文档占比"
+          up={data.passRate !== null ? data.passRate >= 50 : null}
+          spark={sparkSlice}
+          sparkMax={sparkMax}
+          color="var(--terra)"
         />
       </section>
 
@@ -304,15 +299,14 @@ export default async function AdminHome({
             </span>
           </div>
         </div>
-        <ThroughputChart days={data.days} max={max} />
-        {/* P50/P95/失败率 sub-row */}
+        <ThroughputChartClient days={data.days} max={max} />
         <div style={{
           borderTop: "1px solid var(--line)",
           marginTop: 14, paddingTop: 12,
           display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14,
         }}>
-          <MiniMetric label="P50 耗时" value={(data.p50 / 1000).toFixed(1)} unit="s" />
-          <MiniMetric label="P95 耗时" value={(data.p95 / 1000).toFixed(1)} unit="s" />
+          <MiniMetric label="一次通过率" value={data.passRate !== null ? data.passRate.toFixed(1) : "—"} unit="%" />
+          <MiniMetric label="AI 调用次数" value={data.llmCallsMonth.toLocaleString()} unit="次" />
           <MiniMetric label="失败率" value={data.failRate.toFixed(1)} unit="%" />
         </div>
       </section>

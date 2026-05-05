@@ -56,6 +56,7 @@ const I = {
   detect: <Ico d='<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.5-4.5"/><path d="M11 8v3l2 2"/>' />,
   snap:   <Ico d='<path d="M5 7h3l1.5-2h5L16 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/>' />,
   usage:  <Ico d='<path d="M3 17V8m4 9V5m4 12v-7m4 7V8m4 9v-4"/>' />,
+  overview: <Ico d='<rect x="2" y="3" width="8" height="8" rx="1.5"/><rect x="14" y="3" width="8" height="8" rx="1.5"/><rect x="2" y="14" width="8" height="8" rx="1.5"/><path d="M14 18h8M18 14v8"/>' />,
   maint:  <Ico d='<path d="m14.7 6.3 3 3-9.4 9.4H5.3v-3z"/><path d="m12.5 8.5 3 3"/>' />,
   cases:  <Ico d='<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/>' />,
   std:    <Ico d='<path d="M4 4h6v6H4z"/><path d="M14 4h6v6h-6z"/><path d="M4 14h6v6H4z"/><path d="M14 14h6v6h-6z"/>' />,
@@ -93,6 +94,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
       group: "概览",
       items: [
         { id: "dash", label: "概览首页", href: "/admin", icon: I.home },
+        { id: "overview", label: "业务总览", href: "/admin/overview", icon: I.overview, permission: "module:overview" },
       ],
     },
     {

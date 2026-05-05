@@ -7,9 +7,9 @@
 
 export function TimeRangePicker({ current }: { current?: string }) {
   const LABELS: Record<string, string> = {
-    week: "近 7 天",
-    month: "近 30 天",
-    quarter: "近 90 天",
+    week: "本周",
+    month: "本月",
+    quarter: "本季度",
   };
   return (
     <div
