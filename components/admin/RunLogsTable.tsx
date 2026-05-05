@@ -161,9 +161,9 @@ export function RunLogsTable({ initial }: Props) {
 
       {/* 30 天统计 collapsible */}
       <div className={`collapsible ${statsOpen ? "open" : "closed"}`} style={{ marginBottom: 14 }}>
-        <div className="head" onClick={() => setStatsOpen((o) => !o)} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: "10px 0", userSelect: "none" }}>
-          <span className="chev mono" style={{ fontFamily: "var(--font-mono)", color: "var(--terra)", fontSize: 16, transition: "transform 200ms", transform: statsOpen ? "rotate(90deg)" : "rotate(0deg)" }}>›</span>
+        <div className="head" onClick={() => setStatsOpen((o) => !o)} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", userSelect: "none" }}>
           <h4 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 400, fontSize: 18 }}>近 30 天统计</h4>
+          <span className="chev mono" style={{ fontFamily: "var(--font-mono)", color: "var(--terra)", fontSize: 16, transition: "transform 200ms", transform: statsOpen ? "rotate(90deg)" : "rotate(0deg)" }}>›</span>
           <span className="sub" style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--ink-3)", marginLeft: 6 }}>
             {stats
               ? `${stats.total.toLocaleString()} 次检测 · P95 ${(stats.p95 / 1000).toFixed(1)}s · 失败率 ${stats.failRate.toFixed(1)}%`
@@ -172,54 +172,86 @@ export function RunLogsTable({ initial }: Props) {
         </div>
         {statsOpen && (
           <div className="body" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 6 }}>
+
+            {/* 卡 1 · 检测总量 + 完成/失败 拆分 */}
             <div className="mini-card at-card" style={{ padding: "16px 18px" }}>
-              <div className="at-card-eyebrow">检测项命中 · TOP 5</div>
-              <div style={{ opacity: 0.55, fontSize: 11.5, color: "var(--ink-3)", marginTop: 8 }}>
-                排行尚未接入实时聚合(需要遍历每次检测的报告)。
-                <br />后续阶段配合规则维护一起实现。
+              <div className="at-card-eyebrow">近 30 天检测量</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 12 }}>
+                <span style={{ fontFamily: "var(--font-display)", fontSize: 36, lineHeight: 1, color: "var(--terra)" }}>
+                  {stats ? stats.total.toLocaleString() : "—"}
+                </span>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>次</span>
+              </div>
+              {stats && stats.total > 0 && (
+                <>
+                  <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginTop: 14, fontSize: 11.5 }}>
+                    <span style={{ color: "var(--ink-3)" }}>完成</span>
+                    <span style={{ fontFamily: "var(--font-mono)", color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+                      {(100 - stats.failRate).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginTop: 4, fontSize: 11.5 }}>
+                    <span style={{ color: "var(--ink-3)" }}>失败</span>
+                    <span style={{ fontFamily: "var(--font-mono)", color: stats.failRate > 10 ? "var(--terra)" : "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+                      {stats.failRate.toFixed(1)}%
+                    </span>
+                  </div>
+                </>
+              )}
+              <div style={{ marginTop: 10, fontSize: 10.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)", letterSpacing: "0.04em" }}>
+                所有检测请求 · 含失败
               </div>
             </div>
+
+            {/* 卡 2 · 检测耗时 (用 "一半 / 多数 / 最长" 替代 P50/P95/P99 黑话) */}
             <div className="mini-card at-card" style={{ padding: "16px 18px" }}>
-              <div className="at-card-eyebrow">检测耗时 · 分位数</div>
-              {[["P50", stats ? (stats.p50 / 1000).toFixed(1) : "—"], ["P95", stats ? (stats.p95 / 1000).toFixed(1) : "—"], ["P99", stats ? (stats.p99 / 1000).toFixed(1) : "—"]].map(([k, v]) => (
-                <div key={k} style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 10 }}>
-                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)", letterSpacing: "0.12em", width: 28 }}>{k}</span>
-                  <span style={{ fontFamily: "var(--font-display)", fontSize: 28, lineHeight: 1, color: "var(--terra)" }}>{v}</span>
-                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>s</span>
+              <div className="at-card-eyebrow">单次检测耗时</div>
+              {[
+                ["一半在此内", stats ? (stats.p50 / 1000).toFixed(1) : "—", "中位数"],
+                ["95% 在此内", stats ? (stats.p95 / 1000).toFixed(1) : "—", "多数情况"],
+                ["最长", stats ? (stats.p99 / 1000).toFixed(1) : "—", "长文档"],
+              ].map(([label, v, hint]) => (
+                <div key={label} style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 10 }}>
+                  <span style={{ fontSize: 10.5, color: "var(--ink-3)", flex: 1, lineHeight: 1.3 }}>
+                    {label}
+                    <span style={{ marginLeft: 6, color: "var(--ink-4)", fontSize: 9.5 }}>{hint}</span>
+                  </span>
+                  <span style={{ fontFamily: "var(--font-display)", fontSize: 22, lineHeight: 1, color: "var(--terra)" }}>{v}</span>
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>秒</span>
                 </div>
               ))}
-              <div style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
-                耗时随文档长度近线性增长。
-              </div>
             </div>
+
+            {/* 卡 3 · AI 用量 (去掉 "all" 占位 + 输入/输出 数字直显) */}
             <div className="mini-card at-card" style={{ padding: "16px 18px" }}>
-              <div className="at-card-eyebrow">tokens 用量 · 按服务商</div>
+              <div className="at-card-eyebrow">AI 用量 · 30 天</div>
               {!stats ? (
                 <div style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 8 }}>加载中…</div>
               ) : stats.providers.length === 0 ? (
                 <div style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 8 }}>近 30 天没有 AI 调用记录</div>
-              ) : (
-                stats.providers.map((p) => {
-                  const tot = p.tIn + p.tOut;
-                  const inPct = tot > 0 ? (p.tIn / tot) * 100 : 0;
-                  return (
-                    <React.Fragment key={p.name}>
-                      <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 10 }}>
-                        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-2)", flex: 1 }}>{p.name}</span>
-                        <span style={{ fontFamily: "var(--font-display)", fontSize: 20, lineHeight: 1 }}>{(tot / 1_000_000).toFixed(2)}M</span>
-                        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--ink-3)" }}>合计</span>
-                      </div>
-                      <div style={{ marginTop: 6, height: 6, borderRadius: 99, overflow: "hidden", background: "var(--paper-3)", display: "flex" }}>
-                        <span style={{ width: `${inPct}%`, height: "100%", background: "var(--terra)", borderRadius: "99px 0 0 99px" }} />
-                        <span style={{ width: `${100 - inPct}%`, height: "100%", background: "var(--ink-4)", borderRadius: "0 99px 99px 0" }} />
-                      </div>
-                    </React.Fragment>
-                  );
-                })
-              )}
-              <div style={{ marginTop: 8, fontSize: 10.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)" }}>
-                ▮ 输入 · ▮ 输出
-              </div>
+              ) : (() => {
+                const tIn = stats.providers.reduce((s, p) => s + p.tIn, 0);
+                const tOut = stats.providers.reduce((s, p) => s + p.tOut, 0);
+                const tot = tIn + tOut;
+                const inPct = tot > 0 ? (tIn / tot) * 100 : 0;
+                const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+                return (
+                  <>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 12 }}>
+                      <span style={{ fontFamily: "var(--font-display)", fontSize: 28, lineHeight: 1, color: "var(--terra)" }}>{fmt(tot)}</span>
+                      <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>tokens 合计</span>
+                    </div>
+                    <div style={{ marginTop: 10, height: 6, borderRadius: 99, overflow: "hidden", background: "var(--paper-3)", display: "flex" }}>
+                      <span style={{ width: `${inPct}%`, height: "100%", background: "var(--terra)" }} />
+                      <span style={{ width: `${100 - inPct}%`, height: "100%", background: "var(--ink-4)" }} />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--ink-3)" }}>
+                      <span><span style={{ color: "var(--terra)" }}>■</span> 输入 {fmt(tIn)}</span>
+                      <span><span style={{ color: "var(--ink-4)" }}>■</span> 输出 {fmt(tOut)}</span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -229,7 +261,11 @@ export function RunLogsTable({ initial }: Props) {
       <div className="filter-bar" style={{ marginTop: 12 }}>
         <input
           className="at-input input search"
-          style={{ borderRadius: "999px", padding: "7px 18px" }}
+          style={{
+            borderRadius: "999px",
+            padding: "7px 18px 7px 38px",          /* 左侧 38px → 给 14px 放大镜留位 + 12px 起点 + 12px 间距, 不再贴字 */
+            backgroundPosition: "14px center",     /* 配合 pill 圆角, 图标稍内移 */
+          }}
           placeholder="按 文件名 / 用户 / 检测 ID 搜索"
           value={q}
           onChange={(e) => setQ(e.target.value)}

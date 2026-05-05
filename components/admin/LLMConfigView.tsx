@@ -226,9 +226,9 @@ export function LLMConfigView({ items, configError }: Props) {
                 </td>
                 <td>
                   {c.is_active ? (
-                    <span className="active-tag at-tag at-tag-ok"><span className="d" />启用中</span>
+                    <span className="active-tag"><span className="d" />启用中</span>
                   ) : (
-                    <span className="inactive-tag at-tag at-tag-q">— 未启用</span>
+                    <span className="inactive-tag">未启用</span>
                   )}
                 </td>
                 <td style={{ textAlign: "right" }}>
