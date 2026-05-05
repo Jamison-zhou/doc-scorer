@@ -54,6 +54,8 @@ import type { DetectionJob } from "./queue";
 import { notifyAdmin } from "./notifier";
 import { llmTokenBucket, type TokenBucket } from "./rateLimit";
 import { computeAdoptionRate } from "@/lib/domain/issueDiff";
+import { computeScore, type ScoreInput } from "@/lib/domain/scoring";
+import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 
@@ -227,6 +229,46 @@ export async function processDetectionJob(
       report.meta.total_issues = effectiveCounts.total;
     }
 
+    // Step 8b: 评分（依赖 effectiveCounts + holisticReport）
+    //
+    // 输入字段:
+    //   high/mid/low — 用 effectiveCounts (D0 优先 D1 fallback)
+    //   N            — D0 themes 中 "需求 N: ..." 主题数
+    //   missingFields— holisticReport.completeness_gaps 过滤 REQUIRED_FIELDS 后的计数
+    //   llmAdjust    — holisticReport.adjustment ?? 0
+    //
+    // D0 失败 (holisticReport=null) 时仍要算分:
+    //   - high/mid/low 用 D1 fallback 的 effectiveCounts
+    //   - N=1 (退化为绝对扣分，等价 §4.4 "WDD = penalty")
+    //   - missingFields=0, llmAdjust=0
+    //   - grade 不写入 DB (设 null), 因为没 LLM 综述给等级
+    //
+    // 评分计算失败时 fail-safe: console.warn 后跳过, score/grade/score_breakdown 留 null
+    let scoreResult: ScoreBreakdown | null = null;
+    try {
+      const REQ_THEME_RE = /需求\s*(\d+)\s*[：:]\s*(.+)/;
+      const N = holisticReport
+        ? holisticReport.themes.filter((t) => REQ_THEME_RE.test(t.title)).length
+        : 0;
+      const VALID_FIELDS = new Set(["项目背景", "干系人", "需求清单"]);
+      const missingFields = holisticReport?.completeness_gaps
+        ? holisticReport.completeness_gaps.filter((f) => VALID_FIELDS.has(f)).length
+        : 0;
+
+      const scoreInput: ScoreInput = {
+        high: effectiveCounts.high,
+        mid: effectiveCounts.mid,
+        low: effectiveCounts.low,
+        N,
+        missingFields,
+        llmAdjust: holisticReport?.adjustment ?? 0,
+      };
+      scoreResult = computeScore(scoreInput);
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn(`[detectionWorker] computeScore failed for run=${job.runId}:`, e);
+    }
+
     await db.detectionRun.update({
       where: { id: job.runId },
       data: {
@@ -251,6 +293,15 @@ export async function processDetectionJob(
         // #C 采纳率追踪
         ...(prevRunId !== null ? { prev_run_id: prevRunId } : {}),
         ...(adoptionRate !== null ? { adoption_rate: adoptionRate } : {}),
+        // Step 8b: 评分结果写入三新列
+        // D0 失败时不写 grade（没 LLM 综述，等级无意义），仅写 score + score_breakdown
+        ...(scoreResult !== null
+          ? {
+              score: scoreResult.finalScore,
+              ...(holisticReport ? { grade: scoreResult.grade } : {}),
+              score_breakdown: scoreResult.breakdown as unknown as object,
+            }
+          : {}),
       },
     });
 
