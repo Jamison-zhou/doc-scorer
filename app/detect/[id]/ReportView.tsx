@@ -17,6 +17,7 @@ import * as React from "react";
 import type { DetectionReport, Issue, Severity } from "@/lib/domain/types";
 import { HolisticReviewView } from "./HolisticReviewView";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
+import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import { useCountUp } from "./useCountUp";
 import { Sprig } from "@/components/ui/Sprig";
 
@@ -35,6 +36,12 @@ interface Props {
   prevTotalIssues?: number | null;
   /** 当前 run 是同 file 的第 N 次提交 (null = 无法确定) */
   runVersion?: number | null;
+  /** 新评分系统的最终分 (来自 DetectionRun.score), null 表示老 run 尚未算分 */
+  runScore?: number | null;
+  /** A/B/C/D, null 表示 D0 失败或老 run */
+  runGrade?: string | null;
+  /** 扣分溯源 (DetectionRun.score_breakdown) */
+  runBreakdown?: ScoreBreakdown | null;
 }
 
 const SEV_LABEL: Record<Severity, string> = {
@@ -83,71 +90,159 @@ function detectorLabel(id: string): string {
 
 /* ---- Score dial SVG ---- */
 function ScoreDial({
+  score,
+  grade,
+  breakdown,
   totalIssues,
   highCount,
   midCount,
   lowCount,
-  gradeFromHolistic,
 }: {
+  /** 0-100 显示在圆环中央; null = 老 run 无新评分 */
+  score: number | null;
+  /** "A"|"B"|"C"|"D"|null (null = D0 失败 or 老 run) */
+  grade: string | null;
+  /** 扣分溯源, 决定下方扣分溯源行 */
+  breakdown: ScoreBreakdown["breakdown"] | null;
   totalIssues: number;
   highCount: number;
   midCount: number;
   lowCount: number;
-  /** 从 holistic LLM 总评抽出的等级 (A/B/C/D), null = 无 holistic 报告 */
-  gradeFromHolistic: string | null;
 }) {
-  // 圆环填充率 = 1 - issue 占比 (high 权重 8, mid 3, low 1, 上限 100 等价分)
-  const penalty = highCount * 8 + midCount * 3 + lowCount * 1;
-  const fillPct = Math.max(0, Math.min(100, 100 - penalty));
+  // 圆环填充率
+  // 新 run: fill% = score/100
+  // 老 run (score=null): 退回旧 penalty 公式
+  const fillPct = score !== null
+    ? score
+    : Math.max(0, Math.min(100, 100 - (highCount * 8 + midCount * 3 + lowCount * 1)));
 
   const R = 84;
   const C = 2 * Math.PI * R;
   const dash = (fillPct / 100) * C;
 
+  // 圆环颜色按 grade
+  // grade===null 时 (D0 失败 / 老 run): 用旧渐变
+  const arcColor: string = (() => {
+    if (grade === "A") return "oklch(0.55 0.12 175)";
+    if (grade === "B") return "url(#at-dial-grad-b)";
+    if (grade === "C") return "var(--terra)";
+    if (grade === "D") return "oklch(0.42 0.18 30)";
+    return "url(#at-dial-grad)"; // fallback (null)
+  })();
+
   return (
-    <div style={{ position: "relative", width: 200, height: 200, margin: "0 auto" }}>
-      <svg viewBox="0 0 200 200" width={200} height={200}>
-        <defs>
-          <linearGradient id="at-dial-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="oklch(0.65 0.16 35)" />
-            <stop offset="100%" stopColor="oklch(0.50 0.18 25)" />
-          </linearGradient>
-          <filter id="at-dial-glow">
-            <feGaussianBlur stdDeviation="3" />
-          </filter>
-        </defs>
-        <circle cx="100" cy="100" r={R} fill="none" stroke="oklch(0.92 0.012 75)" strokeWidth="12" />
-        <circle
-          cx="100" cy="100" r={R}
-          fill="none"
-          stroke="url(#at-dial-grad)"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${C}`}
-          transform="rotate(-90 100 100)"
-          filter="url(#at-dial-glow)"
-        />
-      </svg>
-      <div style={{
-        position: "absolute", inset: 0,
-        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-        fontFamily: "var(--font-display)",
-      }}>
+    <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}>
+      {/* 圆环 */}
+      <div style={{ position: "relative", width: 200, height: 200 }}>
+        <svg viewBox="0 0 200 200" width={200} height={200}>
+          <defs>
+            {/* fallback gradient (旧 run / grade=null) */}
+            <linearGradient id="at-dial-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="oklch(0.65 0.16 35)" />
+              <stop offset="100%" stopColor="oklch(0.50 0.18 25)" />
+            </linearGradient>
+            {/* B 级: sage → terra 渐变 */}
+            <linearGradient id="at-dial-grad-b" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="oklch(0.55 0.12 175)" />
+              <stop offset="100%" stopColor="oklch(0.55 0.16 35)" />
+            </linearGradient>
+            <filter id="at-dial-glow">
+              <feGaussianBlur stdDeviation="3" />
+            </filter>
+          </defs>
+          <circle cx="100" cy="100" r={R} fill="none" stroke="oklch(0.92 0.012 75)" strokeWidth="12" />
+          <circle
+            cx="100" cy="100" r={R}
+            fill="none"
+            stroke={arcColor}
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${C}`}
+            transform="rotate(-90 100 100)"
+            filter="url(#at-dial-glow)"
+          />
+        </svg>
         <div style={{
-          fontSize: 72, lineHeight: 1, fontWeight: 400, letterSpacing: "-0.04em",
-          fontVariantNumeric: "tabular-nums", color: "var(--ink)",
-        }}>{totalIssues}</div>
-        <div style={{
-          fontSize: 13, color: "var(--ink-3)", marginTop: 4,
-          fontFamily: "var(--font-sans)", fontStyle: "normal", letterSpacing: "0.04em",
-        }}>项问题</div>
-        {gradeFromHolistic && (
-          <div style={{
-            fontSize: 22, fontStyle: "italic", color: "var(--terra)",
-            marginTop: 6, lineHeight: 1,
-          }}>{gradeFromHolistic} 级</div>
-        )}
+          position: "absolute", inset: 0,
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+          fontFamily: "var(--font-display)",
+        }}>
+          {score !== null ? (
+            <>
+              {/* 新 run: 显示 finalScore */}
+              <div style={{
+                fontSize: 66, lineHeight: 1, fontWeight: 400, letterSpacing: "-0.04em",
+                fontVariantNumeric: "tabular-nums", color: "var(--ink)",
+              }}>{score}</div>
+              <div style={{
+                fontSize: 13, color: "var(--ink-3)", marginTop: 2,
+                fontFamily: "var(--font-sans)", fontStyle: "normal", letterSpacing: "0.04em",
+              }}>/100</div>
+              {grade !== null && (
+                <div style={{
+                  fontSize: 22, fontStyle: "italic", color:
+                    grade === "A" ? "oklch(0.55 0.12 175)"
+                    : grade === "B" ? "oklch(0.55 0.14 60)"
+                    : grade === "D" ? "oklch(0.42 0.18 30)"
+                    : "var(--terra)",
+                  marginTop: 4, lineHeight: 1,
+                }}>{grade} 级</div>
+              )}
+            </>
+          ) : (
+            <>
+              {/* 老 run fallback: 显示 issue 总数 */}
+              <div style={{
+                fontSize: 72, lineHeight: 1, fontWeight: 400, letterSpacing: "-0.04em",
+                fontVariantNumeric: "tabular-nums", color: "var(--ink)",
+              }}>{totalIssues}</div>
+              <div style={{
+                fontSize: 13, color: "var(--ink-3)", marginTop: 4,
+                fontFamily: "var(--font-sans)", fontStyle: "normal", letterSpacing: "0.04em",
+              }}>项问题</div>
+              {grade !== null && (
+                <div style={{
+                  fontSize: 22, fontStyle: "italic", color: "var(--terra)",
+                  marginTop: 6, lineHeight: 1,
+                }}>{grade} 级</div>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      {/* D0 失败 banner: grade===null 且 score 不为 null 时显示 */}
+      {score !== null && grade === null && (
+        <div style={{
+          marginTop: 8, fontSize: 11.5, color: "var(--terra)",
+          background: "var(--terra-soft)",
+          border: "1px solid oklch(0.86 0.06 30)",
+          borderRadius: "var(--r-md)", padding: "5px 10px",
+          textAlign: "center",
+        }}>
+          综述模型未生成报告,仅显示数值检测结果
+        </div>
+      )}
+
+      {/* 扣分溯源行 — BreakdownBar 下方 (breakdown 存在时, grade!==null 时才显示) */}
+      {breakdown && grade !== null && (
+        <>
+          <div style={{
+            marginTop: 14, fontFamily: "var(--font-mono)", fontSize: 11.5,
+            color: "var(--ink-3)", letterSpacing: "0.02em", textAlign: "center",
+          }}>
+            质量 {breakdown.quality} − 完整度 {breakdown.completenessPenalty}{" "}
+            {breakdown.adjust >= 0 ? "+" : "−"} LLM {Math.abs(breakdown.adjust)}
+          </div>
+          <div style={{
+            marginTop: 4, fontFamily: "var(--font-mono)", fontSize: 11,
+            color: "var(--ink-3)", letterSpacing: "0.02em", textAlign: "center", opacity: 0.7,
+          }}>
+            每需求加权缺陷 {breakdown.WDD}
+            {breakdown.densityDisabled && " · 未识别需求分组"}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -537,10 +632,18 @@ export function ReportView({
   adoptionRate,
   prevTotalIssues,
   runVersion,
+  runScore,
+  runGrade,
+  runBreakdown,
 }: Props) {
-  const high = useCountUp(report.meta.severity_counts.high);
-  const mid = useCountUp(report.meta.severity_counts.mid);
-  const low = useCountUp(report.meta.severity_counts.low);
+  // D0 优先：在 hook 调用前先算出 D0 计数，供 useCountUp 使用
+  const _d0ItemsEarly = holisticReport?.themes.flatMap((t) => t.items) ?? [];
+  const _d0HighEarly = _d0ItemsEarly.filter((i) => i.severity === "high").length;
+  const _d0MidEarly  = _d0ItemsEarly.filter((i) => i.severity === "mid").length;
+  const _d0LowEarly  = _d0ItemsEarly.filter((i) => i.severity === "low").length;
+  const high = useCountUp(_d0ItemsEarly.length > 0 ? _d0HighEarly : report.meta.severity_counts.high);
+  const mid  = useCountUp(_d0ItemsEarly.length > 0 ? _d0MidEarly  : report.meta.severity_counts.mid);
+  const low  = useCountUp(_d0ItemsEarly.length > 0 ? _d0LowEarly  : report.meta.severity_counts.low);
 
   const [sevFilter, setSevFilter] = React.useState<Severity | null>(null);
   const [midLowOpen, setMidLowOpen] = React.useState(false);
@@ -563,15 +666,26 @@ export function ReportView({
     }
   }
 
+  // D0 issue 计数（D1 已移除后 detection_report 里没有 issue，用 holistic_report 作为主数据源）
+  const d0Items = React.useMemo(
+    () => holisticReport?.themes.flatMap((t) => t.items) ?? [],
+    [holisticReport],
+  );
+  const d0High = d0Items.filter((i) => i.severity === "high").length;
+  const d0Mid  = d0Items.filter((i) => i.severity === "mid").length;
+  const d0Low  = d0Items.filter((i) => i.severity === "low").length;
+
   // 用去重后的 issue 数据(allIssues 已按 id dedup), 替代 report.meta.total_issues
-  // 否则: report.meta.total_issues 由后端按 group + global 简单求和, 跟前端去重显示不一致
-  const totalIssues = issues.length;
-  const dedupSeverityCounts = {
-    high: highIssues.length,
-    mid: midIssues.length,
-    low: lowIssues.length,
-  };
-  const groupCount = report.requirement_groups.length;
+  // D1 移除后 issues 为空，totalIssues 以 D0 为准
+  const d1IssueCount = issues.length;
+  const totalIssues = d0Items.length > 0 ? d0Items.length : d1IssueCount;
+  const dedupSeverityCounts = d0Items.length > 0
+    ? { high: d0High, mid: d0Mid, low: d0Low }
+    : { high: highIssues.length, mid: midIssues.length, low: lowIssues.length };
+
+  const groupCount = holisticReport
+    ? holisticReport.themes.filter((t) => /需求\s*\d+/.test(t.title)).length
+    : report.requirement_groups.length;
   const llmCalls = report.meta.llm_calls;
 
   // 圆环等级跟「总评」用同一个数据源 — 从 holistic.closing 抽出 X 级,前后端两处一致
@@ -582,13 +696,13 @@ export function ReportView({
   const visibleLowIssues = sevFilter === null || sevFilter === "low" ? lowIssues : [];
 
   const maxCount = Math.max(
-    report.meta.severity_counts.high,
-    report.meta.severity_counts.mid,
-    report.meta.severity_counts.low,
+    dedupSeverityCounts.high,
+    dedupSeverityCounts.mid,
+    dedupSeverityCounts.low,
     1,
   );
 
-  /* ---- empty report ---- */
+  /* ---- empty report: D0 和 D1 都没有 issue 才显示空态 ---- */
   if (totalIssues === 0) {
     return (
       <main>
@@ -700,11 +814,13 @@ export function ReportView({
           <div style={{ position: "absolute", top: 14, left: 18 }}><Sprig size={16} /></div>
           <div className="at-card-eyebrow" style={{ alignSelf: "flex-start" }}>OVERALL · 综合评分</div>
           <ScoreDial
+            score={runScore ?? null}
+            grade={runGrade ?? extractGradeFromHolistic(holisticReport?.closing) ?? null}
+            breakdown={runBreakdown?.breakdown ?? null}
             totalIssues={totalIssues}
             highCount={dedupSeverityCounts.high}
             midCount={dedupSeverityCounts.mid}
             lowCount={dedupSeverityCounts.low}
-            gradeFromHolistic={gradeFromHolistic}
           />
           {runVersion && runVersion > 1 && prevTotalIssues != null && (
             <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--ink-3)", textAlign: "center" }}>
@@ -722,9 +838,9 @@ export function ReportView({
         <div className="at-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="at-card-eyebrow">BREAKDOWN · 严重度</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <BreakdownBar label="需修正" value={report.meta.severity_counts.high} maxVal={maxCount} cls="high" />
-            <BreakdownBar label="建议修改" value={report.meta.severity_counts.mid} maxVal={maxCount} cls="mid" />
-            <BreakdownBar label="可优化" value={report.meta.severity_counts.low} maxVal={maxCount} cls="low" />
+            <BreakdownBar label="需修正" value={dedupSeverityCounts.high} maxVal={maxCount} cls="high" />
+            <BreakdownBar label="建议修改" value={dedupSeverityCounts.mid} maxVal={maxCount} cls="mid" />
+            <BreakdownBar label="可优化" value={dedupSeverityCounts.low} maxVal={maxCount} cls="low" />
           </div>
           <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "8px 0 4px" }} />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, alignItems: "baseline" }}>

@@ -25,6 +25,7 @@ import { CompareShell } from "./CompareShell";
 import { SolutionAttachSection } from "@/components/business/SolutionAttachSection";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
+import type { ScoreBreakdown } from "@/lib/domain/scoring";
 
 export const metadata = {
   title: "检测报告 · doc-scorer",
@@ -62,6 +63,9 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
       high_count: true,
       adoption_rate: true,
       prev_run_id: true,
+      score: true,
+      grade: true,
+      score_breakdown: true,
       file: { select: { filename: true, uploaded_at: true } },
       cases: {
         take: 1,
@@ -167,6 +171,9 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               adoptionRate={run.adoption_rate ?? null}
               prevTotalIssues={prevTotalIssues}
               runVersion={runVersion}
+              runScore={run.score ?? null}
+              runGrade={run.grade ?? null}
+              runBreakdown={(run.score_breakdown as unknown as ScoreBreakdown | null) ?? null}
             />
             {/* 版本对比 shell (有 compareWith 参数且拉到 compareRun 才显示) */}
             {compareReport && compareRun && (
