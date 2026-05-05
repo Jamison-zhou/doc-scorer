@@ -11,10 +11,13 @@
  *   - SWR 重拉:每次 outcome chip / search / pageSize 变化触发
  *
  * Phase A 不做服务端 sort 切换 (created_at desc 固定);Phase B 加。
+ * #14 行支持中键 / Cmd+Click / Ctrl+Click 新 tab 打开
+ * #13 筛选状态同步到 URL query string
  */
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { CaseCreateModal } from "./CaseCreateModal";
@@ -78,16 +81,42 @@ interface Props {
 }
 
 export function CaseList({ initial, initialTotal, counts }: Props) {
-  const [outcomeFilter, setOutcomeFilter] = React.useState<Outcome | "all">("all");
-  const [search, setSearch] = React.useState("");
-  const [searchDebounced, setSearchDebounced] = React.useState("");
-  const [hasSolution, setHasSolution] = React.useState<"all" | "yes" | "no">("all");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // #13 从 URL 初始化筛选状态
+  const initOutcome = (): Outcome | "all" => {
+    const v = searchParams.get("outcome");
+    if (v === "draft" || v === "standard" || v === "custom" || v === "failed") return v;
+    return "all";
+  };
+  const initHasSolution = (): "all" | "yes" | "no" => {
+    const v = searchParams.get("hasSol");
+    if (v === "yes" || v === "no") return v;
+    return "all";
+  };
+
+  const [outcomeFilter, setOutcomeFilter] = React.useState<Outcome | "all">(initOutcome);
+  const [search, setSearch] = React.useState(searchParams.get("q") ?? "");
+  const [searchDebounced, setSearchDebounced] = React.useState(searchParams.get("q") ?? "");
+  const [hasSolution, setHasSolution] = React.useState<"all" | "yes" | "no">(initHasSolution);
   const [createOpen, setCreateOpen] = React.useState(false);
 
   React.useEffect(() => {
     const t = setTimeout(() => setSearchDebounced(search.trim()), 250);
     return () => clearTimeout(t);
   }, [search]);
+
+  // #13 筛选变化时同步 URL (replace 不入 history)
+  React.useEffect(() => {
+    const qs = new URLSearchParams();
+    if (outcomeFilter !== "all") qs.set("outcome", outcomeFilter);
+    if (searchDebounced) qs.set("q", searchDebounced);
+    if (hasSolution !== "all") qs.set("hasSol", hasSolution);
+    const qstr = qs.toString();
+    router.replace(qstr ? `?${qstr}` : "?", { scroll: false });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outcomeFilter, searchDebounced, hasSolution]);
 
   // 拼 query
   const qs = new URLSearchParams();
@@ -220,11 +249,27 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
                 </td>
               </tr>
             ) : (
-              items.map((r) => (
-                <tr key={r.id}>
+              items.map((r) => {
+                const detailHref = `/admin/cases/${r.id}`;
+                return (
+                <tr
+                  key={r.id}
+                  style={{ cursor: "pointer" }}
+                  onClick={(e) => {
+                    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                      window.open(detailHref, "_blank");
+                    } else {
+                      router.push(detailHref);
+                    }
+                  }}
+                  onAuxClick={(e) => {
+                    if (e.button === 1) window.open(detailHref, "_blank");
+                  }}
+                >
                   <td>
                     <Link
                       href={`/admin/cases/${r.id}`}
+                      onClick={(e) => e.stopPropagation()}
                       style={{ color: "var(--ink)", textDecoration: "none", fontWeight: 500 }}
                     >
                       {r.title}
@@ -254,7 +299,8 @@ export function CaseList({ initial, initialTotal, counts }: Props) {
                     {r.reviewer?.name ?? <span style={{ color: "var(--ink-4)" }}>—</span>}
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

@@ -10,13 +10,13 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:standards");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 
@@ -45,7 +45,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
 }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:standards");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 

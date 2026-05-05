@@ -17,7 +17,14 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Avatar } from "./Avatar";
 
-type Role = "presales" | "product" | "admin";
+type Role =
+  | "presales"
+  | "product"
+  | "product_new"
+  | "region_pm"
+  | "standards_pm"
+  | "director"
+  | "admin";
 
 interface UserData {
   id: string;
@@ -31,7 +38,15 @@ interface UserData {
   created_at: Date;
 }
 
-const ROLE_LABEL: Record<Role, string> = { admin: "管理员", product: "产品", presales: "售前" };
+const ROLE_LABEL: Record<Role, string> = {
+  admin: "管理员",
+  product: "产品",
+  product_new: "产品 (新人)",
+  region_pm: "大区 PM",
+  standards_pm: "标准化 PM",
+  director: "产品总监",
+  presales: "售前",
+};
 
 interface Props {
   user: UserData;

@@ -18,7 +18,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import { createLLMFromActiveConfig } from "@/lib/platform/llm";
 import { runRequirementsBreakdown } from "@/lib/domain/requirementsBreakdown";
@@ -26,7 +26,7 @@ import { runRequirementsBreakdown } from "@/lib/domain/requirementsBreakdown";
 type RouteCtx = { params: Promise<{ id: string }> };
 
 export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:cases");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 

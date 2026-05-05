@@ -26,7 +26,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { Prisma } from "@/lib/generated/prisma";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import {
   caseCreateSchema,
@@ -34,7 +34,7 @@ import {
 } from "@/lib/domain/cases/schemas";
 
 export async function GET(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:cases");
   if (!a.ok) return a.response;
 
   const url = new URL(req.url);
@@ -112,7 +112,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:cases");
   if (!a.ok) return a.response;
 
   let body: unknown;

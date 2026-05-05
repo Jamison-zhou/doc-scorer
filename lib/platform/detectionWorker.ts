@@ -53,6 +53,9 @@ import {
 import type { DetectionJob } from "./queue";
 import { notifyAdmin } from "./notifier";
 import { llmTokenBucket, type TokenBucket } from "./rateLimit";
+import { computeAdoptionRate } from "@/lib/domain/issueDiff";
+import type { DetectionReport } from "@/lib/domain/types";
+import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 
 export interface ProcessDetectionJobOptions {
   /**
@@ -127,7 +130,7 @@ export async function processDetectionJob(
   // Step 1:queued → running
   await db.detectionRun.update({
     where: { id: job.runId },
-    data: { status: "running", started_at: new Date() },
+    data: { status: "running", started_at: new Date(), stage: "extracting" },
   });
 
   try {
@@ -146,6 +149,12 @@ export async function processDetectionJob(
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
     const llm = bindLLMToRun(baseLlm, job.runId, bucket);
 
+    // stage → d0_holistic (D0 综述 LLM 慢调用,P50 ~30s)
+    await db.detectionRun.update({
+      where: { id: job.runId },
+      data: { stage: "d0_holistic" },
+    });
+
     // Step 6:跑 P5 简化 pipeline (D1 数值规则 + D0 综述 + 多模态图)
     const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm, {
       images: parsed.images?.map((i) => ({ contentType: i.contentType, dataBase64: i.dataBase64 })),
@@ -158,11 +167,28 @@ export async function processDetectionJob(
       _sum: { tokens_input: true, tokens_output: true },
     });
 
+    // Step 8a:#C 采纳率 — 查找同 user + 同 filename 的上一次 completed run
+    const prevRunResult = await findPrevCompletedRun(job.userId, file.filename, job.runId);
+    let adoptionRate: number | null = null;
+    let prevRunId: string | null = null;
+
+    if (prevRunResult && prevRunResult.detection_report) {
+      try {
+        const prevReport = prevRunResult.detection_report as unknown as DetectionReport;
+        adoptionRate = computeAdoptionRate(prevReport, report);
+        prevRunId = prevRunResult.id;
+      } catch (e) {
+        // 采纳率计算失败不阻断主流程
+        console.warn(`[detectionWorker] adoption_rate compute failed for run=${job.runId}:`, e);
+      }
+    }
+
     // Step 8:running → completed,写扁平 meta 字段
     await db.detectionRun.update({
       where: { id: job.runId },
       data: {
         status: "completed",
+        stage: "completed",
         completed_at: new Date(),
         // Prisma Json 列接受任意 serializable 对象
         detection_report: report as unknown as object,
@@ -179,8 +205,14 @@ export async function processDetectionJob(
         ...(holisticReport
           ? { holistic_report: holisticReport as unknown as object }
           : {}),
+        // #C 采纳率追踪
+        ...(prevRunId !== null ? { prev_run_id: prevRunId } : {}),
+        ...(adoptionRate !== null ? { adoption_rate: adoptionRate } : {}),
       },
     });
+
+    // Step 8b:#A 个人化反馈 — 增量更新 UserPattern
+    await updateUserPatterns(job.userId, holisticReport);
 
     // Step 9:lint 通过自动归档为 ProjectCase(draft)
     // P5 简化后判据更新:
@@ -222,6 +254,7 @@ export async function processDetectionJob(
       where: { id: job.runId },
       data: {
         status: "failed",
+        stage: "failed",
         completed_at: new Date(),
         error_message: `${stage}: ${msg}`,
       },
@@ -234,4 +267,73 @@ export async function processDetectionJob(
     });
     // 不 re-throw — queue 框架不需要再处理(handler 自己已写 DB.status=failed)
   }
+}
+
+/**
+ * #C 查找同 user + 同 filename 的最近一次 completed run (排除当前 run)。
+ * 用于计算采纳率。
+ */
+async function findPrevCompletedRun(
+  userId: string,
+  filename: string,
+  currentRunId: string,
+): Promise<{ id: string; detection_report: unknown } | null> {
+  const prev = await db.detectionRun.findFirst({
+    where: {
+      user_id: userId,
+      status: "completed",
+      id: { not: currentRunId },
+      file: { filename },
+    },
+    orderBy: { completed_at: "desc" },
+    select: { id: true, detection_report: true },
+  });
+  return prev ?? null;
+}
+
+/**
+ * #A 增量更新 UserPattern。
+ * 对 holisticReport.themes[].items[].title 所属 theme title 作为 category。
+ * TODO: prev_30d_count 滑动窗口由 cron 每天扫一次维护,当前只更新 hit_count / last_30d_count。
+ */
+async function updateUserPatterns(
+  userId: string,
+  holisticReport: HolisticReviewReport | null,
+): Promise<void> {
+  if (!holisticReport) return;
+
+  // 以 theme title 作为 category (跨 detector 的维度标签)
+  const categories = holisticReport.themes
+    .filter((t) => t.items.length > 0)
+    .map((t) => t.title);
+
+  if (categories.length === 0) return;
+
+  const now = new Date();
+
+  await Promise.all(
+    categories.map(async (category) => {
+      try {
+        await db.userPattern.upsert({
+          where: { user_id_category: { user_id: userId, category } },
+          create: {
+            user_id: userId,
+            category,
+            hit_count: 1,
+            last_30d_count: 1,
+            prev_30d_count: 0,
+            last_seen_at: now,
+          },
+          update: {
+            hit_count: { increment: 1 },
+            last_30d_count: { increment: 1 },
+            last_seen_at: now,
+          },
+        });
+      } catch (e) {
+        // UserPattern 写入失败不阻断主流程
+        console.warn(`[detectionWorker] UserPattern upsert failed for user=${userId} category=${category}:`, e);
+      }
+    }),
+  );
 }

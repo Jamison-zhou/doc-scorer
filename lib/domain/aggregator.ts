@@ -57,10 +57,6 @@ export function aggregateReport(
       llm_calls: meta.llm_calls,
       detector_versions: {
         D1_numeric_consistency: "v1.0",
-        D4_vague_word: "v1.0",
-        D6_device_spec: "v1.0",
-        D10_empty_reason: "v1.0",
-        // P2 加 D2/D3/D5/D7
       },
     },
   };

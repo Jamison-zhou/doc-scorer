@@ -58,6 +58,59 @@ const { auth } = NextAuth(authConfig);
 const PUBLIC_PATHS = ["/login", "/register", "/api/auth"];
 const ADMIN_PREFIXES = ["/admin", "/api/admin"];
 
+/**
+ * 路径 → 权限映射 (RBAC).
+ * 路径前缀匹配第一个命中的规则; 只检查 admin 区路径.
+ * 业务端路径只需登录(不在此映射, 走 admin 之外的"已登录放行").
+ *
+ * 注: action:* 类权限(导出/删除等)在具体 route handler 内调 requirePermission 校验,
+ * middleware 只兜底"模块入口"权限.
+ */
+const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
+  // Phase 3 待加的 5 角色化模块(占位,目前可能 404,加上权限映射方便后续上线)
+  { prefix: "/admin/overview", permission: "module:overview" },
+  { prefix: "/admin/region", permission: "module:region" },
+  { prefix: "/admin/standards", permission: "module:standards" },
+  { prefix: "/admin/onboarding", permission: "module:onboarding" },
+  { prefix: "/admin/ops", permission: "module:ops" },
+  // 现有功能模块
+  { prefix: "/admin/cases", permission: "module:cases" },
+  { prefix: "/admin/runlogs", permission: "module:runlogs" },
+  { prefix: "/admin/samples", permission: "module:samples" },
+  { prefix: "/admin/roster", permission: "module:roster" },
+  { prefix: "/admin/users", permission: "module:users" },
+  { prefix: "/admin/llm", permission: "module:llm" },
+  { prefix: "/admin/snapshots", permission: "module:snapshots" },
+  { prefix: "/admin/usage", permission: "module:usage" },
+  { prefix: "/admin/maintenance", permission: "module:maintenance" },
+  { prefix: "/admin/permissions", permission: "action:permission_manage" },
+  { prefix: "/admin/standard-modules", permission: "module:standards" },
+  // API 路由按对应 module 映射
+  { prefix: "/api/admin/cases", permission: "module:cases" },
+  { prefix: "/api/admin/runlogs", permission: "module:runlogs" },
+  { prefix: "/api/admin/samples", permission: "module:samples" },
+  { prefix: "/api/admin/roster", permission: "module:roster" },
+  { prefix: "/api/admin/users", permission: "module:users" },
+  { prefix: "/api/admin/llm", permission: "module:llm" },
+  { prefix: "/api/admin/snapshots", permission: "module:snapshots" },
+  { prefix: "/api/admin/usage", permission: "module:usage" },
+  { prefix: "/api/admin/maintenance", permission: "module:maintenance" },
+  { prefix: "/api/admin/permissions", permission: "action:permission_manage" },
+  { prefix: "/api/admin/pattern-candidates", permission: "module:standards" },
+  { prefix: "/api/admin/standard-modules", permission: "module:standards" },
+  { prefix: "/api/admin/sidebar-counts", permission: "module:overview" },
+  { prefix: "/api/admin/search", permission: "module:overview" },
+];
+
+function getRequiredPermission(pathname: string): string | null {
+  for (const rule of ADMIN_PATH_PERMISSIONS) {
+    if (pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`)) {
+      return rule.permission;
+    }
+  }
+  return null;
+}
+
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -79,13 +132,46 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // 4. admin 路由：必须 role=admin
-  if (
-    ADMIN_PREFIXES.some(
-      (p) => pathname === p || pathname.startsWith(`${p}/`),
-    )
-  ) {
-    if (session.user.role !== "admin") {
+  // 4. admin 路由权限校验
+  const isAdminPath = ADMIN_PREFIXES.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
+  if (isAdminPath) {
+    const userPerms = (session.user.permissions ?? []) as string[];
+    const requiredPerm = getRequiredPermission(pathname);
+
+    // /admin 根路径 → 任何已登录有 admin 区任意 module 权限的用户都可访问(分发器)
+    if (pathname === "/admin") {
+      const hasAnyAdminAccess = userPerms.some((p) => p.startsWith("module:"));
+      if (!hasAnyAdminAccess) {
+        if (pathname.startsWith("/api/")) {
+          return NextResponse.json(
+            { error: "FORBIDDEN", message: "无权访问 admin 区" },
+            { status: 403 },
+          );
+        }
+        return new NextResponse("Forbidden", { status: 403 });
+      }
+      return NextResponse.next();
+    }
+
+    // 具体路径必须有对应权限(找不到映射 → fallback 到 admin role 兜底)
+    const allowed = requiredPerm
+      ? userPerms.includes(requiredPerm)
+      : session.user.role === "admin";
+
+    if (!allowed) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          {
+            error: "FORBIDDEN",
+            message: requiredPerm
+              ? `缺少权限: ${requiredPerm}`
+              : "无权访问",
+          },
+          { status: 403 },
+        );
+      }
       return new NextResponse("Forbidden", { status: 403 });
     }
   }

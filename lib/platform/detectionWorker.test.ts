@@ -27,7 +27,10 @@ vi.mock("./db", () => {
     db: {
       detectionRun: {
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         findMany: vi.fn(),
+        findFirst: vi.fn().mockResolvedValue(null), // #C: 默认无上一版 run
+        findUnique: vi.fn().mockResolvedValue(null), // 用于 prev run total_issues 查询
       },
       uploadedFile: {
         findUnique: vi.fn(),
@@ -38,6 +41,9 @@ vi.mock("./db", () => {
       },
       projectCase: {
         create: vi.fn(),
+      },
+      userPattern: {
+        upsert: vi.fn().mockResolvedValue({}), // #A
       },
     },
   };
@@ -198,15 +204,22 @@ describe("processDetectionJob — 成功流程", () => {
       tokenBucket: bucket,
     });
 
-    // 第一次 update:status=running + started_at
-    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    // 第一次 update:status=running + started_at + stage=extracting
+    // 第二次 update:stage=d0_holistic (进度透明化 backlog #8 新增)
+    // 第三次 update:status=completed + 全部扁平 meta
+    expect(mockUpdate).toHaveBeenCalledTimes(3);
     const firstCall = mockUpdate.mock.calls[0][0];
     expect(firstCall.where).toEqual({ id: JOB.runId });
     expect(firstCall.data.status).toBe("running");
     expect(firstCall.data.started_at).toBeInstanceOf(Date);
+    expect(firstCall.data.stage).toBe("extracting");
 
-    // 第二次 update:status=completed + 全部扁平 meta
-    const secondCall = mockUpdate.mock.calls[1][0];
+    // 第二次 update:中间阶段更新
+    const stageCall = mockUpdate.mock.calls[1][0];
+    expect(stageCall.data.stage).toBe("d0_holistic");
+
+    // 第三次 update:status=completed + 全部扁平 meta
+    const secondCall = mockUpdate.mock.calls[2][0];
     expect(secondCall.data.status).toBe("completed");
     expect(secondCall.data.completed_at).toBeInstanceOf(Date);
     expect(secondCall.data.total_issues).toBe(3);
@@ -313,8 +326,8 @@ describe("processDetectionJob — 成功流程", () => {
         tokenBucket: bucket,
       });
 
-      // 仍然 completed
-      expect(mockUpdate.mock.calls[1][0].data.status).toBe("completed");
+      // 仍然 completed (第三次 update,第二次为 d0_holistic stage 更新)
+      expect(mockUpdate.mock.calls[2][0].data.status).toBe("completed");
       // 错误被 log 了一次
       expect(errSpy).toHaveBeenCalled();
     } finally {
@@ -383,18 +396,20 @@ describe("processDetectionJob — 失败路径(永不 throw)", () => {
       tokenBucket: bucket,
     });
 
-    const failedUpdate = mockUpdate.mock.calls[1][0];
+    // update calls: [0]=running+extracting, [1]=d0_holistic, [2]=failed
+    const failedUpdate = mockUpdate.mock.calls[2][0];
     expect(failedUpdate.data.status).toBe("failed");
     expect(failedUpdate.data.error_message).toMatch(/^pipeline:.*LLM extract failed/);
     expect(mockNotify).toHaveBeenCalledTimes(1);
   });
 
   it("handler 永不 throw — 即使 DB.update 在 catch 内也炸,handler 仍 resolve", async () => {
-    // 第一次 update(running)成功,pipeline 抛,catch 内的 update(failed)再炸
+    // update 顺序: [running+extracting], [d0_holistic], pipeline 抛, [failed] 再炸
     mockPipeline.mockRejectedValue(new Error("pipeline boom"));
-    mockUpdate.mockImplementationOnce(async () => ({})); // running 成功
+    mockUpdate.mockImplementationOnce(async () => ({})); // running+extracting 成功
+    mockUpdate.mockImplementationOnce(async () => ({})); // d0_holistic 成功
     mockUpdate.mockImplementationOnce(async () => {
-      throw new Error("failed update boom");
+      throw new Error("failed update boom");              // failed update 炸
     });
     const bucket = makeNoopBucket();
     const client = makeMockClient();
@@ -449,9 +464,9 @@ describe("queueBootstrap — restart recovery + idempotent", () => {
     expect(enqueueSpy).toHaveBeenCalledTimes(3);
     expect(enqueueSpy.mock.calls[0][0]).toEqual({ runId: "stale-1", userId: "u", fileId: "f1" });
     expect(enqueueSpy.mock.calls[2][0]).toEqual({ runId: "stale-3", userId: "u", fileId: "f3" });
-    // findMany 用了正确 where
+    // findMany 用了正确 where (现在重置 running 后只查 queued)
     const findManyArg = mockFindMany.mock.calls[0][0];
-    expect(findManyArg.where.status.in).toEqual(["queued", "running"]);
+    expect(findManyArg.where.status).toEqual("queued");
   });
 
   it("restoreFromDb:无 stale row → 0 enqueue", async () => {

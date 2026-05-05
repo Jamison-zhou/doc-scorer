@@ -185,6 +185,10 @@ function tomorrowUtcStart(now: Date = new Date()): Date {
 /**
  * 检查用户今日检测请求是否仍在配额内。
  *
+ * 并发安全:用 PG advisory xact lock 保证"检查 + 计数"原子性。
+ * `pg_advisory_xact_lock` 在事务结束时自动释放,同一 userId hash 的
+ * 并发请求会串行化,避免竞态漏算。
+ *
  * 不是"自增"——计数源是真实 DetectionRun 行,本函数只读不写。
  * Task 12 POST /api/detect 入队前调用,allowed=false 时返回 429 +
  * resetAt header 让客户端知道何时重试。
@@ -192,34 +196,41 @@ function tomorrowUtcStart(now: Date = new Date()): Date {
  * user 不存在 → allowed=false(防御性,正常路径已被 middleware 拦掉)。
  */
 export async function checkUserDailyQuota(userId: string): Promise<QuotaCheckResult> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { daily_quota: true },
-  });
   const start = todayUtcStart();
   const reset = tomorrowUtcStart();
 
-  if (!user) {
-    return { allowed: false, used: 0, limit: 0, resetAt: reset };
-  }
+  return db.$transaction(async (tx) => {
+    // 用 hashtextextended 把 cuid 字符串映射为 bigint,作为 advisory lock key。
+    // pg_advisory_xact_lock 在事务结束时自动释放,保证"查配额 + 计数"的原子性。
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`;
 
-  const limit = user.daily_quota ?? DEFAULT_DAILY_QUOTA;
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { daily_quota: true },
+    });
 
-  // 计数:今日(UTC)上传的文件所触发的 detection run 数。
-  // 见文件头注释关于为何走 file.uploaded_at 而不是 DetectionRun 自身字段。
-  const used = await db.detectionRun.count({
-    where: {
-      user_id: userId,
-      file: { uploaded_at: { gte: start } },
-    },
+    if (!user) {
+      return { allowed: false, used: 0, limit: 0, resetAt: reset };
+    }
+
+    const limit = user.daily_quota ?? DEFAULT_DAILY_QUOTA;
+
+    // 计数:今日(UTC)上传的文件所触发的 detection run 数。
+    // 见文件头注释关于为何走 file.uploaded_at 而不是 DetectionRun 自身字段。
+    const used = await tx.detectionRun.count({
+      where: {
+        user_id: userId,
+        file: { uploaded_at: { gte: start } },
+      },
+    });
+
+    return {
+      allowed: used < limit,
+      used,
+      limit,
+      resetAt: reset,
+    };
   });
-
-  return {
-    allowed: used < limit,
-    used,
-    limit,
-    resetAt: reset,
-  };
 }
 
 // 测试 only:导出常量便于断言

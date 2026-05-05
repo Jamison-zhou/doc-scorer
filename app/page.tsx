@@ -12,6 +12,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
 import { TopNav } from "@/components/business/TopNav";
 import { Dropzone } from "./Dropzone";
 import { HistoryList, type HistoryRun } from "./HistoryList";
@@ -67,7 +68,10 @@ export default async function HomePage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const runs = await loadRecentRuns(session.user.id);
+  const [runs, quota] = await Promise.all([
+    loadRecentRuns(session.user.id),
+    checkUserDailyQuota(session.user.id),
+  ]);
 
   return (
     <>
@@ -75,6 +79,7 @@ export default async function HomePage() {
         userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
+        quota={{ used: quota.used, limit: quota.limit, remaining: Math.max(0, quota.limit - quota.used) }}
       />
       <main
         style={{

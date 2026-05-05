@@ -7,16 +7,18 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 const schema = z.object({
   action: z.enum(["gc_files", "purge_traces", "purge_login_attempts", "gc_orphan_solutions"]),
   days: z.number().int().min(1).max(365).default(30),
+  // 防误删:破坏性操作必须带 confirm: true,前端弹窗确认后才传
+  confirm: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("action:maintenance_purge");
   if (!a.ok) return a.response;
   let body: unknown;
   try { body = await req.json(); } catch {
@@ -26,11 +28,23 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT", message: parsed.error.issues[0]?.message }, { status: 400 });
   }
-  const { action, days } = parsed.data;
+  const { action, days, confirm } = parsed.data;
   const cutoff = new Date(Date.now() - days * 86_400_000);
   const operator = a.session.user.email ?? a.session.user.name ?? "admin";
 
-  console.warn(`[maintenance] ${action} cutoff=${cutoff.toISOString()} by=${operator}`);
+  // 二次确认:破坏性操作 (purge_*) 必须带 confirm=true 避免误删
+  // 软删 (gc_files / gc_orphan_solutions) 也加同样要求,因为同样不可逆
+  if (!confirm) {
+    return NextResponse.json(
+      {
+        error: "CONFIRM_REQUIRED",
+        message: `破坏性操作需二次确认 (传 confirm: true)。action=${action} 将影响 ${cutoff.toISOString()} 之前的数据。`,
+      },
+      { status: 400 },
+    );
+  }
+
+  console.warn(`[maintenance] CONFIRMED ${action} cutoff=${cutoff.toISOString()} by=${operator}`);
 
   if (action === "gc_files") {
     // 软删超过 days 天的 UploadedFile (deleted_at = now)
@@ -69,7 +83,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 }
 
 export async function GET(): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:maintenance");
   if (!a.ok) return a.response;
 
   // 返当前可清理的统计 (用于页面展示)

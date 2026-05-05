@@ -11,9 +11,13 @@ datasource db {
 }
 
 enum Role {
-  presales
-  product
-  admin
+  presales      // 业务端用户(售前工程师)
+  product       // legacy generic 产品角色 — 默认权限同 director
+  product_new   // R4 新人产品(入职 < 3 月)
+  region_pm     // R2 大区 PM
+  standards_pm  // R3 标准化 PM
+  director      // R1 产品总监
+  admin         // R5 系统管理员
 }
 
 enum DetectionStatus {
@@ -54,12 +58,15 @@ model User {
   phone         String?   @unique
   name          String
   role          Role
+  region        String?   // 大区(R2 region_pm 必填,其他可选). 关联 EmployeeRoster.department 顶级
   password_hash String
   is_active     Boolean   @default(true)
   daily_quota   Int       @default(100)
-  created_at    DateTime  @default(now())
-  last_login_at DateTime?
-  org_id        String?
+  created_at     DateTime  @default(now())
+  last_login_at  DateTime?
+  last_action_at DateTime?
+  onboarded_at   DateTime? // R4 新人完成导览的时间(用于"我的学习进度")
+  org_id         String?
   emailVerified DateTime?
 
   uploaded_files UploadedFile[]
@@ -71,6 +78,7 @@ model User {
   solutions      Solution[]
   reviewed_cases ProjectCase[]
   pattern_reviews PatternCandidate[]
+  user_patterns  UserPattern[]
 }
 
 /// 员工花名册 —— 注册前 admin 录入,用户注册时校验"部门 + 姓名"是否在册
@@ -127,6 +135,42 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+/// 角色 → 权限映射 (RBAC).
+/// 一行 = 一个角色 grant 一个 permission key.
+/// permission 字符串 key:
+///   module:* — 模块入口 (sidebar 显隐 + 路由准入)
+///     overview / region / standards / onboarding / ops
+///     cases / runlogs / samples / roster / users / llm / snapshots / usage / maintenance
+///   action:* — 具体操作 (改/删/导出)
+///     user_create / user_delete / user_reset_password
+///     llm_edit / llm_test / case_export / runlog_export
+///     maintenance_purge / permission_manage
+///
+/// 默认值由 prisma/seed.ts 在初始化时写入.admin 在 /admin/permissions 页可调整.
+model RolePermission {
+  id         String   @id @default(cuid())
+  role       Role
+  permission String
+  granted_at DateTime @default(now())
+  granted_by String   // user.id 谁赋予
+
+  @@unique([role, permission])
+  @@index([role])
+}
+
+/// 权限矩阵改动审计 (谁在什么时候 grant/revoke 了什么)
+model RolePermissionAuditLog {
+  id         String   @id @default(cuid())
+  role       Role
+  permission String
+  action     String   // "grant" | "revoke"
+  actor_id   String   // user.id
+  at         DateTime @default(now())
+
+  @@index([at])
+  @@index([role])
+}
+
 model LoginAttempt {
   id            String   @id @default(cuid())
   email         String
@@ -170,7 +214,11 @@ model DetectionRun {
   detection_report    Json?
   extracted_text      String?         @db.Text  // P5 Phase A: docx 解析后的纯文本,给"Word 批注式"文档视角用
   holistic_report     Json?           // P5 Phase A: D0 全文 LLM 综述报告(主题分组 + 后果论证)
+  stage               String?         // 当前处理阶段 (backlog #8): "extracting"|"d0_holistic"|"d1_numeric"|"rewriting"|"completed"|"failed"
+  stage_progress      Int?            // 阶段内进度 0-100 (当前未使用,预留)
   error_message       String?
+  prev_run_id         String?         // #C 采纳率追踪:上一版同 file 的 run
+  adoption_rate       Float?          // #C 采纳率 0-1,上一版 issue 在本版被解决的比例
 
   user       User            @relation(fields: [user_id], references: [id])
   file       UploadedFile    @relation(fields: [file_id], references: [id])
@@ -196,6 +244,9 @@ model LLMCallTrace {
   called_at     DateTime @default(now())
 
   run DetectionRun @relation(fields: [run_id], references: [id])
+
+  // 用量页 / 概览页按时间范围聚合 (called_at >= since), 必须有索引
+  @@index([called_at])
 }
 
 // Dictionary + DictionaryHistory 已于 P5 简化(2026-05-04)删除。
@@ -206,6 +257,8 @@ model LLMConfig {
   id                String   @id @default(cuid())
   name              String   @unique
   provider          String
+  // api_protocol: openai | anthropic — 决定调用层用哪种 HTTP 协议 (默认 openai 兼容)
+  api_protocol      String   @default("openai")
   base_url          String?
   api_key_encrypted String
   model             String
@@ -216,6 +269,9 @@ model LLMConfig {
   // is_active 唯一性：应用层 (M3 路由) 用 transaction 保证全表至多一行 is_active=true
   updated_by        String
   updated_at        DateTime @updatedAt
+
+  // (provider, model) 联合唯一 — 同一服务商下模型不重复
+  @@unique([provider, model])
 }
 
 model Snapshot {
@@ -333,6 +389,26 @@ model PatternCandidate {
 
   @@index([status])
   @@index([reuse_count])
+}
+
+/// UserPattern —— 个人问题模式聚合 (#A 个人化反馈循环)
+/// 每条记录聚合一个用户在某个 category 上的历史出现次数。
+/// hit_count 在每次检测完成后增量更新。
+/// prev_30d_count 的滑动窗口由 cron 每天维护 (TODO: 实现 cron job)。
+model UserPattern {
+  id              String   @id @default(cuid())
+  user_id         String
+  category        String   // finding.category 字符串 (跨 detector 维度)
+  hit_count       Int      @default(0)
+  last_30d_count  Int      @default(0)
+  prev_30d_count  Int      @default(0) // 用于算趋势
+  last_seen_at    DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, category])
+  @@index([user_id])
 }
 
 /// StandardModule —— PM 审批通过的"标准方案模块"

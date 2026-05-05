@@ -216,14 +216,18 @@ describeOrSkip("P3 Task 18 — 真 HTTP / 真 LLM e2e", () => {
     // 3. 写一行 active LLMConfig(真加密 Xiaomi MiMo 凭证)
     const encryptionKey = process.env.LLM_KEY_ENCRYPTION_KEY!;
     const apiKey = process.env.XIAOMI_API_KEY!;
+    // 注: provider="e2e-xiaomi" + model 加 "-e2e" 后缀,避免跟生产 LLMConfig
+    // (provider, model) unique 约束冲突 (P1 backlog #17 加的)
+    const e2eProvider = "e2e-xiaomi";
+    const e2eModel = (process.env.XIAOMI_DEFAULT_MODEL ?? "mimo-v2.5-pro") + "-e2e";
     await db.lLMConfig.create({
       data: {
         name: TEST_LLM_CONFIG_NAME,
-        provider: "xiaomi",
+        provider: e2eProvider,
         base_url:
           process.env.XIAOMI_BASE_URL ?? "https://api.xiaomimimo.com/v1",
         api_key_encrypted: encryptApiKey(apiKey, encryptionKey),
-        model: process.env.XIAOMI_DEFAULT_MODEL ?? "mimo-v2.5-pro",
+        model: e2eModel,
         temperature: 0,
         timeout_ms: 60_000,
         retries: 1,

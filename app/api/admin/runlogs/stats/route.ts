@@ -6,13 +6,13 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 export const revalidate = 60;
 
 export async function GET(): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:runlogs");
   if (!a.ok) return a.response;
 
   const since = new Date(Date.now() - 30 * 86_400_000);

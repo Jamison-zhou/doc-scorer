@@ -32,6 +32,10 @@ interface Props {
   extractedText: string | null;
   /** P5 Phase A: D0 综述报告 (Layer 2),null 时综述 tab 不显示 */
   holisticReport: HolisticReviewReport | null;
+  /** #C 采纳率:0-1 浮点数,null 表示首次提交无上一版可比较 */
+  adoptionRate?: number | null;
+  /** #C 上一版总 issue 数(用于显示"N 个问题"文案) */
+  prevTotalIssues?: number | null;
 }
 
 const SEV_KEY: Record<Severity, "h" | "m" | "l"> = { high: "h", mid: "m", low: "l" };
@@ -44,7 +48,7 @@ function fmtFull(iso: string): string {
 
 type ViewMode = "review" | "document";
 
-export function ReportView({ runId, report, completedAt, filename, extractedText, holisticReport }: Props) {
+export function ReportView({ runId, report, completedAt, filename, extractedText, holisticReport, adoptionRate, prevTotalIssues }: Props) {
   const high = useCountUp(report.meta.severity_counts.high);
   const mid = useCountUp(report.meta.severity_counts.mid);
   const low = useCountUp(report.meta.severity_counts.low);
@@ -124,6 +128,7 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
     return (
       <main style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
         <RunMeta runId={runId} report={report} completedAt={completedAt} filename={filename} />
+        <AdoptionBadge adoptionRate={adoptionRate ?? null} prevTotalIssues={prevTotalIssues ?? null} />
         <div
           className="panel"
           style={{
@@ -150,6 +155,7 @@ export function ReportView({ runId, report, completedAt, filename, extractedText
   return (
     <main style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
       <RunMeta runId={runId} report={report} completedAt={completedAt} filename={filename} />
+      <AdoptionBadge adoptionRate={adoptionRate ?? null} prevTotalIssues={prevTotalIssues ?? null} />
 
       {/* HERO 大数字 */}
       <section
@@ -308,36 +314,61 @@ function RunMeta({
   completedAt: string;
   filename: string;
 }) {
+  function exportPdf(): void {
+    window.print();
+  }
+
   return (
-    <div className="run-meta">
-      <div>
-        <div className="file-line">
-          <div className="ic">DOC</div>
-          <span>{report.project_name || filename}</span>
-          <span className="badge ok" style={{ marginLeft: 8 }}>
-            <span className="d" />
-            已完成
-          </span>
+    <>
+      {/* 打印专用页眉 — 屏幕上隐藏,打印时显示 */}
+      <div
+        className="print-only"
+        style={{
+          display: "none",
+          marginBottom: 16,
+          paddingBottom: 10,
+          borderBottom: "1px solid #ccc",
+          fontSize: 11,
+          color: "#555",
+          fontFamily: "var(--font-mono, monospace)",
+        }}
+      >
+        doc-scorer · 售前文档预审报告 · {report.project_name || filename} · 检测时间 {fmtFull(completedAt)}
+      </div>
+
+      <div className="run-meta">
+        <div>
+          <div className="file-line">
+            <div className="ic">DOC</div>
+            <span>{report.project_name || filename}</span>
+            <span className="badge ok" style={{ marginLeft: 8 }}>
+              <span className="d" />
+              已完成
+            </span>
+          </div>
+          <div className="meta-line">
+            {report.project_name && report.project_name !== filename && (
+              <>
+                <span className="mono" style={{ fontSize: 11 }}>{filename}</span>
+                <span className="sep">·</span>
+              </>
+            )}
+            <span className="mono" style={{ fontSize: 11 }}>{runId}</span>
+            <span className="sep">·</span>
+            <span>完成时间 {fmtFull(completedAt)}</span>
+          </div>
         </div>
-        <div className="meta-line">
-          {report.project_name && report.project_name !== filename && (
-            <>
-              <span className="mono" style={{ fontSize: 11 }}>{filename}</span>
-              <span className="sep">·</span>
-            </>
-          )}
-          <span className="mono" style={{ fontSize: 11 }}>{runId}</span>
-          <span className="sep">·</span>
-          <span>完成时间 {fmtFull(completedAt)}</span>
+        <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <button type="button" className="btn" onClick={exportPdf} title="导出为 PDF">
+            📄 导出 PDF
+          </button>
+          <a className="btn" href={`/api/detect/${runId}/download`}>
+            下载报告 JSON 格式
+          </a>
+          <DeleteButton runId={runId} />
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-        <a className="btn" href={`/api/detect/${runId}/download`}>
-          下载报告 JSON 格式
-        </a>
-        <DeleteButton runId={runId} />
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -438,5 +469,68 @@ function MiniSev({ sevs }: { sevs: { high: number; mid: number; low: number } })
       <span className={`m ${sevs.mid === 0 ? "zero" : ""}`}>M {sevs.mid}</span>
       <span className={`l ${sevs.low === 0 ? "zero" : ""}`}>L {sevs.low}</span>
     </span>
+  );
+}
+
+/**
+ * #C 采纳率 badge — 仅在有上一版数据时渲染。
+ */
+function AdoptionBadge({
+  adoptionRate,
+  prevTotalIssues,
+}: {
+  adoptionRate: number | null;
+  prevTotalIssues: number | null;
+}) {
+  if (adoptionRate === null) return null;
+
+  const pct = Math.round(adoptionRate * 100);
+  const fixed = prevTotalIssues ?? 0;
+  const resolved = Math.round(adoptionRate * fixed);
+
+  // 颜色: ≥80% 绿,40-79% 橙,<40% 红
+  const color =
+    pct >= 80
+      ? "oklch(0.42 0.14 150)"
+      : pct >= 40
+        ? "oklch(0.55 0.14 80)"
+        : "oklch(0.50 0.20 15)";
+  const bg =
+    pct >= 80
+      ? "oklch(0.97 0.04 150)"
+      : pct >= 40
+        ? "oklch(0.97 0.04 80)"
+        : "oklch(0.97 0.07 15)";
+  const border =
+    pct >= 80
+      ? "oklch(0.84 0.08 150)"
+      : pct >= 40
+        ? "oklch(0.86 0.08 80)"
+        : "oklch(0.85 0.12 15)";
+
+  return (
+    <div
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        marginTop: 10,
+        marginBottom: 4,
+        padding: "6px 14px",
+        borderRadius: 99,
+        background: bg,
+        border: `1px solid ${border}`,
+        fontSize: 13,
+        color,
+        fontWeight: 500,
+      }}
+    >
+      <span>🎯</span>
+      <span>
+        上一版 <strong style={{ fontVariantNumeric: "tabular-nums" }}>{fixed}</strong> 个问题,
+        你修了 <strong style={{ fontVariantNumeric: "tabular-nums" }}>{resolved}</strong> 个
+        — 采纳率 <strong style={{ fontVariantNumeric: "tabular-nums" }}>{pct}%</strong>
+      </span>
+    </div>
   );
 }

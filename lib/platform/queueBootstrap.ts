@@ -97,10 +97,23 @@ export async function bootstrapDetectionQueue(): Promise<DetectionQueue> {
 /**
  * 把 DB 里 status ∈ {queued, running} 的 run 全部重新 enqueue。
  * 暴露给单测验证 idempotent + restart-recovery 行为。
+ *
+ * 状态机修复 (代码审查 2026-05-05):
+ *   崩溃前 status="running" 的 run,如果直接 re-enqueue 而保留 running,
+ *   会迷惑日志/前端"这个 run 一直在 running 但其实没有 worker 在跑"。
+ *   所以 restore 时把 running 全部重置为 queued (保持单调流转 queued → running → completed/failed)。
  */
 export async function restoreFromDb(queue: DetectionQueue): Promise<number> {
+  // 先把"running"重置回"queued",避免脏状态
+  const reset = await db.detectionRun.updateMany({
+    where: { status: "running" },
+    data: { status: "queued" },
+  });
+  if (reset.count > 0) {
+    console.warn(`[queueBootstrap] reset ${reset.count} stale "running" runs back to "queued" (likely from a crash)`);
+  }
   const stale = await db.detectionRun.findMany({
-    where: { status: { in: ["queued", "running"] } },
+    where: { status: "queued" },
     select: { id: true, user_id: true, file_id: true },
   });
   for (const row of stale) {

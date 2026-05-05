@@ -57,6 +57,73 @@
   }
 }
 
+/* ============================================================
+   Print / PDF export
+   ============================================================ */
+@page {
+  size: A4;
+  margin: 1.5cm;
+}
+
+@media print {
+  /* preserve colors */
+  *, *::before, *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* hide navigation chrome */
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  /* show print-only elements */
+  .print-only {
+    display: block !important;
+  }
+
+  /* full-width report */
+  body {
+    background: #fff !important;
+  }
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* keep links readable */
+  a[href]::after {
+    content: " (" attr(href) ")";
+    font-size: 10px;
+    color: #666;
+    word-break: break-all;
+  }
+  /* but not internal hash links */
+  a[href^="#"]::after,
+  a[href^="javascript"]::after {
+    content: "" !important;
+  }
+
+  /* avoid splitting headings and issue cards across pages */
+  h1, h2, h3, h4, h5, h6,
+  .panel,
+  .issue,
+  .run-meta,
+  article {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  /* hero section stays together */
+  section {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}
+
 @layer components {
   /* "已有账号? 登录" — hover 时下划线扫过(不用渐变染色) */
   .cta-link {

@@ -18,7 +18,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 const ROLES = ["presales", "product", "admin"] as const;
@@ -32,7 +32,7 @@ const patchSchema = z.object({
 type RouteCtx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:users");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
   const u = await db.user.findUnique({
@@ -54,7 +54,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
 }
 
 export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:users");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 
@@ -107,7 +107,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
 }
 
 export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("action:user_delete");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 

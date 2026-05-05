@@ -167,7 +167,8 @@ describe("GET /api/detect/[id]", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({
+    // #8 后 queued/running 响应加 stage 字段(可能为 null)
+    expect(body).toMatchObject({
       runId: "run-abc123",
       status: "queued",
       filename: "test.docx",

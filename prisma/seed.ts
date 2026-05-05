@@ -19,6 +19,8 @@
  * (静态 ESM import 是 hoisted 的,会在 dotenv 之前求值 → SASL 错。)
  */
 
+export {};
+
 async function main(): Promise<void> {
   const dotenv = await import("dotenv");
   dotenv.config({ path: ".env.local" });
@@ -108,6 +110,26 @@ async function main(): Promise<void> {
     select: { id: true, name: true, provider: true, model: true, is_active: true },
   });
   console.log(`✅ LLMConfig: ${llm.name} active (${llm.provider} · ${llm.model})`);
+
+  // ----- RBAC 默认权限矩阵 -----
+  const { DEFAULT_PERMISSIONS } = await import("../lib/platform/permissions");
+  const seedActor = "seed-script";
+  let permRowsTotal = 0;
+  for (const [role, perms] of Object.entries(DEFAULT_PERMISSIONS) as [
+    keyof typeof DEFAULT_PERMISSIONS,
+    string[],
+  ][]) {
+    for (const permission of perms) {
+      // upsert: 已存在则跳过, 不覆盖 admin 已经手动调整过的权限
+      await db.rolePermission.upsert({
+        where: { role_permission: { role, permission } },
+        update: {},
+        create: { role, permission, granted_by: seedActor },
+      });
+      permRowsTotal++;
+    }
+  }
+  console.log(`✅ RolePermission: seeded ${permRowsTotal} default rows (upsert,不覆盖现有)`);
 
   console.log("✨ seed done.");
 }

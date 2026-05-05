@@ -21,16 +21,19 @@ import type { Session } from "next-auth";
 import { AdminBrand } from "@/components/admin/AdminBrand";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AdminTopBar } from "@/components/admin/AdminTopBar";
+import { CommandPalette } from "@/components/admin/CommandPalette";
 
 // layout 必须 dynamic (auth() session 不能 cache)
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  // 只做必须的 auth gate;sidebar 角标由 AdminSidebar 自己用 SWR 异步拉,
-  // 不阻塞 layout 出第一屏。
+  // RBAC: middleware 已按 path → permission 拦截,这里只校验"有任意 admin 模块权限".
+  // sidebar 按权限动态显示 menu items.
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  const permissions = session.user.permissions ?? [];
+  const hasAnyAdminAccess = permissions.some((p) => p.startsWith("module:"));
+  if (!hasAnyAdminAccess) redirect("/");
 
   const userName = session.user.name ?? session.user.email ?? "admin";
   const userEmail = session.user.email ?? "";
@@ -39,8 +42,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="app">
       <AdminBrand />
       <AdminTopBar userName={userName} userEmail={userEmail} />
-      <AdminSidebar />
+      <AdminSidebar permissions={permissions} />
       <main className="main">{children}</main>
+      <CommandPalette />
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
+import { useModalShortcuts } from "./useModalShortcuts";
 
 /* ------------------------------------------------------------------ *
  * Modal —— 确认对话框
@@ -40,19 +41,11 @@ export function Modal({
 }: ModalProps) {
   const [mounted, setMounted] = React.useState(false);
   const titleId = React.useId();
+  const containerRef = useModalShortcuts<HTMLDivElement>({ open, onClose });
 
   React.useEffect(() => {
     setMounted(true);
   }, []);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
 
   // 防止背景滚动
   React.useEffect(() => {
@@ -79,7 +72,7 @@ export function Modal({
         onClick={onClose}
         className="absolute inset-0 bg-ink/40 backdrop-blur-[1px] cursor-default"
       />
-      <div className="relative w-full max-w-md bg-surface border border-rule rounded-lg p-6">
+      <div ref={containerRef} className="relative w-full max-w-md bg-surface border border-rule rounded-lg p-6">
         <h2 id={titleId} className="text-lg font-semibold tracking-tight text-ink">
           {title}
         </h2>

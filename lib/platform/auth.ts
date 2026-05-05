@@ -210,9 +210,17 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
           (req as { headers?: Headers })?.headers?.get?.("x-forwarded-for") ?? null;
 
         const u = await authorizeUser(email, password, ip);
-        return u
-          ? { id: u.id, email: u.email, name: u.name, role: u.role }
-          : null;
+        if (!u) return null;
+        // RBAC: 登录时查权限,塞进 user → jwt callback 缓存到 token (避免 middleware 端查 DB)
+        const { getRolePermissions } = await import("./permissions");
+        const permsSet = await getRolePermissions(u.role);
+        return {
+          id: u.id,
+          email: u.email,
+          name: u.name,
+          role: u.role,
+          permissions: Array.from(permsSet),
+        };
       },
     }),
   ],
@@ -251,21 +259,68 @@ import type { Session } from "next-auth";
 export type AuthOk = { ok: true; session: Session };
 export type AuthFail = { ok: false; response: NextResponse };
 
+// ----------------------------------------------------------------
+// last_action_at 节流更新
+// ----------------------------------------------------------------
+// 单进程内存节流:同一 userId 5 分钟内最多写一次 last_action_at。
+// fire-and-forget,不阻塞响应,失败静默。
+// 注意:多实例(水平扩容)下节流退化为"每实例 5min 1 次",可接受。
+// ----------------------------------------------------------------
+const ACTION_THROTTLE_MS = 5 * 60 * 1000; // 5 分钟
+const _lastActionUpdateAt = new Map<string, number>();
+
+/** 导出供测试清空节流状态 */
+export const _actionThrottleMap = _lastActionUpdateAt;
+
+function touchLastActionAt(userId: string): void {
+  const now = Date.now();
+  const last = _lastActionUpdateAt.get(userId) ?? 0;
+  if (now - last < ACTION_THROTTLE_MS) return;
+  _lastActionUpdateAt.set(userId, now);
+  void db.user
+    .update({ where: { id: userId }, data: { last_action_at: new Date(now) } })
+    .catch(() => {
+      // 静默:节流写失败不影响业务
+    });
+}
+
 export async function requireUser(): Promise<AuthOk | AuthFail> {
   const session = (await auth()) as Session | null;
   if (!session?.user) {
-    return { ok: false, response: new NextResponse("Unauthorized", { status: 401 }) };
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "UNAUTHORIZED", message: "未登录" },
+        { status: 401 },
+      ),
+    };
   }
+  const uid = (session.user as { id?: string }).id;
+  if (uid) touchLastActionAt(uid);
   return { ok: true, session };
 }
 
 export async function requireAdmin(): Promise<AuthOk | AuthFail> {
   const session = (await auth()) as Session | null;
   if (!session?.user) {
-    return { ok: false, response: new NextResponse("Unauthorized", { status: 401 }) };
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "UNAUTHORIZED", message: "未登录" },
+        { status: 401 },
+      ),
+    };
   }
   if (session.user.role !== "admin") {
-    return { ok: false, response: new NextResponse("Forbidden", { status: 403 }) };
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "FORBIDDEN", message: "无权访问 — 需要管理员角色" },
+        { status: 403 },
+      ),
+    };
   }
+  const uid = (session.user as { id?: string }).id;
+  if (uid) touchLastActionAt(uid);
   return { ok: true, session };
 }

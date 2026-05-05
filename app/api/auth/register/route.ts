@@ -27,6 +27,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/platform/db";
+import { checkRateLimit } from "@/lib/platform/rateLimitMiddleware";
 
 // 中国大陆手机号正则(简化版,11 位 1 开头)
 const PHONE_RE = /^1[3-9]\d{9}$/;
@@ -45,6 +46,20 @@ const registerSchema = z
   );
 
 export async function POST(req: Request): Promise<Response> {
+  // IP-based 速率限制：5 次 / 分钟 / IP（防暴力注册）
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const rl = checkRateLimit({ key: `register:${ip}`, max: 5, windowMs: 60_000 });
+  if (!rl.allowed) {
+    const retryAfterSec = Math.ceil(rl.resetMs / 1000);
+    return NextResponse.json(
+      { error: "RATE_LIMITED", message: "注册请求过于频繁，请稍后再试" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(retryAfterSec) },
+      },
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -108,16 +123,29 @@ export async function POST(req: Request): Promise<Response> {
   // 3. bcrypt
   const password_hash = await bcrypt.hash(password, 10);
 
-  // 4. 事务:创建 User + 绑定花名册
+  // 4. 事务:创建 User + 绑定花名册 (TOCTOU 修复)
+  // 把 account 唯一性 + roster 状态二次校验都放进事务,read-committed 隔离下
+  // 仍可能 race,但靠 DB unique 约束 + try/catch P2002 兜底翻译为友好错误
   try {
     const newUser = await db.$transaction(async (tx) => {
+      // 事务内重新校验 (避免 SELECT-then-INSERT 期间被并发抢占)
+      const stillFree = await tx.employeeRoster.findUnique({
+        where: { id: rosterEntry.id },
+        select: { user_id: true, is_active: true },
+      });
+      if (!stillFree || !stillFree.is_active) {
+        throw new RegisterError("ROSTER_NOT_FOUND", "花名册条目已失效");
+      }
+      if (stillFree.user_id) {
+        throw new RegisterError("ROSTER_ALREADY_REGISTERED", `"${name}"已被注册`);
+      }
       const u = await tx.user.create({
         data: {
           email: accountField === "email" ? accountValue : null,
           phone: accountField === "phone" ? accountValue : null,
           name,
           password_hash,
-          role: "presales", // 默认 presales(50 人内部,绝大多数是售前)
+          role: "presales",
           is_active: true,
         },
       });
@@ -129,9 +157,31 @@ export async function POST(req: Request): Promise<Response> {
     });
     return NextResponse.json({ userId: newUser.id }, { status: 201 });
   } catch (e) {
+    if (e instanceof RegisterError) {
+      return NextResponse.json({ error: e.code, message: e.message }, { status: 409 });
+    }
+    // Prisma P2002: unique constraint violation (并发注册同 email/phone)
+    const err = e as { code?: string; meta?: { target?: string[] } };
+    if (err?.code === "P2002") {
+      const target = err.meta?.target ?? [];
+      if (target.includes("email") || target.includes("phone")) {
+        return NextResponse.json(
+          { error: "ACCOUNT_TAKEN", message: isEmail ? "该邮箱已注册" : "该手机号已注册" },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ error: "CONFLICT", message: "唯一性冲突" }, { status: 409 });
+    }
     return NextResponse.json(
       { error: "INTERNAL_ERROR", message: e instanceof Error ? e.message : "注册失败" },
       { status: 500 },
     );
+  }
+}
+
+class RegisterError extends Error {
+  constructor(public code: string, message: string) {
+    super(message);
+    this.name = "RegisterError";
   }
 }

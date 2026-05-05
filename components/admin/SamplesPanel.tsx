@@ -59,6 +59,24 @@ export function SamplesPanel({ rows, categories }: Props) {
         </div>
       </div>
 
+      <div
+        style={{
+          marginBottom: 14,
+          padding: "10px 14px",
+          border: "1px dashed var(--warn)",
+          borderRadius: "var(--r)",
+          background: "color-mix(in oklch, var(--warn) 6%, transparent)",
+          fontSize: 12.5,
+          color: "var(--ink-2)",
+          lineHeight: 1.6,
+        }}
+      >
+        <b style={{ color: "var(--warn)" }}>🚧 功能开发中</b>
+        ：本页当前仅可<b>浏览样本列表</b>,<b>添加样本</b>和<b>跑回归对比</b>计划在 P5 阶段实施
+        (Task 24-26)。<br />
+        到时候改完检测规则 / Prompt / 模型,可以一键跑全样本回归,自动算通过率,看本次改动是否引起检测能力退化。
+      </div>
+
       <div className="metrics-row" style={{ marginBottom: 16 }}>
         <div className="metric">
           <div className="lbl">样本总数</div>

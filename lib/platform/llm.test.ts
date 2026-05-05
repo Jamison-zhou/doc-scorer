@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { MockLLMClient, MoonshotLLMClient, isLLMResultJson, tryRepairJson } from "./llm";
+import { MockLLMClient, MoonshotLLMClient, AnthropicLLMClient, isLLMResultJson, tryRepairJson } from "./llm";
 
 describe("platform/llm — tryRepairJson", () => {
   it("修复中文字符串内未转义的 ASCII 双引号(真实失败 case)", () => {
@@ -182,6 +182,150 @@ describe("platform/llm — MoonshotLLMClient", () => {
     });
     await expect(client.call({ system: "", user: "x", retries: 3 })).rejects.toThrow(/400/);
     expect(fetchMock).toHaveBeenCalledOnce(); // 不重试
+  });
+});
+
+// ===== AnthropicLLMClient 测试 =====
+
+describe("platform/llm — AnthropicLLMClient", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const makeClient = () =>
+    new AnthropicLLMClient({
+      apiKey: "sk-ant-test",
+      baseUrl: "https://api.anthropic.com",
+      defaultModel: "claude-3-5-sonnet-20241022",
+    });
+
+  it("成功调用返回 text 与 token 用量", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [{ type: "text", text: "hello world" }],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      }),
+    });
+    global.fetch = fetchMock as any;
+
+    const r = await makeClient().call({ system: "sys", user: "hi" });
+    expect(r.text).toBe("hello world");
+    expect(r.usage).toEqual({ input: 10, output: 5 });
+    expect(r.cached).toBe(false);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("请求体包含 cache_control: ephemeral 及 beta header", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [{ type: "text", text: "ok" }],
+        usage: { input_tokens: 5, output_tokens: 2 },
+      }),
+    });
+    global.fetch = fetchMock as any;
+
+    await makeClient().call({ system: "my system prompt", user: "hi" });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("/v1/messages");
+
+    // beta header 存在
+    const headers = init.headers as Record<string, string>;
+    expect(headers["anthropic-beta"]).toBe("prompt-caching-2024-07-31");
+
+    // system 是 array with cache_control
+    const body = JSON.parse(init.body as string) as {
+      system: Array<{ type: string; text: string; cache_control: { type: string } }>;
+    };
+    expect(Array.isArray(body.system)).toBe(true);
+    expect(body.system[0]).toMatchObject({
+      type: "text",
+      text: "my system prompt",
+      cache_control: { type: "ephemeral" },
+    });
+  });
+
+  it("首次调用: cache_creation_input_tokens 透传到 result 并打印日志", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [{ type: "text", text: "result" }],
+        usage: {
+          input_tokens: 2000,
+          output_tokens: 50,
+          cache_creation_input_tokens: 2000,
+          cache_read_input_tokens: 0,
+        },
+      }),
+    }) as any;
+
+    const consoleSpy = vi.spyOn(console, "log");
+    const r = await makeClient().call({
+      system: "big system prompt",
+      user: "doc content",
+      traceContext: { stage: "score" },
+    });
+
+    expect(r.cache_creation_input_tokens).toBe(2000);
+    expect(r.cache_read_input_tokens).toBeUndefined();
+    const logArg: string = consoleSpy.mock.calls.find((c) =>
+      String(c[0]).includes("cache 已建立")
+    )![0] as string;
+    expect(logArg).toContain("cache 已建立");
+    expect(logArg).toContain("cache_creation_input_tokens=2000");
+    expect(logArg).toContain("stage=score");
+  });
+
+  it("后续命中: cache_read_input_tokens 透传到 result 并打印日志", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [{ type: "text", text: "result2" }],
+        usage: {
+          input_tokens: 200,
+          output_tokens: 50,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 2000,
+        },
+      }),
+    }) as any;
+
+    const consoleSpy = vi.spyOn(console, "log");
+    const r = await makeClient().call({
+      system: "big system prompt",
+      user: "doc content 2",
+      traceContext: { stage: "score" },
+    });
+
+    expect(r.cache_read_input_tokens).toBe(2000);
+    expect(r.cache_creation_input_tokens).toBeUndefined();
+    const logArg: string = consoleSpy.mock.calls.find((c) =>
+      String(c[0]).includes("cache 命中")
+    )![0] as string;
+    expect(logArg).toContain("cache_read_input_tokens=2000");
+    expect(logArg).toContain("节省约 1800 tokens");
+    expect(logArg).toContain("stage=score");
+  });
+
+  it("无 cache 字段时 result 不含 cache 属性", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [{ type: "text", text: "ok" }],
+        usage: { input_tokens: 5, output_tokens: 2 },
+      }),
+    }) as any;
+
+    const r = await makeClient().call({ system: "s", user: "u" });
+    expect(r.cache_creation_input_tokens).toBeUndefined();
+    expect(r.cache_read_input_tokens).toBeUndefined();
   });
 });
 

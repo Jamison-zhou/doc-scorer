@@ -21,6 +21,7 @@ import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { ReportView } from "./ReportView";
 import { ProgressView } from "./ProgressView";
+import { CompareShell } from "./CompareShell";
 import { SolutionAttachSection } from "@/components/business/SolutionAttachSection";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
@@ -29,10 +30,15 @@ export const metadata = {
   title: "检测报告 · doc-scorer",
 };
 
-interface PageProps { params: Promise<{ id: string }> }
+interface PageProps {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
 
-export default async function ReportPage({ params }: PageProps) {
+export default async function ReportPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const sp = await searchParams;
+  const compareWithId = typeof sp.compareWith === "string" ? sp.compareWith.trim() : null;
   const session = await auth();
   if (!session?.user?.id) notFound();
 
@@ -42,12 +48,15 @@ export default async function ReportPage({ params }: PageProps) {
       id: true,
       user_id: true,
       status: true,
+      stage: true,
       detection_report: true,
       extracted_text: true,
       holistic_report: true,
       error_message: true,
       completed_at: true,
       high_count: true,
+      adoption_rate: true,
+      prev_run_id: true,
       file: { select: { filename: true, uploaded_at: true } },
       case: {
         select: {
@@ -64,6 +73,44 @@ export default async function ReportPage({ params }: PageProps) {
   const isAdmin = session.user.role === "admin";
   if (!isOwner && !isAdmin) notFound();
 
+  // 对比模式: 拉 compareWith run (同用户 / admin)
+  let compareRun: {
+    id: string;
+    detection_report: unknown;
+    completed_at: Date | null;
+    file: { filename: string; uploaded_at: Date };
+  } | null = null;
+
+  if (compareWithId && compareWithId !== id) {
+    const cr = await db.detectionRun.findUnique({
+      where: { id: compareWithId },
+      select: {
+        id: true,
+        user_id: true,
+        status: true,
+        detection_report: true,
+        completed_at: true,
+        file: { select: { filename: true, uploaded_at: true } },
+      },
+    });
+    // 权限: 只允许看自己的 run 或 admin 看任意
+    if (cr && cr.status === "completed" && cr.detection_report && (cr.user_id === session.user.id || isAdmin)) {
+      compareRun = cr;
+    }
+  }
+
+  const report = run.detection_report as unknown as DetectionReport | null;
+
+  // #C 采纳率:如果有 prev_run_id 就拉上一版的 total_issues 供展示用
+  let prevTotalIssues: number | null = null;
+  if (run.prev_run_id) {
+    const prevRun = await db.detectionRun.findUnique({
+      where: { id: run.prev_run_id },
+      select: { total_issues: true },
+    });
+    prevTotalIssues = prevRun?.total_issues ?? null;
+  }
+
   return (
     <>
       <TopNav
@@ -73,15 +120,17 @@ export default async function ReportPage({ params }: PageProps) {
       />
       {(() => {
         if (run.status === "queued" || run.status === "running") {
-          return <ProgressView runId={run.id} initialStatus={run.status} />;
+          return <ProgressView runId={run.id} initialStatus={run.status} initialStage={run.stage} />;
         }
         if (run.status === "failed") {
           return <FailedView runId={run.id} errorMessage={run.error_message ?? "未知错误"} />;
         }
-        const report = run.detection_report as unknown as DetectionReport | null;
         if (!report) {
           return <FailedView runId={run.id} errorMessage="报告数据缺失,请联系管理员" />;
         }
+
+        const compareReport = compareRun?.detection_report as DetectionReport | null ?? null;
+
         return (
           <>
             <ReportView
@@ -91,7 +140,22 @@ export default async function ReportPage({ params }: PageProps) {
               filename={run.file.filename}
               extractedText={run.extracted_text}
               holisticReport={run.holistic_report as unknown as HolisticReviewReport | null}
+              adoptionRate={run.adoption_rate ?? null}
+              prevTotalIssues={prevTotalIssues}
             />
+            {/* 版本对比 shell (有 compareWith 参数且拉到 compareRun 才显示) */}
+            {compareReport && compareRun && (
+              <CompareShell
+                currentRunId={run.id}
+                currentFilename={run.file.filename}
+                currentCompletedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+                currentReport={report}
+                compareRunId={compareRun.id}
+                compareFilename={compareRun.file.filename}
+                compareCompletedAt={(compareRun.completed_at ?? compareRun.file.uploaded_at).toISOString()}
+                compareReport={compareReport}
+              />
+            )}
             {isOwner && (
               <SolutionAttachSection
                 runId={run.id}

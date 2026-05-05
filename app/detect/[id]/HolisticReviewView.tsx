@@ -98,7 +98,7 @@ export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
         </div>
         <button
           type="button"
-          className="btn"
+          className="btn no-print"
           onClick={copyReview}
           title="把整份综述以富文本格式复制到剪贴板,可粘到 Word / 飞书 / 云效保留格式"
         >
@@ -317,6 +317,7 @@ function ReviewItemRow({
           {firstAnchor && onJumpToAnchor && (
             <button
               type="button"
+              className="no-print"
               onClick={() => onJumpToAnchor(firstAnchor)}
               style={{
                 marginTop: 8,

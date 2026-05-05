@@ -46,13 +46,13 @@ describe("GET /api/cases/mine", () => {
     expect(db.projectCase.findMany).not.toHaveBeenCalled();
   });
 
-  it("登录 + 0 case → 返 { items: [] }", async () => {
+  it("登录 + 0 case → 返 { items: [], hasMore: false }", async () => {
     setupAuthAsUser();
     asMock(db.projectCase.findMany).mockResolvedValue([]);
     const res = await GET(makeReq());
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ items: [] });
+    expect(body).toEqual({ items: [], hasMore: false });
   });
 
   it("登录 + N case → 返 N 条,字段映射正确", async () => {
@@ -99,42 +99,43 @@ describe("GET /api/cases/mine", () => {
     });
   });
 
-  it("findMany 按 user_id 过滤 + created_at desc + take 默认 50", async () => {
+  // 注: cursor pagination (#21) — take 实际是 limit + 1 用于探测 hasMore
+  it("findMany 按 user_id 过滤 + created_at desc + take = limit+1 (默认 limit 20 → take 21)", async () => {
     setupAuthAsUser("user-foo");
     asMock(db.projectCase.findMany).mockResolvedValue([]);
     await GET(makeReq());
     const arg = asMock(db.projectCase.findMany).mock.calls[0][0];
     expect(arg.where).toEqual({ requirement_run: { user_id: "user-foo" } });
     expect(arg.orderBy).toEqual({ created_at: "desc" });
-    expect(arg.take).toBe(50);
+    expect(arg.take).toBe(21);
   });
 
-  it("limit query 校验:limit=10 → take=10", async () => {
+  it("limit query 校验:limit=10 → take=11 (limit+1 探 hasMore)", async () => {
     setupAuthAsUser();
     asMock(db.projectCase.findMany).mockResolvedValue([]);
     await GET(makeReq("?limit=10"));
-    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(10);
+    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(11);
   });
 
-  it("limit query 校验:limit=999 → 上限 100", async () => {
+  it("limit query 校验:limit=999 → 上限 100 → take=101", async () => {
     setupAuthAsUser();
     asMock(db.projectCase.findMany).mockResolvedValue([]);
     await GET(makeReq("?limit=999"));
-    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(100);
+    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(101);
   });
 
-  it("limit query 校验:limit=0 → 下限 1", async () => {
+  it("limit query 校验:limit=0 → 下限 1 → take=2", async () => {
     setupAuthAsUser();
     asMock(db.projectCase.findMany).mockResolvedValue([]);
     await GET(makeReq("?limit=0"));
-    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(1);
+    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(2);
   });
 
-  it("limit query 校验:limit=abc → 默认 50 (NaN fallback)", async () => {
+  it("limit query 校验:limit=abc → 默认 limit 20 → take=21 (NaN fallback)", async () => {
     setupAuthAsUser();
     asMock(db.projectCase.findMany).mockResolvedValue([]);
     await GET(makeReq("?limit=abc"));
-    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(50);
+    expect(asMock(db.projectCase.findMany).mock.calls[0][0].take).toBe(21);
   });
 
   it("响应头有 Cache-Control: no-store", async () => {

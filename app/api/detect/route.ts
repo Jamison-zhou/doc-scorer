@@ -151,8 +151,26 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  // 6. 读 buffer + 写 storage
+  // 6. 读 buffer + magic bytes 校验 + 写 storage
   const buf = Buffer.from(await file.arrayBuffer());
+
+  // 防御深度:校验 PK zip 魔术头(docx 是 zip 容器),防客户端伪造 mime
+  // 合法头: PK\x03\x04 (正常 zip) | PK\x05\x06 (空 zip) | PK\x07\x08 (spanning zip)
+  const head = buf.subarray(0, 4);
+  const isPkZip =
+    head[0] === 0x50 && head[1] === 0x4b &&
+    (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07) &&
+    (head[3] === 0x04 || head[3] === 0x06 || head[3] === 0x08);
+  if (!isPkZip) {
+    return NextResponse.json(
+      {
+        error: "INVALID_FILE",
+        message: "文件格式不是 docx (PK 头校验失败)",
+      },
+      { status: 400 },
+    );
+  }
+
   const fileId = makeFileId();
   const storage = getStorage();
   let storagePath: string;

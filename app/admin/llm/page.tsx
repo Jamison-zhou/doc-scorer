@@ -43,6 +43,7 @@ export default async function LLMConfigPage() {
       id: c.id,
       name: c.name,
       provider: c.provider,
+      api_protocol: c.api_protocol,
       base_url: c.base_url,
       model: c.model,
       temperature: c.temperature,

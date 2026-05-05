@@ -11,15 +11,18 @@
  *   - + 新建 → modal → POST 201
  *
  * SWR mutate 用 router.refresh() 触发 SSR 重拉(整页刷新数据)。
+ * FormModal + PROVIDER_PRESETS 拆到 LLMConfigForm.tsx。
  */
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { FormModal } from "./LLMConfigForm";
 
 export interface LLMConfigItem {
   id: string;
   name: string;
   provider: string;
+  api_protocol: string;
   base_url: string | null;
   model: string;
   temperature: number;
@@ -45,7 +48,6 @@ const I = {
   edit: <Ico d='<path d="m14.7 6.3 3 3-9.4 9.4H5.3v-3z"/><path d="m12.5 8.5 3 3"/>' />,
   trash: <Ico d='<path d="M4 7h16"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7"/><path d="M10 11v6M14 11v6"/>' />,
   power: <Ico d='<path d="M12 4v8"/><path d="M7.5 7.5a7 7 0 1 0 9 0"/>' />,
-  x: <Ico d='<path d="M6 6l12 12M6 18 18 6"/>' />,
 };
 
 interface TestResult { id: string; ok: boolean; latency_ms?: number; sample?: string; error?: string }
@@ -189,7 +191,22 @@ export function LLMConfigView({ items, configError }: Props) {
               <tr key={c.id} className={c.is_active ? "selected" : ""}>
                 <td>
                   <div style={{ fontWeight: 500, color: "var(--ink)" }}>{c.name}</div>
-                  <div className="muted mono" style={{ fontSize: 11, marginTop: 2 }}>{c.provider}</div>
+                  <div style={{ fontSize: 11, marginTop: 2, display: "flex", alignItems: "center", gap: 6 }}>
+                    <span className="muted mono">{c.provider}</span>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        padding: "1px 5px",
+                        borderRadius: 3,
+                        border: "1px solid var(--line)",
+                        color: c.api_protocol === "anthropic" ? "var(--warn)" : "var(--ink-3)",
+                        background: "transparent",
+                      }}
+                      title={c.api_protocol === "anthropic" ? "Anthropic Messages API" : "OpenAI 兼容协议"}
+                    >
+                      {c.api_protocol === "anthropic" ? "Anthropic API" : "OpenAI API"}
+                    </span>
+                  </div>
                 </td>
                 <td>
                   <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-2)" }}>
@@ -290,168 +307,6 @@ export function LLMConfigView({ items, configError }: Props) {
           {flash.msg}
         </div>
       )}
-    </div>
-  );
-}
-
-/* ============================================================
- * FormModal — 新增 / 编辑共用
- * ============================================================ */
-function FormModal({
-  mode,
-  initial,
-  onClose,
-  onSaved,
-}: {
-  mode: "create" | "edit";
-  initial?: LLMConfigItem;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [name, setName] = React.useState(initial?.name ?? "");
-  const [provider, setProvider] = React.useState<"xiaomi" | "moonshot">(
-    (initial?.provider as "xiaomi" | "moonshot") ?? "xiaomi",
-  );
-  const [baseUrl, setBaseUrl] = React.useState(initial?.base_url ?? "");
-  const [apiKey, setApiKey] = React.useState("");
-  const [model, setModel] = React.useState(initial?.model ?? "");
-  const [temperature, setTemperature] = React.useState(initial?.temperature ?? 0);
-  const [timeoutMs, setTimeoutMs] = React.useState(initial?.timeout_ms ?? 30_000);
-  const [retries, setRetries] = React.useState(initial?.retries ?? 2);
-  const [busy, setBusy] = React.useState(false);
-  const [err, setErr] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
-
-  async function submit(): Promise<void> {
-    setErr(null);
-    if (!name.trim()) return setErr("配置名称必填");
-    if (!model.trim()) return setErr("模型必填");
-    if (mode === "create" && apiKey.length < 8) return setErr("API 密钥至少 8 位");
-
-    setBusy(true);
-    try {
-      const url = mode === "create" ? "/api/admin/llm" : `/api/admin/llm/${initial!.id}`;
-      const method = mode === "create" ? "POST" : "PATCH";
-      const body: Record<string, unknown> = {
-        provider,
-        base_url: baseUrl || undefined,
-        model,
-        temperature,
-        timeout_ms: timeoutMs,
-        retries,
-      };
-      if (mode === "create") {
-        body.name = name;
-        body.api_key = apiKey;
-      } else {
-        // edit:name 不可改;api_key 留空保留
-        if (apiKey) body.api_key = apiKey;
-      }
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(j.message ?? `HTTP ${res.status}`);
-      }
-      onSaved();
-      onClose();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "oklch(0.20 0.02 260 / 0.32)",
-        display: "grid",
-        placeItems: "center",
-        zIndex: 100,
-        padding: "40px 20px",
-      }}
-    >
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 520 }}>
-        <div className="modal-head">
-          <h3>{mode === "create" ? "新增 AI 配置" : `编辑 · ${initial!.name}`}</h3>
-          <button className="x" type="button" onClick={onClose}>{I.x}</button>
-        </div>
-        <div className="modal-body">
-          {mode === "create" && (
-            <div className="field">
-              <label>配置名称(不能重复)</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 小米默认配置" />
-            </div>
-          )}
-          <div className="field-row">
-            <div className="field">
-              <label>服务商</label>
-              <select value={provider} onChange={(e) => setProvider(e.target.value as "xiaomi" | "moonshot")}>
-                <option value="xiaomi">小米 xiaomi</option>
-                <option value="moonshot">月之暗面 moonshot</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>模型</label>
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="如 mimo-v2.5-pro" />
-            </div>
-          </div>
-          <div className="field">
-            <label>接入地址(可选,默认用服务商 SDK 默认值)</label>
-            <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" />
-          </div>
-          <div className="field">
-            <label>API 密钥 {mode === "edit" && <span className="hint">(留空保留原值)</span>}</label>
-            <input
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={mode === "edit" ? "(留空保留原值)" : "sk-..."}
-            />
-          </div>
-          <div className="field-row">
-            <div className="field">
-              <label>采样温度</label>
-              <input type="number" step={0.1} min={0} max={2} value={temperature}
-                onChange={(e) => setTemperature(Number(e.target.value))} />
-            </div>
-            <div className="field">
-              <label>超时(毫秒)</label>
-              <input type="number" step={1000} min={1000} max={120_000} value={timeoutMs}
-                onChange={(e) => setTimeoutMs(Number(e.target.value))} />
-            </div>
-            <div className="field">
-              <label>重试次数</label>
-              <input type="number" min={0} max={5} value={retries}
-                onChange={(e) => setRetries(Number(e.target.value))} />
-            </div>
-          </div>
-          {err && <div className="banner warn" style={{ marginTop: 8 }}>{err}</div>}
-        </div>
-        <div className="modal-foot">
-          <span className="hint muted-2">API 密钥加密存入数据库,接口响应永远不返回明文</span>
-          <span className="spacer" />
-          <button className="btn ghost" type="button" onClick={onClose} disabled={busy}>取消</button>
-          <button className="btn primary" type="button" disabled={busy} onClick={submit}>
-            {busy ? "保存中…" : mode === "create" ? "创建" : "保存"}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

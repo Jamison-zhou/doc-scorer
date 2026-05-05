@@ -23,8 +23,17 @@ import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { Avatar } from "./Avatar";
+import { useModalShortcuts } from "@/components/ui/useModalShortcuts";
 
-type Role = "presales" | "product" | "admin";
+// RBAC: 7 角色 union (跟 Prisma Role enum 对齐)
+type Role =
+  | "presales"
+  | "product"
+  | "product_new"
+  | "region_pm"
+  | "standards_pm"
+  | "director"
+  | "admin";
 
 interface UserRow {
   id: string;
@@ -53,6 +62,10 @@ interface Props {
 const ROLE_LABEL: Record<Role, string> = {
   admin: "管理员",
   product: "产品",
+  product_new: "产品 (新人)",
+  region_pm: "大区 PM",
+  standards_pm: "标准化 PM",
+  director: "产品总监",
   presales: "售前",
 };
 
@@ -76,7 +89,6 @@ const I = {
   plus:   <Ico d='<path d="M12 5v14M5 12h14"/>' />,
   key:    <Ico d='<circle cx="7.5" cy="14.5" r="3"/><path d="m10 12 9-9 2 2-2 2 1 1-1 1-1-1-1 1-1-1-1 1"/>' />,
   trash:  <Ico d='<path d="M4 7h16"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7"/><path d="M10 11v6M14 11v6"/>' />,
-  more:   <Ico d='<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>' />,
   copy:   <Ico d='<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>' />,
   x:      <Ico d='<path d="M6 6l12 12M6 18 18 6"/>' />,
 };
@@ -113,11 +125,22 @@ export function UserTable({ initial, currentUserId }: Props) {
   const [flash, setFlash] = useFlash();
 
   const counts = React.useMemo(() => {
-    const c = { all: users.length, admin: 0, product: 0, presales: 0, active: 0, disabled: 0 };
+    const c: Record<string, number> = {
+      all: users.length,
+      admin: 0,
+      product: 0,
+      product_new: 0,
+      region_pm: 0,
+      standards_pm: 0,
+      director: 0,
+      presales: 0,
+      active: 0,
+      disabled: 0,
+    };
     users.forEach((u) => {
-      c[u.role]++;
-      if (u.is_active) c.active++;
-      else c.disabled++;
+      c[u.role] = (c[u.role] ?? 0) + 1;
+      if (u.is_active) c.active = (c.active ?? 0) + 1;
+      else c.disabled = (c.disabled ?? 0) + 1;
     });
     return c;
   }, [users]);
@@ -423,9 +446,6 @@ function UserRowView({ user, isMe, isSelected, onSelect, onPatch, onResetPasswor
           >
             {I.trash}
           </button>
-          <button className="ic" type="button" title="更多">
-            {I.more}
-          </button>
         </div>
       </td>
     </tr>
@@ -469,20 +489,14 @@ function Chip({ on, label, n, onClick }: { on: boolean; label: string; n: number
    Modal shell (与设计 docscore-admin.css 对齐,无 components/ui/Modal 的多余 cancel footer 问题)
    ============================================================ */
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  React.useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+  const containerRef = useModalShortcuts<HTMLDivElement>({ open: true, onClose });
   return (
     <div
       className="modal-mask"
       onClick={onClose}
       style={{ position: "fixed", inset: 0, zIndex: 100 }}
     >
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={containerRef} className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{title}</h3>
           <button className="x" type="button" onClick={onClose}>
@@ -648,13 +662,27 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
         <>
           <div className="modal-body">
             <div className="banner info" style={{ marginBottom: 14, alignItems: "flex-start" }}>
-              <div>
+              <div style={{ flex: 1 }}>
                 <b>CSV 表头格式</b>
                 <div className="mono" style={{ marginTop: 4, fontSize: 11.5 }}>
                   email, name, role[, daily_quota]
                 </div>
                 <div className="muted-2" style={{ marginTop: 4, fontSize: 11 }}>
                   即:邮箱、姓名、角色,daily_quota(每日配额,可选)
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <a
+                    href="/api/admin/users/import-csv/template"
+                    download="users-template.csv"
+                    style={{
+                      fontSize: 11.5,
+                      color: "var(--ink)",
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                    }}
+                  >
+                    📥 下载模板.csv (含表头 + 示例行)
+                  </a>
                 </div>
               </div>
             </div>

@@ -15,14 +15,14 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import { attachSolutionAdminSchema } from "@/lib/domain/cases/schemas";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:cases");
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 

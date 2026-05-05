@@ -5,7 +5,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 const CURRENT_DETECTOR_VERSIONS = {
@@ -17,7 +17,7 @@ const CURRENT_DETECTOR_VERSIONS = {
 };
 
 export async function GET(): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:snapshots");
   if (!a.ok) return a.response;
   const items = await db.snapshot.findMany({
     orderBy: { created_at: "desc" },
@@ -41,7 +41,7 @@ const createSchema = z.object({
 });
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:snapshots");
   if (!a.ok) return a.response;
   let body: unknown;
   try { body = await req.json(); } catch {

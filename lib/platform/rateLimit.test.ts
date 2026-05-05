@@ -13,6 +13,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 // ---- mock db (必须在 import rateLimit 之前) ----
+// vi.hoisted 保证这些句柄在 vi.mock 工厂执行前已经初始化
+const { txUserFindUnique, txDetectionRunCount, txExecuteRaw } = vi.hoisted(() => ({
+  txUserFindUnique: vi.fn(),
+  txDetectionRunCount: vi.fn(),
+  txExecuteRaw: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("./db", () => {
   return {
     db: {
@@ -22,6 +29,14 @@ vi.mock("./db", () => {
       detectionRun: {
         count: vi.fn(),
       },
+      // $transaction: 透传给回调,回调收到 tx 对象
+      $transaction: vi.fn(async (cb: (tx: unknown) => unknown) =>
+        cb({
+          $executeRaw: txExecuteRaw,
+          user: { findUnique: txUserFindUnique },
+          detectionRun: { count: txDetectionRunCount },
+        })
+      ),
     },
   };
 });
@@ -34,8 +49,12 @@ import {
 } from "./rateLimit";
 import { db } from "./db";
 
-const mockFindUnique = db.user.findUnique as unknown as ReturnType<typeof vi.fn>;
-const mockCount = db.detectionRun.count as unknown as ReturnType<typeof vi.fn>;
+// quota 测试里用 tx-level mocks (checkUserDailyQuota 跑在事务内)
+const mockFindUnique = txUserFindUnique;
+const mockCount = txDetectionRunCount;
+// 让 top-level db.user.findUnique / db.detectionRun.count 也有引用 (token bucket 测试不用 db)
+void (db.user.findUnique as unknown as ReturnType<typeof vi.fn>);
+void (db.detectionRun.count as unknown as ReturnType<typeof vi.fn>);
 
 // ============================================================
 // Token bucket
@@ -162,6 +181,8 @@ describe("checkUserDailyQuota", () => {
   beforeEach(() => {
     mockFindUnique.mockReset();
     mockCount.mockReset();
+    txExecuteRaw.mockReset();
+    txExecuteRaw.mockResolvedValue(undefined);
   });
 
   it("user.daily_quota=null → 用 DEFAULT_DAILY_QUOTA(默认 100)", async () => {

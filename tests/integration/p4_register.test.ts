@@ -44,11 +44,15 @@ const TEST_DEPT_BETA = "__test_dept_beta__";
 const TEST_DEPT_AMBIG = "__test_dept_ambig__";
 const TEST_DEPT_TAKEN = "__test_dept_taken__";
 
-/** 构造一个 NextRequest-shaped Request 给 handler */
+let _ipCounter = 0;
+
+/** 构造一个 NextRequest-shaped Request 给 handler。
+ *  每次调用生成唯一测试 IP,避免触发速率限制。 */
 function buildReq(body: unknown): Request {
+  const ip = `127.0.${Math.floor(_ipCounter / 256)}.${_ipCounter++ % 256}`;
   return new Request("http://localhost/api/auth/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
     body: JSON.stringify(body),
   });
 }
@@ -264,10 +268,11 @@ describe("P4 W2 — POST /api/auth/register (真 DB)", () => {
   });
 
   it("10. 请求体不是 JSON → 400 INVALID_INPUT", async () => {
+    const ip = `127.0.${Math.floor(_ipCounter / 256)}.${_ipCounter++ % 256}`;
     const res = await POST(
       new Request("http://localhost/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
         body: "not-json{",
       }),
     );

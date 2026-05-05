@@ -116,12 +116,13 @@ export async function GET(_req: Request, ctx: RouteContext): Promise<Response> {
   let body: Record<string, unknown>;
   switch (run.status) {
     case "queued":
-      body = base;
+      body = { ...base, stage: run.stage ?? null };
       break;
     case "running":
       body = {
         ...base,
         started_at: run.started_at?.toISOString() ?? null,
+        stage: run.stage ?? null,
       };
       break;
     case "completed":

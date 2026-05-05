@@ -70,14 +70,26 @@ export function MaintenancePanel() {
       addLog(`${action.label}:没有需要处理的`, true);
       return;
     }
+    // 第一次 confirm: 概览
     if (!confirm(`${action.label}\n\n${action.desc}\n\n待处理:${candidate} 条${action.needsDays ? `(按 ${days} 天阈值)` : ""}\n\n确认执行?`)) return;
+
+    // 第二次 confirm: 强制输入 DELETE 防误操作
+    const typed = window.prompt(
+      `⚠️ 二次确认\n\n本操作不可恢复,将影响 ${candidate} 条记录。\n\n请输入 DELETE 确认执行:`,
+      "",
+    );
+    if (typed !== "DELETE") {
+      addLog(`${action.label}:已取消(二次确认未通过)`, false);
+      return;
+    }
 
     setRunning(action.key);
     try {
       const res = await fetch("/api/admin/maintenance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: action.key, days }),
+        // 后端 #25: confirm: true 必传,缺则 400
+        body: JSON.stringify({ action: action.key, days, confirm: true }),
       });
       const j = (await res.json()) as { ok?: boolean; affected?: number; error?: string; message?: string };
       if (!res.ok) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);

@@ -16,6 +16,7 @@
  */
 
 import * as React from "react";
+import { useModalShortcuts } from "@/components/ui/useModalShortcuts";
 
 interface Props {
   onClose: () => void;
@@ -33,13 +34,10 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
   const [submitting, setSubmitting] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) onClose();
-    };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [onClose, submitting]);
+  const containerRef = useModalShortcuts<HTMLDivElement>({
+    open: !submitting,
+    onClose,
+  });
 
   async function submit() {
     setErr(null);
@@ -97,6 +95,7 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
       }}
     >
       <div
+        ref={containerRef}
         className="modal"
         onClick={(e) => e.stopPropagation()}
         style={{ width: 560 }}

@@ -18,7 +18,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import { parseUserCsv, type CsvUserRow, type CsvLineError } from "@/lib/platform/csvParser";
 
@@ -30,7 +30,7 @@ interface ImportResult {
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("action:user_create");
   if (!a.ok) return a.response;
 
   let form: FormData;

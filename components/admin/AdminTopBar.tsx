@@ -15,15 +15,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 
-const I = {
-  search: (
-    <svg className="icn" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m21 21-4.3-4.3" />
-    </svg>
-  ),
-};
-
 const PATH_LABEL: Record<string, string> = {
   "": "管理后台",
   admin: "管理后台",
@@ -98,17 +89,49 @@ export function AdminTopBar({ userName, userEmail }: Props) {
         ))}
       </div>
       <div className="spacer" />
+
+      {/* ⌘K 搜索触发按钮 */}
       <button
-        className="kbd-search"
         type="button"
-        title="搜索(⌘K)"
-        onClick={() => {
-          // TODO Phase 2+: 接全局 cmd palette
+        onClick={() => window.dispatchEvent(new CustomEvent("openCmdPalette"))}
+        title="全局搜索 (⌘K / Ctrl+K)"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "4px 10px",
+          marginRight: 8,
+          border: "1px solid var(--line)",
+          borderRadius: "var(--r-md)",
+          background: "var(--hover)",
+          color: "var(--ink-3)",
+          cursor: "pointer",
+          fontSize: 12,
+          height: 30,
+          whiteSpace: "nowrap",
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.borderColor = "var(--brand)";
+          e.currentTarget.style.color = "var(--ink)";
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.borderColor = "var(--line)";
+          e.currentTarget.style.color = "var(--ink-3)";
         }}
       >
-        <span className="icn">{I.search}</span>
-        <span>搜索用户、日志、文件…</span>
-        <span className="k">⌘K</span>
+        <span>🔍</span>
+        <span>搜索</span>
+        <kbd
+          style={{
+            fontSize: 10,
+            padding: "1px 5px",
+            border: "1px solid var(--line)",
+            borderRadius: 3,
+            background: "var(--panel)",
+          }}
+        >
+          ⌘K
+        </kbd>
       </button>
 
       <div ref={ref} style={{ position: "relative" }}>

@@ -24,6 +24,7 @@ interface NavItem {
   icon: React.ReactNode;
   badge?: string | number;
   p5?: boolean;
+  permission?: string; // RBAC: 缺权限时该项不渲染
 }
 interface NavGroup {
   group: string;
@@ -65,7 +66,12 @@ function formatCount(n: number): string {
   return String(n);
 }
 
-export function AdminSidebar() {
+interface AdminSidebarProps {
+  /** 当前用户的 permission 列表 (从 SSR session 注入). 空数组等于无权限 → 啥都不显示. */
+  permissions: string[];
+}
+
+export function AdminSidebar({ permissions }: AdminSidebarProps) {
   const pathname = usePathname() ?? "";
   const { data } = useSWR<{ users: number; runs: number; casesDraft: number }>(
     "/api/admin/sidebar-counts",
@@ -74,10 +80,19 @@ export function AdminSidebar() {
   );
   const loaded = data != null;
   const counts = data ?? { users: 0, runs: 0, casesDraft: 0 };
+  const has = React.useCallback(
+    (perm?: string) => !perm || permissions.includes(perm),
+    [permissions],
+  );
   const NAV: NavGroup[] = [
     {
       group: "概览",
-      items: [{ id: "dash", label: "概览首页", href: "/admin", icon: I.home }],
+      items: [
+        { id: "dash", label: "概览首页", href: "/admin", icon: I.home },
+        { id: "overview", label: "业务总览", href: "/admin/overview", icon: I.home, permission: "module:overview" },
+        { id: "region", label: "大区运营", href: "/admin/region", icon: I.users, permission: "module:region" },
+        { id: "onboarding", label: "新人导览", href: "/admin/onboarding", icon: I.dict, permission: "module:onboarding" },
+      ],
     },
     {
       group: "知识库",
@@ -88,31 +103,34 @@ export function AdminSidebar() {
           href: "/admin/cases",
           icon: I.cases,
           badge: loaded ? (counts.casesDraft > 0 ? counts.casesDraft : undefined) : undefined,
+          permission: "module:cases",
         },
-        { id: "std", label: "标准系统", href: "/admin/standard-modules", icon: I.std },
+        { id: "std", label: "标准系统", href: "/admin/standard-modules", icon: I.std, permission: "module:standards" },
       ],
     },
     {
       group: "运营",
       items: [
-        { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined },
-        { id: "roster", label: "员工花名册", href: "/admin/roster", icon: I.users },
-        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined },
+        { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined, permission: "module:users" },
+        { id: "roster", label: "员工花名册", href: "/admin/roster", icon: I.users, permission: "module:roster" },
+        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined, permission: "module:runlogs" },
       ],
     },
     {
       group: "调优",
       items: [
-        { id: "llm", label: "AI 配置", href: "/admin/llm", icon: I.llm },
-        { id: "samples", label: "样本与回归", href: "/admin/samples", icon: I.sample },
+        { id: "llm", label: "AI 配置", href: "/admin/llm", icon: I.llm, permission: "module:llm" },
+        { id: "samples", label: "样本与回归", href: "/admin/samples", icon: I.sample, permission: "module:samples" },
       ],
     },
     {
       group: "运维",
       items: [
-        { id: "snap", label: "配置快照", href: "/admin/snapshots", icon: I.snap },
-        { id: "usage", label: "用量与账单", href: "/admin/usage", icon: I.usage },
-        { id: "maint", label: "数据清理与维护", href: "/admin/maintenance", icon: I.maint },
+        { id: "ops", label: "系统监控", href: "/admin/ops", icon: I.detect, permission: "module:ops" },
+        { id: "snap", label: "配置快照", href: "/admin/snapshots", icon: I.snap, permission: "module:snapshots" },
+        { id: "usage", label: "用量与账单", href: "/admin/usage", icon: I.usage, permission: "module:usage" },
+        { id: "maint", label: "数据清理与维护", href: "/admin/maintenance", icon: I.maint, permission: "module:maintenance" },
+        { id: "perms", label: "角色权限管理", href: "/admin/permissions", icon: I.std, permission: "action:permission_manage" },
         { id: "settings", label: "系统设置", href: "/admin/settings", icon: I.detect },
       ],
     },
@@ -124,9 +142,15 @@ export function AdminSidebar() {
     return pathname === href || pathname.startsWith(href + "/");
   }
 
+  // 按权限过滤 NAV (空 group 也整组隐藏)
+  const filteredNav = NAV.map((grp) => ({
+    ...grp,
+    items: grp.items.filter((it) => has(it.permission)),
+  })).filter((grp) => grp.items.length > 0);
+
   return (
     <aside className="sb">
-      {NAV.map((grp) => (
+      {filteredNav.map((grp) => (
         <div className="sb-section" key={grp.group}>
           <div className="sb-label">{grp.group}</div>
           {grp.items.map((it) => {

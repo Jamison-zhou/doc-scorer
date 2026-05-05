@@ -12,6 +12,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
 import { TopNav } from "@/components/business/TopNav";
 import { Avatar } from "@/components/admin/Avatar";
 import { ChangePasswordForm } from "./ChangePasswordForm";
@@ -22,7 +23,15 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
-const ROLE_LABEL = { presales: "售前", product: "产品", admin: "管理员" } as const;
+const ROLE_LABEL: Record<string, string> = {
+  presales: "售前",
+  product: "产品",
+  product_new: "产品 (新人)",
+  region_pm: "大区 PM",
+  standards_pm: "标准化 PM",
+  director: "产品总监",
+  admin: "管理员",
+};
 
 export default async function MePage() {
   const session = await auth();
@@ -43,17 +52,33 @@ export default async function MePage() {
   });
   if (!user) redirect("/login");
 
-  // 个人 30 天用量(检测次数 + token 总量)
+  // 今日配额 + 个人 30 天用量
   const since30 = new Date(Date.now() - 30 * 86_400_000);
   const since7 = new Date(Date.now() - 7 * 86_400_000);
-  const [runs30, runs7, tokenAgg] = await Promise.all([
+  const [quotaResult, runs30, runs7, tokenAgg, topPatterns] = await Promise.all([
+    checkUserDailyQuota(user.id),
     db.detectionRun.count({ where: { user_id: user.id, started_at: { gte: since30 } } }),
     db.detectionRun.count({ where: { user_id: user.id, started_at: { gte: since7 } } }),
     db.lLMCallTrace.aggregate({
       where: { run: { user_id: user.id }, called_at: { gte: since30 } },
       _sum: { tokens_input: true, tokens_output: true },
     }),
+    db.userPattern.findMany({
+      where: { user_id: user.id },
+      orderBy: { hit_count: "desc" },
+      take: 5,
+      select: {
+        category: true,
+        hit_count: true,
+        last_30d_count: true,
+        prev_30d_count: true,
+      },
+    }),
   ]);
+  const quotaUsed = quotaResult.used;
+  const quotaLimit = quotaResult.limit;
+  const quotaRemaining = Math.max(0, quotaLimit - quotaUsed);
+  const quotaResetAt = quotaResult.resetAt;
   const tokensIn = Number(tokenAgg._sum.tokens_input ?? 0);
   const tokensOut = Number(tokenAgg._sum.tokens_output ?? 0);
 
@@ -63,6 +88,7 @@ export default async function MePage() {
         userName={user.name}
         userEmail={user.email ?? ""}
         userRole={user.role}
+        quota={{ used: quotaUsed, limit: quotaLimit, remaining: quotaRemaining }}
       />
       <main
         style={{
@@ -140,8 +166,12 @@ export default async function MePage() {
           </div>
         </div>
 
+        {/* 今日配额卡 */}
+        <div className="section-title" style={{ marginBottom: 8 }}>今日配额</div>
+        <QuotaCard used={quotaUsed} limit={quotaLimit} remaining={quotaRemaining} resetAt={quotaResetAt} />
+
         {/* 个人用量 */}
-        <div className="section-title" style={{ marginBottom: 8 }}>我的用量</div>
+        <div className="section-title" style={{ marginBottom: 8, marginTop: 24 }}>我的用量</div>
         <div
           className="kpi-grid"
           style={{ gridTemplateColumns: "repeat(4, 1fr)", marginBottom: 24 }}
@@ -154,6 +184,10 @@ export default async function MePage() {
         <div className="muted-2" style={{ fontSize: 11.5, marginTop: -16, marginBottom: 24, lineHeight: 1.6 }}>
           tokens 是 AI 模型的计费单位。当日检测次数上限由管理员配置,如需调整请联系管理员。
         </div>
+
+        {/* 我最近常出现的问题 TOP 5 (#A 个人化反馈循环) */}
+        <div className="section-title" style={{ marginBottom: 8, marginTop: 8 }}>我最近常出现的问题</div>
+        <PatternPanel patterns={topPatterns} />
 
         {/* 改密码 */}
         <ChangePasswordForm />
@@ -191,7 +225,229 @@ function UsageKpi({ label, num, sub }: { label: string; num: string; sub?: strin
   );
 }
 
+function QuotaCard({
+  used,
+  limit,
+  remaining,
+  resetAt,
+}: {
+  used: number;
+  limit: number;
+  remaining: number;
+  resetAt: Date;
+}) {
+  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const warn = remaining <= 5;
+  const barColor = warn ? "oklch(0.6 0.15 60)" : "var(--accent)";
+  const resetHours = Math.ceil((resetAt.getTime() - Date.now()) / 3_600_000);
+
+  return (
+    <div
+      style={{
+        padding: "18px 22px",
+        background: "var(--panel)",
+        border: `1px solid ${warn ? "oklch(0.82 0.08 60)" : "var(--line)"}`,
+        borderRadius: "var(--r-md)",
+        marginBottom: 24,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
+        <span style={{ fontSize: 28, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: warn ? "oklch(0.5 0.15 60)" : "var(--ink)" }}>
+          {used}
+          <span style={{ fontSize: 16, fontWeight: 400, color: "var(--ink-3)", marginLeft: 4 }}>/ {limit}</span>
+        </span>
+        {warn && (
+          <span
+            style={{
+              fontSize: 11.5,
+              color: "oklch(0.5 0.15 60)",
+              background: "oklch(0.97 0.04 80)",
+              border: "1px solid oklch(0.82 0.08 60)",
+              borderRadius: 99,
+              padding: "2px 9px",
+            }}
+          >
+            剩余 {remaining} 次,注意节省
+          </span>
+        )}
+      </div>
+
+      {/* progress bar */}
+      <div
+        style={{
+          height: 6,
+          borderRadius: 3,
+          background: "var(--hover)",
+          overflow: "hidden",
+          marginBottom: 10,
+        }}
+      >
+        <div
+          style={{
+            height: "100%",
+            width: `${pct}%`,
+            background: barColor,
+            borderRadius: 3,
+            transition: "width 400ms ease",
+          }}
+        />
+      </div>
+
+      <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
+        今日已用 <strong className="tnum">{used}</strong> 次 · 剩余 <strong className="tnum">{remaining}</strong> 次
+        {resetHours > 0 && (
+          <> · 约 <strong>{resetHours}</strong> 小时后重置</>
+        )}
+        {resetHours <= 0 && <> · 即将重置</>}
+      </div>
+    </div>
+  );
+}
+
 function fmtFull(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+interface PatternRow {
+  category: string;
+  hit_count: number;
+  last_30d_count: number;
+  prev_30d_count: number;
+}
+
+function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
+  if (patterns.length === 0) {
+    return (
+      <div
+        style={{
+          padding: "20px 22px",
+          background: "var(--panel)",
+          border: "1px solid var(--line)",
+          borderRadius: "var(--r-md)",
+          marginBottom: 24,
+          fontSize: 13,
+          color: "var(--ink-3)",
+          textAlign: "center",
+        }}
+      >
+        暂无数据 — 提交几份文档后这里会显示你最常出现的问题
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        padding: "16px 22px",
+        background: "var(--panel)",
+        border: "1px solid var(--line)",
+        borderRadius: "var(--r-md)",
+        marginBottom: 24,
+      }}
+    >
+      <ol style={{ margin: 0, padding: 0, listStyle: "none" }}>
+        {patterns.map((p, idx) => {
+          const trend = Math.round(
+            ((p.last_30d_count - p.prev_30d_count) / Math.max(p.prev_30d_count, 1)) * 100,
+          );
+          const isRising = trend > 0;
+          const trendLabel = trend > 0 ? `↑ +${trend}%` : trend < 0 ? `↓ ${trend}%` : "—";
+          const trendColor = isRising ? "oklch(0.50 0.20 15)" : "oklch(0.42 0.14 150)";
+          const warn = isRising && trend >= 50;
+
+          return (
+            <li
+              key={p.category}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "9px 0",
+                borderBottom: idx < patterns.length - 1 ? "1px solid var(--line)" : "none",
+              }}
+            >
+              <span
+                style={{
+                  flexShrink: 0,
+                  width: 20,
+                  height: 20,
+                  borderRadius: "50%",
+                  background: "var(--hover)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "var(--ink-3)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {idx + 1}
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  fontSize: 13,
+                  color: "var(--ink)",
+                  fontWeight: 500,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {p.category}
+                {warn && (
+                  <span
+                    style={{
+                      marginLeft: 8,
+                      fontSize: 11,
+                      color: "oklch(0.50 0.20 15)",
+                      background: "oklch(0.97 0.07 15)",
+                      border: "1px solid oklch(0.85 0.12 15)",
+                      borderRadius: 99,
+                      padding: "1px 7px",
+                    }}
+                  >
+                    要注意!
+                  </span>
+                )}
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                  color: "var(--ink-2)",
+                }}
+              >
+                {p.hit_count} 次
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  fontSize: 11.5,
+                  fontWeight: 500,
+                  color: trendColor,
+                  minWidth: 54,
+                  textAlign: "right",
+                }}
+              >
+                {trendLabel}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <p
+        className="muted"
+        style={{ fontSize: 11.5, marginTop: 12, marginBottom: 0, lineHeight: 1.6 }}
+      >
+        改进建议: 查看「标准模块」中相同主题的标准方案 →
+        <a href="/standards" style={{ marginLeft: 4, color: "var(--accent)" }}>标准模块库</a>
+      </p>
+    </div>
+  );
 }

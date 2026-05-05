@@ -27,7 +27,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 const ROLES = ["presales", "product", "admin"] as const;
@@ -40,7 +40,7 @@ const createSchema = z.object({
 });
 
 export async function GET() {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:users");
   if (!a.ok) return a.response;
   const users = await db.user.findMany({
     select: {
@@ -60,7 +60,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("action:user_create");
   if (!a.ok) return a.response;
 
   let body: unknown;

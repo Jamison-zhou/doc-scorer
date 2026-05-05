@@ -68,19 +68,31 @@ export async function runDetectionPipelineFull(
     elapsed_ms: Date.now() - t0,
   });
 
-  // Stage 4: 改写填空 (D1 数值矛盾给具体改法建议)
-  await applyRewrites(report, llm);
-
-  // Stage 5: D0 综述 (Layer 2 主舞台,多模态附图)
-  // 优先用 textWithImageMarkers (含 [图片N] 占位),让 LLM 知道图位置;无则 fallback 到 rawText
+  // Stage 4+5: 改写填空 (D1 数值矛盾) 与 D0 综述并行跑 — 两者互不依赖
+  // applyRewrites: 给 D1 issue 生成 LLM 改写建议
+  // runD0HolisticReview: Layer 2 主舞台,多模态附图
+  // 用 Promise.allSettled 让单个失败不拖垮另一方
   const d0Text = multimodalOpts?.textWithImageMarkers ?? rawText;
-  const holisticReport = await runD0HolisticReview(
-    d0Text,
-    d1Issues,
-    report.project_name,
-    llm,
-    multimodalOpts?.images,
-  );
+  const [rewriteSettled, d0Settled] = await Promise.allSettled([
+    applyRewrites(report, llm),
+    runD0HolisticReview(
+      d0Text,
+      d1Issues,
+      report.project_name,
+      llm,
+      multimodalOpts?.images,
+    ),
+  ]);
+
+  if (rewriteSettled.status === "rejected") {
+    console.error("[pipeline] applyRewrites failed (non-fatal):", rewriteSettled.reason);
+  }
+
+  const holisticReport =
+    d0Settled.status === "fulfilled" ? d0Settled.value : null;
+  if (d0Settled.status === "rejected") {
+    console.error("[pipeline] runD0HolisticReview failed (non-fatal):", d0Settled.reason);
+  }
   if (holisticReport) {
     report.meta.llm_calls += 1;
   }

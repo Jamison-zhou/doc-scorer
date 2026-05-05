@@ -8,11 +8,11 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 export async function GET(): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:roster");
   if (!a.ok) return a.response;
   const items = await db.employeeRoster.findMany({
     orderBy: [{ department: "asc" }, { name: "asc" }],
@@ -37,7 +37,7 @@ const batchSchema = z.object({
 });
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:roster");
   if (!a.ok) return a.response;
 
   let body: unknown;

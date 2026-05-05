@@ -52,9 +52,12 @@ export const authConfig = {
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        // 第一次 login 时(在 auth.ts authorize 成功后)把 id/role 注入 token
+        // 第一次 login 时(在 auth.ts authorize 成功后)把 id/role/permissions 注入 token
+        // permissions 由 auth.ts authorize 在 nodejs 端查 DB 后塞入 user 对象
         token.uid = (user as { id: string }).id;
         token.role = (user as { role?: Role }).role;
+        const perms = (user as { permissions?: string[] }).permissions;
+        if (perms) token.permissions = perms;
       }
       return token;
     },
@@ -62,6 +65,8 @@ export const authConfig = {
       if (session.user) {
         session.user.id = token.uid as string;
         session.user.role = token.role as Role;
+        // 权限列表透传给 SSR / client(用于 sidebar 显隐 / page guard)
+        session.user.permissions = (token.permissions as string[]) ?? [];
       }
       return session;
     },
@@ -78,6 +83,7 @@ export const authConfig = {
 declare module "next-auth" {
   interface User {
     role?: Role;
+    permissions?: string[];
   }
   interface Session {
     user: {
@@ -85,6 +91,7 @@ declare module "next-auth" {
       email: string | null; // P4 W2:支持手机号登录,email 可空
       name: string;
       role: Role;
+      permissions: string[]; // RBAC: jwt 缓存的权限列表
       image?: string | null;
     };
   }
@@ -94,5 +101,6 @@ declare module "next-auth/jwt" {
   interface JWT {
     uid?: string;
     role?: Role;
+    permissions?: string[];
   }
 }

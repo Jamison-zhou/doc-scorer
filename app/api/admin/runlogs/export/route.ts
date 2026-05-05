@@ -4,7 +4,7 @@
  */
 
 import { type NextRequest } from "next/server";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
 const MAX = 5000;
@@ -17,7 +17,7 @@ function csvEscape(v: unknown): string {
 }
 
 export async function GET(_req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("action:runlog_export");
   if (!a.ok) return a.response;
 
   const items = await db.detectionRun.findMany({

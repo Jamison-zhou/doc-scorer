@@ -16,19 +16,35 @@ import * as React from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
 
+interface QuotaInfo {
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
 interface Props {
   userName: string;
   userEmail: string;
-  userRole: "presales" | "product" | "admin";
+  userRole: string; // 兼容 RBAC 多角色 (presales/product/product_new/region_pm/standards_pm/director/admin)
+  /** 今日配额信息,有则显示顶栏 badge */
+  quota?: QuotaInfo;
 }
 
-const ROLE_LABEL = { presales: "售前", product: "产品", admin: "管理员" } as const;
+const ROLE_LABEL: Record<string, string> = {
+  presales: "售前",
+  product: "产品",
+  product_new: "产品 (新人)",
+  region_pm: "大区 PM",
+  standards_pm: "标准化 PM",
+  director: "产品总监",
+  admin: "管理员",
+};
 
 function avatarText(name: string, email: string): string {
   return (name || email || "?").slice(0, 2).toUpperCase();
 }
 
-export function TopNav({ userName, userEmail, userRole }: Props) {
+export function TopNav({ userName, userEmail, userRole, quota }: Props) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
@@ -122,6 +138,26 @@ export function TopNav({ userName, userEmail, userRole }: Props) {
         </span>
 
         <span style={{ flex: 1 }} />
+
+        {/* 今日配额 badge */}
+        {quota && (
+          <span
+            style={{
+              fontSize: 11.5,
+              fontFamily: "var(--font-mono)",
+              padding: "2px 8px",
+              borderRadius: 99,
+              border: "1px solid",
+              borderColor: quota.remaining <= 5 ? "oklch(0.7 0.14 60)" : "var(--line)",
+              color: quota.remaining <= 5 ? "oklch(0.5 0.14 60)" : "var(--ink-3)",
+              background: quota.remaining <= 5 ? "oklch(0.98 0.04 80)" : "transparent",
+              whiteSpace: "nowrap",
+            }}
+            title={`今日已用 ${quota.used}/${quota.limit},剩余 ${quota.remaining}`}
+          >
+            今日 {quota.used}/{quota.limit}
+          </span>
+        )}
 
         {/* user chip + dropdown */}
         <div ref={ref} style={{ position: "relative" }}>

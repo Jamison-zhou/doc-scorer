@@ -8,10 +8,12 @@
  *
  * 用途:业务端"我的历史"页给每条 run 加 case 状态 chip(N+1 太重,改这里一次拿出来)。
  *
- * Query: ?limit=N (1~100, 默认 50)
+ * Query:
+ *   ?limit=N        (1~50, 默认 20) — #21 默认从 50 改为 20
+ *   ?cursor=<ISO>   (created_at cursor pagination)
  *
  * 响应:
- *   { items: [{ caseId, runId, title, outcome, hasSolution, createdAt }] }
+ *   { items: [{ caseId, runId, title, outcome, hasSolution, createdAt }], hasMore: boolean, nextCursor?: string }
  */
 
 import { NextResponse } from "next/server";
@@ -26,14 +28,21 @@ export async function GET(req: Request): Promise<Response> {
   const userId = session.user.id;
 
   const url = new URL(req.url);
-  const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "50", 10);
-  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 50;
+  const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "20", 10);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 20;
+  const cursorParam = url.searchParams.get("cursor");
+
+  // cursor 是 created_at ISO 字符串 → 拉比它更早的记录
+  const cursorDate = cursorParam ? new Date(cursorParam) : null;
 
   // 找属于当前用户的 run 关联的 case
   const cases = await db.projectCase.findMany({
-    where: { requirement_run: { user_id: userId } },
+    where: {
+      requirement_run: { user_id: userId },
+      ...(cursorDate ? { created_at: { lt: cursorDate } } : {}),
+    },
     orderBy: { created_at: "desc" },
-    take: limit,
+    take: limit + 1,   // 多取 1 条用于判断 hasMore
     select: {
       id: true,
       title: true,
@@ -44,9 +53,13 @@ export async function GET(req: Request): Promise<Response> {
     },
   });
 
+  const hasMore = cases.length > limit;
+  const items = hasMore ? cases.slice(0, limit) : cases;
+  const nextCursor = hasMore ? items[items.length - 1].created_at.toISOString() : undefined;
+
   return NextResponse.json(
     {
-      items: cases.map((c) => ({
+      items: items.map((c) => ({
         caseId: c.id,
         runId: c.requirement_run_id,
         title: c.title,
@@ -54,6 +67,8 @@ export async function GET(req: Request): Promise<Response> {
         hasSolution: c.solution_id !== null,
         createdAt: c.created_at.toISOString(),
       })),
+      hasMore,
+      ...(nextCursor ? { nextCursor } : {}),
     },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );

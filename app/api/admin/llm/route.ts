@@ -7,18 +7,21 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/platform/auth";
+import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import { encryptApiKey } from "@/lib/platform/llm";
 import { getConfig } from "@/lib/platform/config";
 
-const PROVIDERS = ["xiaomi", "moonshot"] as const;
+// provider: 自由文本 (含主流厂商 + 自定义) — 调用层根据 api_protocol 路由
+// api_protocol: openai 兼容 (默认) | anthropic Messages API
+const PROTOCOLS = ["openai", "anthropic"] as const;
 const createSchema = z.object({
   name: z.string().min(1).max(50),
-  provider: z.enum(PROVIDERS),
+  provider: z.string().min(1).max(40),
+  api_protocol: z.enum(PROTOCOLS).optional(),
   base_url: z.string().url().optional(),
   api_key: z.string().min(8, "api_key 至少 8 位"),
-  model: z.string().min(1),
+  model: z.string().min(1).max(80),
   temperature: z.number().min(0).max(2).optional(),
   timeout_ms: z.number().int().min(1000).max(120_000).optional(),
   retries: z.number().int().min(0).max(5).optional(),
@@ -31,9 +34,10 @@ function maskKey(key: string): string {
 }
 
 export async function GET() {
-  const a = await requireAdmin();
+  const a = await requirePermission("module:llm");
   if (!a.ok) return a.response;
-  const list = await db.lLMConfig.findMany({ orderBy: { updated_at: "desc" } });
+  // take: 100 防御 — 当前业务最多 ~10 条配置,加上限避免极端情况下意外加载太多
+  const list = await db.lLMConfig.findMany({ orderBy: { updated_at: "desc" }, take: 100 });
   // 永不返回明文 api_key,只返回 maskedKey
   const cfg = (() => {
     try { return getConfig(); } catch { return null; }
@@ -54,6 +58,7 @@ export async function GET() {
       id: c.id,
       name: c.name,
       provider: c.provider,
+      api_protocol: c.api_protocol,
       base_url: c.base_url,
       model: c.model,
       temperature: c.temperature,
@@ -69,7 +74,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const a = await requireAdmin();
+  const a = await requirePermission("action:llm_edit");
   if (!a.ok) return a.response;
 
   let body: unknown;
@@ -83,12 +88,20 @@ export async function POST(req: NextRequest): Promise<Response> {
       { status: 400 },
     );
   }
-  const { name, provider, base_url, api_key, model, temperature = 0, timeout_ms = 30_000, retries = 2 } = parsed.data;
+  const { name, provider, api_protocol = "openai", base_url, api_key, model, temperature = 0, timeout_ms = 30_000, retries = 2 } = parsed.data;
 
   // name 唯一
-  const dup = await db.lLMConfig.findUnique({ where: { name } });
-  if (dup) {
-    return NextResponse.json({ error: "NAME_TAKEN", message: `name "${name}" 已存在` }, { status: 409 });
+  const nameDup = await db.lLMConfig.findUnique({ where: { name } });
+  if (nameDup) {
+    return NextResponse.json({ error: "NAME_TAKEN", message: `配置名称 "${name}" 已存在` }, { status: 409 });
+  }
+  // (provider, model) 唯一
+  const modelDup = await db.lLMConfig.findFirst({ where: { provider, model } });
+  if (modelDup) {
+    return NextResponse.json(
+      { error: "MODEL_TAKEN", message: `${provider} 下已有模型 "${model}" (配置: ${modelDup.name})` },
+      { status: 409 },
+    );
   }
 
   let cfg: ReturnType<typeof getConfig>;
@@ -102,7 +115,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const created = await db.lLMConfig.create({
     data: {
-      name, provider, base_url: base_url ?? null, api_key_encrypted,
+      name, provider, api_protocol, base_url: base_url ?? null, api_key_encrypted,
       model, temperature, timeout_ms, retries,
       is_active: false,
       updated_by: a.session.user.email ?? a.session.user.name ?? "admin",

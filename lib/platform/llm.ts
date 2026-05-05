@@ -35,6 +35,9 @@ export interface LLMCallResult<T = unknown> {
   elapsed_ms: number;
   cached: boolean;
   trace?: LLMTraceContext;
+  /** Anthropic prompt cache 透传字段 (可选) */
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
 }
 
 export interface LLMClient {
@@ -349,6 +352,181 @@ export function createLLMFromEnv(): LLMClient {
   throw new Error(`Unknown provider: ${cfg.defaultProvider}`);
 }
 
+// ===== Anthropic Messages API 实现 =====
+
+export interface AnthropicConfig {
+  apiKey: string;
+  baseUrl: string;
+  defaultModel: string;
+  defaultTemperature?: number;
+  defaultTimeoutMs?: number;
+}
+
+/**
+ * Anthropic Messages API client (https://docs.anthropic.com/en/api/messages)
+ * 不引入 @anthropic-ai/sdk,直接用 fetch 调 REST API。
+ * 重试 / 超时策略复用 RETRYABLE_STATUS / NonRetryableHTTPError。
+ *
+ * ## Prompt Caching (cache_control: ephemeral)
+ * system prompt 使用 cache_control: { type: "ephemeral" }，Anthropic 会在
+ * 5 分钟内缓存该 prompt prefix。
+ * - 首次调用: cache_creation_input_tokens > 0，全价计费
+ * - 后续命中: cache_read_input_tokens > 0，输入 token 节省约 90%
+ * - 适用场景: 检测主流程同一 system prompt 跑多个文档（每批次首文档建 cache，
+ *   后续文档均可命中，5 分钟内有效）
+ * - 需要在请求头加 anthropic-beta: prompt-caching-2024-07-31
+ */
+export class AnthropicLLMClient implements LLMClient {
+  constructor(private cfg: AnthropicConfig) {}
+
+  async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
+    const start = Date.now();
+    const retries = opts.retries ?? 2;
+    const timeoutMs = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
+
+    let lastErr: Error | null = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), timeoutMs);
+      try {
+        // Anthropic 多模态: image content block { type: "image", source: { type: "base64", media_type, data } }
+        const userContent =
+          opts.images && opts.images.length > 0
+            ? [
+                { type: "text", text: opts.user },
+                ...opts.images.map((img) => ({
+                  type: "image" as const,
+                  source: {
+                    type: "base64" as const,
+                    media_type: img.contentType,
+                    data: img.dataBase64,
+                  },
+                })),
+              ]
+            : opts.user;
+
+        const res = await fetch(`${this.cfg.baseUrl}/v1/messages`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": this.cfg.apiKey,
+            "anthropic-version": "2023-06-01",
+            // 启用 prompt caching beta（cache_control: ephemeral 需要此 header）
+            "anthropic-beta": "prompt-caching-2024-07-31",
+          },
+          body: JSON.stringify({
+            model: this.cfg.defaultModel,
+            // Anthropic 要求 max_tokens 必填,默认给 4096
+            max_tokens: opts.maxTokens ?? 4096,
+            temperature: opts.temperature ?? this.cfg.defaultTemperature ?? 0,
+            // system 用 content blocks 数组 + cache_control: ephemeral
+            // 5 分钟内重复相同 system prompt 可命中 cache，省约 90% 输入 token
+            system: [
+              {
+                type: "text",
+                text: opts.system,
+                cache_control: { type: "ephemeral" },
+              },
+            ],
+            messages: [{ role: "user", content: userContent }],
+          }),
+          signal: ac.signal,
+        });
+        clearTimeout(timer);
+
+        if (!res.ok) {
+          const body = await res.text();
+          if (RETRYABLE_STATUS.has(res.status)) {
+            lastErr = new Error(`Anthropic ${res.status}: ${body}`);
+            if (attempt < retries) {
+              await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
+              continue;
+            }
+            break;
+          }
+          throw new NonRetryableHTTPError(`Anthropic ${res.status}: ${body}`);
+        }
+
+        // Anthropic response: { content: [...], usage: { input_tokens, output_tokens,
+        //   cache_creation_input_tokens?, cache_read_input_tokens? } }
+        const data = (await res.json()) as {
+          content: Array<{ type: string; text?: string }>;
+          usage: {
+            input_tokens: number;
+            output_tokens: number;
+            cache_creation_input_tokens?: number;
+            cache_read_input_tokens?: number;
+          };
+        };
+        const text = data.content
+          .filter((b) => b.type === "text" && typeof b.text === "string")
+          .map((b) => b.text!)
+          .join("");
+
+        // 观测 prompt cache 命中情况
+        const cacheCreation = data.usage.cache_creation_input_tokens ?? 0;
+        const cacheRead = data.usage.cache_read_input_tokens ?? 0;
+        if (cacheCreation > 0) {
+          console.log(
+            `[llm/anthropic] prompt cache 已建立: cache_creation_input_tokens=${cacheCreation} (stage=${opts.traceContext?.stage ?? "?"})`
+          );
+        } else if (cacheRead > 0) {
+          console.log(
+            `[llm/anthropic] prompt cache 命中: cache_read_input_tokens=${cacheRead}, 节省约 ${Math.round(cacheRead * 0.9)} tokens (stage=${opts.traceContext?.stage ?? "?"})`
+          );
+        }
+
+        let json: T | undefined;
+        if (opts.jsonSchema) {
+          try {
+            json = JSON.parse(text) as T;
+          } catch {
+            const repaired = tryRepairJson(text);
+            if (repaired !== null) {
+              try {
+                json = JSON.parse(repaired) as T;
+                console.warn(
+                  `[llm/anthropic] jsonSchema 输出 parse 失败,启发式修复成功 (stage=${opts.traceContext?.stage ?? "?"})`
+                );
+              } catch {
+                throw new NonRetryableHTTPError(
+                  `Anthropic returned non-JSON despite jsonSchema (repair attempted): ${text.slice(0, 200)}`
+                );
+              }
+            } else {
+              throw new NonRetryableHTTPError(
+                `Anthropic returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`
+              );
+            }
+          }
+        }
+
+        return {
+          text,
+          json,
+          usage: { input: data.usage.input_tokens, output: data.usage.output_tokens },
+          elapsed_ms: Date.now() - start,
+          cached: false,
+          trace: opts.traceContext,
+          ...(cacheCreation > 0 && { cache_creation_input_tokens: cacheCreation }),
+          ...(cacheRead > 0 && { cache_read_input_tokens: cacheRead }),
+        };
+      } catch (e) {
+        clearTimeout(timer);
+        if (e instanceof NonRetryableHTTPError) throw e;
+        const err = e as Error;
+        lastErr = err.name === "AbortError" ? new Error(`Anthropic timeout after ${timeoutMs}ms`) : err;
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
+          continue;
+        }
+        break;
+      }
+    }
+    throw lastErr ?? new Error("Anthropic: unknown failure");
+  }
+}
+
 // ===== Factory：从 DB 读 active LLMConfig 构造 client（运行时主路径，需 DB）=====
 
 export async function createLLMFromActiveConfig(): Promise<LLMClient> {
@@ -360,24 +538,36 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
   }
   const apiKey = decryptApiKey(active.api_key_encrypted, cfg.llmEncryption.key);
 
-  // OpenAI-compatible providers：moonshot / xiaomi 共用同一 client class（仅 base URL 不同）
-  if (active.provider === "moonshot") {
-    return new MoonshotLLMClient({
+  // 协议路由 (api_protocol): "anthropic" → AnthropicLLMClient; 其他 (默认 openai) → MoonshotLLMClient
+  if (active.api_protocol === "anthropic") {
+    return new AnthropicLLMClient({
       apiKey,
-      baseUrl: active.base_url ?? cfg.moonshot?.baseUrl ?? "https://api.moonshot.cn/v1",
+      baseUrl: active.base_url ?? "https://api.anthropic.com",
       defaultModel: active.model,
       defaultTemperature: active.temperature,
       defaultTimeoutMs: active.timeout_ms,
     });
   }
-  if (active.provider === "xiaomi") {
-    return new MoonshotLLMClient({
-      apiKey,
-      baseUrl: active.base_url ?? cfg.xiaomi?.baseUrl ?? "https://api.xiaomimimo.com/v1",
-      defaultModel: active.model,
-      defaultTemperature: active.temperature,
-      defaultTimeoutMs: active.timeout_ms,
-    });
+
+  // OpenAI-compatible (默认): moonshot / xiaomi / openai / azure / deepseek / qwen / zhipu / 自定义 等
+  // base_url 优先级: DB 显式配置 > 服务商默认 > xiaomi/moonshot fallback
+  const baseUrl =
+    active.base_url ??
+    (active.provider === "moonshot"
+      ? cfg.moonshot?.baseUrl ?? "https://api.moonshot.cn/v1"
+      : active.provider === "xiaomi"
+        ? cfg.xiaomi?.baseUrl ?? "https://api.xiaomimimo.com/v1"
+        : null);
+  if (!baseUrl) {
+    throw new Error(
+      `LLMConfig ${active.name}: provider=${active.provider} 未指定 base_url,无法路由 OpenAI 兼容协议`,
+    );
   }
-  throw new Error(`Unsupported provider: ${active.provider} (supported: moonshot, xiaomi)`);
+  return new MoonshotLLMClient({
+    apiKey,
+    baseUrl,
+    defaultModel: active.model,
+    defaultTemperature: active.temperature,
+    defaultTimeoutMs: active.timeout_ms,
+  });
 }
