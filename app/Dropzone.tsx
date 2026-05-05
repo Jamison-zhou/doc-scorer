@@ -29,7 +29,7 @@ type Phase =
 
 const STATUS_TEXT: Record<"queued" | "running", string> = {
   queued: "已排队,等待开始…",
-  running: "正在执行 8 个检测项,大约 30 秒…",
+  running: "正在跑 全文复核 + 数值校对,大约 30 秒…",
 };
 
 function formatBytes(n: number): string {
