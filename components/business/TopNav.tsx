@@ -72,92 +72,84 @@ export function TopNav({ userName, userEmail, userRole, quota }: Props) {
         position: "sticky",
         top: 0,
         zIndex: 30,
-        background: "var(--panel)",
+        background: "oklch(0.97 0.012 75 / 0.85)",
+        WebkitBackdropFilter: "blur(12px)",
+        backdropFilter: "blur(12px)",
         borderBottom: "1px solid var(--line)",
-        height: 48,
+        height: 56,
       }}
     >
       <div
         style={{
           maxWidth: 1280,
           margin: "0 auto",
-          padding: "0 24px",
+          padding: "0 32px",
           height: "100%",
           display: "flex",
           alignItems: "center",
           gap: 16,
         }}
       >
-        {/* brand */}
+        {/* brand · ✦ + Fraunces wordmark */}
         <Link
           href="/"
           style={{
             display: "flex",
-            alignItems: "center",
-            gap: 8,
+            alignItems: "baseline",
+            gap: 6,
             color: "var(--ink)",
             textDecoration: "none",
-            fontSize: 13,
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
+            fontFamily: "var(--font-display)",
+            fontSize: 22,
+            fontWeight: 500,
+            letterSpacing: "-0.02em",
           }}
         >
           <span
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: 5,
-              background: "var(--ink)",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
             aria-hidden="true"
+            style={{
+              fontStyle: "italic",
+              color: "var(--terra)",
+              fontSize: 20,
+              fontWeight: 400,
+            }}
           >
-            <span
-              style={{
-                width: 4,
-                height: 4,
-                borderRadius: "50%",
-                background: "oklch(1 0 0)",
-                boxShadow: "5px 0 0 oklch(1 0 0)",
-                display: "block",
-                marginLeft: -2,
-              }}
-            />
+            ✦
           </span>
           doc-scorer
         </Link>
         <span
-          className="muted-2"
           style={{
-            fontSize: 11.5,
-            fontFamily: "var(--font-mono)",
             color: "var(--ink-4)",
+            fontFamily: "var(--font-display)",
+            fontSize: 16,
+            fontStyle: "italic",
+            marginLeft: 4,
           }}
         >
-          · 售前文档预审
+          · The Atelier
         </span>
 
         <span style={{ flex: 1 }} />
 
-        {/* 今日配额 badge — 无上限时不显示 (避免视觉噪声) */}
+        {/* 今日配额 pill — 无上限时不显示 */}
         {quota && Number.isFinite(quota.limit) && (
           <span
             style={{
-              fontSize: 11.5,
+              fontSize: 12,
               fontFamily: "var(--font-mono)",
-              padding: "2px 8px",
-              borderRadius: 99,
+              padding: "6px 12px",
+              borderRadius: 999,
               border: "1px solid",
-              borderColor: quota.remaining <= 5 ? "oklch(0.7 0.14 60)" : "var(--line)",
-              color: quota.remaining <= 5 ? "oklch(0.5 0.14 60)" : "var(--ink-3)",
-              background: quota.remaining <= 5 ? "oklch(0.98 0.04 80)" : "transparent",
+              borderColor: quota.remaining <= 5 ? "var(--terra)" : "var(--line)",
+              color: quota.remaining <= 5 ? "var(--terra)" : "var(--ink-2)",
+              background: quota.remaining <= 5 ? "var(--terra-soft)" : "oklch(1 0 0 / 0.6)",
               whiteSpace: "nowrap",
+              letterSpacing: "0.04em",
             }}
             title={`今日已用 ${quota.used}/${quota.limit},剩余 ${quota.remaining}`}
           >
-            今日 {quota.used}/{quota.limit}
+            今日 {quota.used} / {quota.limit}
           </span>
         )}
 
