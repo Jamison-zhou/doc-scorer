@@ -1,12 +1,12 @@
 /**
- * 首页 / —— 业务端主页 (P4 Phase 4 重写,统一 design.css 风格)
+ * 首页 / —— 业务端主页 (Wave 2A Atelier 化)
  *
  * Server component:
  *  - 中间件已守卫,这里 auth() 拿 session.user
  *  - 直接 db.detectionRun.findMany 拉本人最近 10 条
  *  - 渲染 TopNav + Dropzone(client) + HistoryList(server)
  *
- * 视觉:暖 cream 底,主区分两段 (上半 dropzone / 下半 历史)。
+ * 视觉:Atelier 暖米黄底 + 衬线问候语 + 玻璃卡片。
  */
 
 import { redirect } from "next/navigation";
@@ -14,6 +14,7 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
 import { TopNav } from "@/components/business/TopNav";
+import { Sprig } from "@/components/ui/Sprig";
 import { Dropzone } from "./Dropzone";
 import { HistoryList, type HistoryRun } from "./HistoryList";
 
@@ -73,54 +74,173 @@ export default async function HomePage() {
     checkUserDailyQuota(session.user.id),
   ]);
 
+  const firstName = (session.user.name ?? "售前").split(/[\s·,，]/)[0];
+  const isUnlimited = quota.limit >= 9999;
+  const quotaRemaining = Math.max(0, quota.limit - quota.used);
+
   return (
     <>
       <TopNav
         userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
-        quota={{ used: quota.used, limit: quota.limit, remaining: Math.max(0, quota.limit - quota.used) }}
+        quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemaining }}
       />
       <main
         style={{
-          maxWidth: 960,
+          maxWidth: 1100,
           margin: "0 auto",
-          padding: "32px 24px 80px",
-          background: "var(--bg)",
+          padding: "24px 32px 80px",
           minHeight: "calc(100vh - 48px)",
         }}
       >
-        {/* page-head 简化:不显示标题 (上传区已自我说明) */}
-        <section aria-labelledby="upload-heading" style={{ marginBottom: 32 }}>
-          <h1 id="upload-heading" className="sr-only">上传 docx 文件</h1>
-          <Dropzone />
+        {/* eyebrow */}
+        <div className="at-eyebrow" style={{ marginBottom: 0 }}>
+          <span className="at-eyebrow-rule" />
+          <span>SUBMISSIONS DESK</span>
+        </div>
+
+        {/* display heading */}
+        <h1 className="at-h1" style={{ marginBottom: 28 }}>
+          你好,<em className="italic">{firstName}。</em><br />
+          把今天的稿子,<em className="italic">放进来。</em>
+        </h1>
+
+        {/* upload + quota grid */}
+        <section
+          aria-labelledby="upload-heading"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "2fr 1fr",
+            gap: 16,
+            marginBottom: 0,
+          }}
+        >
+          {/* upload card */}
+          <div
+            className="at-card at-card-warm"
+            style={{
+              padding: "44px 44px",
+              minHeight: 280,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              gap: 20,
+              position: "relative",
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ position: "absolute", top: 22, right: 26, opacity: 0.85 }}>
+              <Sprig size={20} />
+            </div>
+            <div>
+              <div className="at-card-eyebrow">DROP &middot; .docx · ≤ 10 MB</div>
+              <p
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 42,
+                  lineHeight: 1.1,
+                  letterSpacing: "-0.025em",
+                  fontWeight: 400,
+                  marginTop: 14,
+                  marginBottom: 0,
+                  fontVariationSettings: '"opsz" 144, "SOFT" 50',
+                  color: "var(--terra)",
+                  fontStyle: "italic",
+                }}
+              >
+                慢一点。
+              </p>
+              <p
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 42,
+                  lineHeight: 1.1,
+                  letterSpacing: "-0.025em",
+                  fontWeight: 400,
+                  marginTop: 4,
+                  marginBottom: 16,
+                  fontVariationSettings: '"opsz" 144, "SOFT" 50',
+                }}
+              >
+                让稿子先安静下来。
+              </p>
+              <p
+                style={{
+                  fontSize: 14,
+                  color: "var(--ink-2)",
+                  margin: 0,
+                  maxWidth: 440,
+                  lineHeight: 1.65,
+                }}
+              >
+                平均 30 秒批阅完毕。原文位置 + 原文引用 + 改写建议,逐条标注。
+              </p>
+            </div>
+            <h1 id="upload-heading" className="sr-only">上传 docx 文件</h1>
+            <Dropzone />
+          </div>
+
+          {/* quota card */}
+          <div className="at-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="at-card-eyebrow">QUOTA · 配额</div>
+            <div
+              style={{
+                fontFamily: "var(--font-display)",
+                fontSize: 88,
+                lineHeight: 1,
+                fontWeight: 400,
+                letterSpacing: "-0.04em",
+                color: isUnlimited ? "var(--sage)" : "var(--ink)",
+                fontStyle: "italic",
+                marginTop: 4,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {isUnlimited ? "∞" : quotaRemaining}
+            </div>
+            <div style={{ fontSize: 13, color: "var(--ink-3)" }}>
+              {isUnlimited ? "无上限" : `剩余 · ${session.user.role ?? "presales"} 角色`}
+            </div>
+            <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "10px 0 6px" }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+              <span style={{ color: "var(--ink-3)" }}>今日已用</span>
+              <span className="mono tnum"><b>{quota.used}</b></span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+              <span style={{ color: "var(--ink-3)" }}>上限</span>
+              <span className="mono tnum">{isUnlimited ? "∞" : quota.limit}</span>
+            </div>
+          </div>
         </section>
 
+        {/* deckle separator */}
+        <div className="at-deckle">
+          <span className="at-deckle-ico">✦</span>
+        </div>
+
+        {/* recent history */}
         <section aria-labelledby="history-heading">
           <header
             style={{
               display: "flex",
               alignItems: "baseline",
               justifyContent: "space-between",
-              marginBottom: 14,
+              marginBottom: 22,
             }}
           >
-            <h2
-              id="history-heading"
-              style={{
-                fontSize: 14,
-                fontWeight: 600,
-                letterSpacing: "-0.005em",
-                color: "var(--ink)",
-                margin: 0,
-              }}
-            >
-              最近检测
+            <h2 id="history-heading" className="at-h2">
+              <em className="italic">最近</em> 十份稿子
             </h2>
             <a
               href="/history"
-              className="muted"
-              style={{ fontSize: 11.5, color: "var(--ink-3)", textDecoration: "none" }}
+              style={{
+                color: "var(--terra)",
+                fontFamily: "var(--font-mono)",
+                fontSize: 12,
+                textDecoration: "none",
+                letterSpacing: "0.04em",
+              }}
             >
               查看全部 →
             </a>

@@ -1,5 +1,5 @@
 /**
- * /history —— 业务端"我的检测历史"独立页 (Server Component)
+ * /history —— 业务端"我的检测历史"独立页 (Wave 2A Atelier 化)
  *
  * 主页下半的 HistoryList 只显示最近 10 条;/history 显示最近 100 条
  * + 按状态 filter (在 client component 里做)。
@@ -12,6 +12,7 @@ import Link from "next/link";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
+import { Sprig } from "@/components/ui/Sprig";
 import { HistoryList, type HistoryRun } from "../HistoryList";
 
 export const metadata = {
@@ -76,6 +77,9 @@ export default async function HistoryPage() {
     {} as Record<string, number>,
   );
 
+  // 最新一篇 spotlight (completed only)
+  const latestCompleted = runs.find((r) => r.status === "completed");
+
   return (
     <>
       <TopNav
@@ -87,42 +91,204 @@ export default async function HistoryPage() {
         style={{
           maxWidth: 1100,
           margin: "0 auto",
-          padding: "32px 24px 80px",
-          background: "var(--bg)",
+          padding: "24px 32px 80px",
           minHeight: "calc(100vh - 48px)",
         }}
       >
-        <div className="page-head">
-          <div>
-            <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
-              <Link href="/" style={{ color: "var(--ink-3)" }}>主页</Link>
-              <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
-              <span style={{ color: "var(--ink-2)" }}>我的历史</span>
+        {/* eyebrow */}
+        <div className="at-eyebrow" style={{ marginBottom: 0 }}>
+          <span className="at-eyebrow-rule" />
+          <span>ARCHIVE &middot; 档案室</span>
+        </div>
+
+        {/* display heading */}
+        <h1 className="at-h1" style={{ marginBottom: 28 }}>
+          <em className="italic">过往的稿子,</em><br />
+          都摆在这儿。
+        </h1>
+
+        {/* spotlight: 最新一篇 */}
+        {latestCompleted && (
+          <section
+            className="at-card at-card-warm"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "auto 1fr auto",
+              gap: 32,
+              alignItems: "center",
+              padding: "28px 32px",
+              marginBottom: 22,
+              position: "relative",
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ position: "absolute", top: 18, right: 26 }}>
+              <Sprig size={18} />
             </div>
-            <h1 className="page-title">我的检测历史</h1>
-            <p className="page-sub">
-              共 {runs.length} 次检测
-              {(counts.completed ?? 0) > 0 && ` · ${counts.completed} 已完成`}
-              {(counts.failed ?? 0) > 0 && ` · ${counts.failed} 失败`}
-              {(counts.queued ?? 0) > 0 && ` · ${counts.queued} 排队中`}
-              {(counts.running ?? 0) > 0 && ` · ${counts.running} 进行中`}
-              {runs.length === 100 && " · 仅显示最近 100 条"}
-            </p>
-          </div>
-          <div className="flex gap8">
-            <Link href="/" className="btn primary">
-              + 新建检测
+            <div>
+              <div className="at-card-eyebrow">最新一篇 · LATEST</div>
+              <div
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 72,
+                  lineHeight: 1,
+                  letterSpacing: "-0.04em",
+                  marginTop: 8,
+                  fontVariantNumeric: "tabular-nums",
+                  fontWeight: 400,
+                }}
+              >
+                {latestCompleted.totalIssues ?? 0}
+                <em
+                  style={{
+                    fontSize: 28,
+                    color: "var(--terra)",
+                    marginLeft: 10,
+                    fontFamily: "var(--font-display)",
+                    fontStyle: "italic",
+                  }}
+                >
+                  问题
+                </em>
+              </div>
+              <div
+                className="mono"
+                style={{ fontSize: 12.5, color: "var(--ink-3)", marginTop: 4 }}
+              >
+                {(latestCompleted.severity?.high ?? 0) > 0
+                  ? `${latestCompleted.severity!.high} 高危 · `
+                  : ""}
+                共 {(latestCompleted.severity?.high ?? 0) + (latestCompleted.severity?.mid ?? 0) + (latestCompleted.severity?.low ?? 0)} 条
+              </div>
+            </div>
+            <div>
+              <div
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 24,
+                  lineHeight: 1.25,
+                  fontWeight: 400,
+                }}
+              >
+                {latestCompleted.projectName}
+              </div>
+              <div
+                className="mono"
+                style={{ fontSize: 13, marginTop: 6, color: "var(--ink-3)" }}
+              >
+                {new Date(latestCompleted.uploadedAt).toLocaleString("zh-CN", { hour12: false })}
+              </div>
+              {latestCompleted.severity && (
+                <div style={{ display: "flex", gap: 20, marginTop: 14, fontSize: 13.5 }}>
+                  <span>
+                    <span style={{ color: "var(--ink-3)" }}>高危</span>{" "}
+                    <strong
+                      style={{
+                        color: "var(--terra)",
+                        fontFamily: "var(--font-display)",
+                        fontSize: 20,
+                      }}
+                    >
+                      {latestCompleted.severity.high}
+                    </strong>
+                  </span>
+                  <span>
+                    <span style={{ color: "var(--ink-3)" }}>中等</span>{" "}
+                    <strong style={{ fontFamily: "var(--font-display)", fontSize: 20 }}>
+                      {latestCompleted.severity.mid}
+                    </strong>
+                  </span>
+                  <span>
+                    <span style={{ color: "var(--ink-3)" }}>轻微</span>{" "}
+                    <strong
+                      style={{
+                        fontFamily: "var(--font-display)",
+                        fontSize: 20,
+                        color: "var(--ink-3)",
+                      }}
+                    >
+                      {latestCompleted.severity.low}
+                    </strong>
+                  </span>
+                </div>
+              )}
+            </div>
+            <Link href={`/detect/${latestCompleted.runId}`} className="at-btn at-btn-solid">
+              打开报告 <span className="at-btn-arrow">→</span>
             </Link>
+          </section>
+        )}
+
+        {/* stats bar */}
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "center",
+            marginBottom: 22,
+            flexWrap: "wrap",
+          }}
+        >
+          <span
+            className="at-btn at-btn-active"
+            style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+          >
+            全部 {runs.length}
+          </span>
+          {(counts.completed ?? 0) > 0 && (
+            <span
+              className="at-btn"
+              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+            >
+              已完成 {counts.completed}
+            </span>
+          )}
+          {(counts.running ?? 0) > 0 && (
+            <span
+              className="at-btn"
+              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+            >
+              进行中 {counts.running}
+            </span>
+          )}
+          {(counts.queued ?? 0) > 0 && (
+            <span
+              className="at-btn"
+              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+            >
+              排队中 {counts.queued}
+            </span>
+          )}
+          {(counts.failed ?? 0) > 0 && (
+            <span
+              className="at-btn"
+              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+            >
+              失败 {counts.failed}
+            </span>
+          )}
+          <div style={{ flex: 1 }} />
+          <Link href="/" className="at-btn at-btn-solid" style={{ fontSize: 12.5 }}>
+            + 新建检测 <span className="at-btn-arrow">→</span>
+          </Link>
+        </div>
+
+        {/* breadcrumb + caption */}
+        <div style={{ marginBottom: 16 }}>
+          <div className="mono" style={{ fontSize: 11.5, marginBottom: 6, color: "var(--ink-3)" }}>
+            <Link href="/" style={{ color: "var(--ink-3)" }}>主页</Link>
+            <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
+            <span style={{ color: "var(--ink-2)" }}>我的历史</span>
           </div>
+          {runs.length === 100 && (
+            <p style={{ fontSize: 11.5, color: "var(--ink-4)", margin: 0 }}>
+              仅显示最近 100 条 · 更早记录可联系管理员
+            </p>
+          )}
         </div>
 
         <HistoryList runs={runs} />
 
-        {runs.length === 100 && (
-          <div className="muted" style={{ fontSize: 11.5, marginTop: 14, textAlign: "center" }}>
-            历史记录只显示最近 100 条 · 更早的记录可联系管理员通过运行日志查看
-          </div>
-        )}
       </main>
     </>
   );

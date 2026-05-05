@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * HistoryList —— 业务端历史列表 (Client Component, P4 Phase 5 加软删)
+ * HistoryList —— 业务端历史列表 (Wave 2A Atelier 化)
  *
  * 数据流:
  *   - SSR (主页 / /history) 拉初始 runs 推 props.initial
@@ -44,6 +44,16 @@ const STATUS_LBL: Record<Status, string> = {
 
 function badgeClass(s: Status): string {
   return s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
+}
+
+function atTagClass(s: Status): string {
+  return s === "completed"
+    ? "at-tag at-tag-ok"
+    : s === "running"
+      ? "at-tag at-tag-q"
+      : s === "queued"
+        ? "at-tag at-tag-q"
+        : "at-tag at-tag-fail";
 }
 
 interface MyCasesItem {
@@ -219,18 +229,21 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
 
   if (runs.length === 0) {
     return (
-      <div
-        style={{
-          padding: "48px 16px",
-          textAlign: "center",
-          background: "var(--panel)",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--r-md)",
-          color: "var(--ink-3)",
-          fontSize: 12.5,
-        }}
-      >
-        还没有检测历史 — 上传第一份文档开始
+      <div className="at-card" style={{ padding: "48px 16px", textAlign: "center" }}>
+        <p
+          style={{
+            fontFamily: "var(--font-display)",
+            fontSize: 22,
+            fontStyle: "italic",
+            color: "var(--ink-3)",
+            margin: "0 0 8px",
+          }}
+        >
+          还没有稿子。
+        </p>
+        <p style={{ fontSize: 12.5, color: "var(--ink-4)", margin: 0 }}>
+          上传第一份 .docx 文档开始检测
+        </p>
       </div>
     );
   }
@@ -239,154 +252,215 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
     <div className="table-wrap" style={{ position: "relative" }}>
       {/* #7 对比模式提示 */}
       {compareBase && (
-        <div style={{
-          padding: "8px 14px",
-          marginBottom: 8,
-          background: "var(--accent-soft)",
-          border: "1px solid var(--accent)",
-          borderRadius: "var(--r)",
-          fontSize: 12.5,
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-        }}>
+        <div
+          style={{
+            padding: "8px 14px",
+            marginBottom: 8,
+            background: "var(--terra-soft)",
+            border: "1px solid var(--accent-line)",
+            borderRadius: "var(--r)",
+            fontSize: 12.5,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
           <span>已选基准版本,请点击另一行的「对比」按钮查看差异</span>
-          <button type="button" className="btn sm" style={{ marginLeft: "auto" }} onClick={() => setCompareBase(null)}>取消</button>
+          <button
+            type="button"
+            className="btn sm at-btn"
+            style={{ marginLeft: "auto", padding: "4px 12px", fontSize: 11 }}
+            onClick={() => setCompareBase(null)}
+          >
+            取消
+          </button>
         </div>
       )}
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th style={{ width: "28%" }}>项目</th>
-            <th style={{ width: "10%" }}>状态</th>
-            <th style={{ width: "14%" }}>高 / 中 / 低</th>
-            <th style={{ width: "7%", textAlign: "right" }}>问题数</th>
-            <th style={{ width: "13%" }}>案例</th>
-            <th style={{ width: "12%", textAlign: "right" }}>提交时间</th>
-            <th style={{ width: "16%", textAlign: "right" }}> </th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((r) => {
-            const isCompareBase = compareBase === r.runId;
-            const canCompare = r.status === "completed";
-            return (
-              <tr key={r.runId} style={{ cursor: "pointer", background: isCompareBase ? "var(--accent-soft)" : undefined }}>
-                <td>
-                  <Link
-                    href={`/detect/${r.runId}`}
-                    style={{
-                      color: "var(--ink)",
-                      textDecoration: "none",
-                      fontWeight: 500,
-                      display: "block",
-                      maxWidth: 380,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {r.projectName}
-                  </Link>
-                </td>
-                <td>
-                  <span className={`badge ${badgeClass(r.status)}`}>
-                    <span className="d" />
-                    {STATUS_LBL[r.status]}
-                  </span>
-                </td>
-                <td>
-                  {r.severity ? (
-                    <span className="sev3">
-                      <span className={`s h ${r.severity.high === 0 ? "zero" : ""}`}>{r.severity.high}</span>
-                      <span className={`s m ${r.severity.mid === 0 ? "zero" : ""}`}>{r.severity.mid}</span>
-                      <span className={`s l ${r.severity.low === 0 ? "zero" : ""}`}>{r.severity.low}</span>
-                    </span>
-                  ) : (
-                    <span className="muted-2">—</span>
-                  )}
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <span className="numcell tnum">
-                    {r.totalIssues != null ? r.totalIssues : "—"}
-                  </span>
-                </td>
-                <td>
-                  <CaseCell run={r} caseInfo={caseByRunId.get(r.runId) ?? null} />
-                </td>
-                <td
-                  className="mono-cell"
-                  style={{ textAlign: "right", fontSize: 11 }}
-                  title={new Date(r.uploadedAt).toLocaleString("zh-CN")}
+
+      <div className="at-card" style={{ padding: 0, overflow: "hidden" }}>
+        <table className="at-tbl tbl">
+          <thead>
+            <tr>
+              <th style={{ width: "28%" }}>项目</th>
+              <th style={{ width: "10%" }}>状态</th>
+              <th style={{ width: "14%" }}>高 / 中 / 低</th>
+              <th style={{ width: "7%", textAlign: "right" }}>问题数</th>
+              <th style={{ width: "13%" }}>案例</th>
+              <th style={{ width: "12%", textAlign: "right" }}>提交时间</th>
+              <th style={{ width: "16%", textAlign: "right" }}> </th>
+            </tr>
+          </thead>
+          <tbody>
+            {runs.map((r) => {
+              const isCompareBase = compareBase === r.runId;
+              const canCompare = r.status === "completed";
+              return (
+                <tr
+                  key={r.runId}
+                  style={{
+                    cursor: "pointer",
+                    background: isCompareBase ? "var(--terra-soft)" : undefined,
+                  }}
                 >
-                  {fmtRelative(r.uploadedAt)}
-                </td>
-                <td style={{ textAlign: "right" }}>
-                  <div className="row-acts" style={{ opacity: 1, display: "flex", gap: 4, justifyContent: "flex-end", alignItems: "center" }}>
-                    {/* #7 对比按钮 */}
-                    {canCompare && (
-                      isCompareBase ? (
-                        <button
-                          className="btn sm"
-                          type="button"
-                          title="取消选为对比基准"
-                          style={{ fontSize: 11, padding: "2px 7px", color: "var(--ink)", background: "var(--accent-soft)", border: "1px solid var(--accent)" }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCompareBase(null);
-                          }}
-                        >
-                          已选基准 ✕
-                        </button>
-                      ) : compareBase ? (
-                        <Link
-                          href={`/detect/${r.runId}?compareWith=${compareBase}`}
-                          className="btn sm"
-                          style={{ fontSize: 11, padding: "2px 7px" }}
-                          title="与已选基准对比"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          对比
-                        </Link>
-                      ) : (
-                        <button
-                          className="btn sm"
-                          type="button"
-                          title="选为对比基准,再点另一行查看差异"
-                          style={{ fontSize: 11, padding: "2px 7px" }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCompareBase(r.runId);
-                          }}
-                        >
-                          选为基准
-                        </button>
-                      )
-                    )}
-                    <button
-                      className="ic danger"
-                      type="button"
-                      title="删除这条检测记录"
-                      disabled={busyId === r.runId}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void deleteRun(r);
+                  <td>
+                    <Link
+                      href={`/detect/${r.runId}`}
+                      style={{
+                        color: "var(--ink)",
+                        textDecoration: "none",
+                        fontWeight: 500,
+                        display: "block",
+                        maxWidth: 380,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M4 7h16" />
-                        <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
-                        <path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7" />
-                        <path d="M10 11v6M14 11v6" />
-                      </svg>
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                      {r.projectName}
+                    </Link>
+                  </td>
+                  <td>
+                    {/* keep legacy badge class for any existing style consumers + add at-tag */}
+                    <span className={`badge ${badgeClass(r.status)} ${atTagClass(r.status)}`}>
+                      <span className="d" />
+                      {STATUS_LBL[r.status]}
+                    </span>
+                  </td>
+                  <td>
+                    {r.severity ? (
+                      <span className="sev3 mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        <span
+                          className={`s h ${r.severity.high === 0 ? "zero" : ""}`}
+                          style={{ color: r.severity.high > 0 ? "var(--terra)" : undefined }}
+                        >
+                          {r.severity.high}
+                        </span>
+                        {" / "}
+                        <span className={`s m ${r.severity.mid === 0 ? "zero" : ""}`}>
+                          {r.severity.mid}
+                        </span>
+                        {" / "}
+                        <span
+                          className={`s l ${r.severity.low === 0 ? "zero" : ""}`}
+                          style={{ color: "var(--ink-3)" }}
+                        >
+                          {r.severity.low}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="muted-2">—</span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: "right" }}>
+                    <span
+                      className="numcell tnum mono"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {r.totalIssues != null ? r.totalIssues : "—"}
+                    </span>
+                  </td>
+                  <td>
+                    <CaseCell run={r} caseInfo={caseByRunId.get(r.runId) ?? null} />
+                  </td>
+                  <td
+                    className="mono-cell mono"
+                    style={{ textAlign: "right", fontSize: 11 }}
+                    title={new Date(r.uploadedAt).toLocaleString("zh-CN")}
+                  >
+                    {fmtRelative(r.uploadedAt)}
+                  </td>
+                  <td style={{ textAlign: "right" }}>
+                    <div
+                      className="row-acts"
+                      style={{
+                        opacity: 1,
+                        display: "flex",
+                        gap: 4,
+                        justifyContent: "flex-end",
+                        alignItems: "center",
+                      }}
+                    >
+                      {/* #7 对比按钮 */}
+                      {canCompare && (
+                        isCompareBase ? (
+                          <button
+                            className="btn sm at-btn"
+                            type="button"
+                            title="取消选为对比基准"
+                            style={{
+                              fontSize: 11,
+                              padding: "2px 7px",
+                              color: "var(--terra)",
+                              background: "var(--terra-soft)",
+                              border: "1px solid oklch(0.85 0.08 35)",
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCompareBase(null);
+                            }}
+                          >
+                            已选基准 ✕
+                          </button>
+                        ) : compareBase ? (
+                          <Link
+                            href={`/detect/${r.runId}?compareWith=${compareBase}`}
+                            className="btn sm at-btn"
+                            style={{ fontSize: 11, padding: "2px 7px" }}
+                            title="与已选基准对比"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            对比
+                          </Link>
+                        ) : (
+                          <button
+                            className="btn sm at-btn"
+                            type="button"
+                            title="选为对比基准,再点另一行查看差异"
+                            style={{ fontSize: 11, padding: "2px 7px" }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCompareBase(r.runId);
+                            }}
+                          >
+                            选为基准
+                          </button>
+                        )
+                      )}
+                      <button
+                        className="ic danger"
+                        type="button"
+                        title="删除这条检测记录"
+                        disabled={busyId === r.runId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void deleteRun(r);
+                        }}
+                      >
+                        <svg
+                          width={12}
+                          height={12}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={1.6}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M4 7h16" />
+                          <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
+                          <path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7" />
+                          <path d="M10 11v6M14 11v6" />
+                        </svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
       {flash && (
         <div
           style={{
@@ -404,21 +478,25 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
           {flash}
         </div>
       )}
+
       {/* #21 加载更多 / 全部加载完 */}
       {casesInitialized && (
-        <div style={{ marginTop: 12, textAlign: "center" }}>
+        <div style={{ marginTop: 16, textAlign: "center" }}>
           {casesHasMore ? (
             <button
               type="button"
-              className="btn"
+              className="at-btn btn"
               disabled={casesLoadingMore}
               onClick={() => void loadMoreCases()}
-              style={{ fontSize: 12.5, padding: "6px 20px" }}
+              style={{ fontSize: 12.5, padding: "8px 24px" }}
             >
               {casesLoadingMore ? "加载中…" : "加载更多"}
             </button>
           ) : (
-            <span className="muted-2" style={{ fontSize: 12 }}>
+            <span
+              className="mono"
+              style={{ fontSize: 12, color: "var(--ink-4)" }}
+            >
               已加载全部 · 共 {caseItems.length} 条
             </span>
           )}

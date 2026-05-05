@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Dropzone —— 首页上传 + 进度 (P4 Phase 4 重写)
+ * Dropzone —— 首页上传 + 进度 (Wave 2A Atelier 化)
  *
  * 流程不变:
  *  1. drag/drop 或 click 选 .docx,本地校验 (扩展名 + 10MB)
@@ -9,8 +9,7 @@
  *  3. 每 2s GET /api/detect/{id} 轮询
  *  4. completed → router.push(/detect/{id});failed → 显示 + 重试
  *
- * 视觉:用 design.css token,大上传区 (280px 高)、暖 cream 底、
- * 教官调性 (不演戏:无伪进度条,只有 spinner + 状态文字)。
+ * 视觉:Atelier .at-btn / .at-card token,嵌在首页上传卡片内。
  */
 
 import * as React from "react";
@@ -162,15 +161,36 @@ export function Dropzone() {
   /* ---------- progress (queued/running) ---------- */
   if (phase.kind === "queued" || phase.kind === "running") {
     return (
-      <div className="panel" style={dropzoneShellStyle("progress")}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 14,
+          padding: "28px 0 8px",
+          textAlign: "center",
+        }}
+      >
         <Spinner />
-        <div style={{ textAlign: "center" }}>
-          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
+        <div>
+          <p
+            style={{
+              fontSize: 14,
+              fontWeight: 500,
+              color: "var(--ink)",
+              margin: 0,
+            }}
+          >
             {STATUS_TEXT[phase.kind]}
           </p>
           <p
             className="mono"
-            style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 6, fontVariantNumeric: "tabular-nums" }}
+            style={{
+              fontSize: 11,
+              color: "var(--ink-3)",
+              marginTop: 6,
+              fontVariantNumeric: "tabular-nums",
+            }}
           >
             {phase.filename}
           </p>
@@ -183,22 +203,25 @@ export function Dropzone() {
   if (phase.kind === "failed") {
     return (
       <div
-        className="panel"
         style={{
-          ...dropzoneShellStyle("failed"),
-          background: "oklch(0.97 0.04 30)",
-          borderColor: "oklch(0.85 0.10 30)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 14,
+          padding: "28px 0 8px",
+          textAlign: "center",
         }}
       >
         <div
           style={{
-            width: 36,
-            height: 36,
+            width: 40,
+            height: 40,
             borderRadius: "50%",
-            background: "oklch(0.92 0.08 30)",
+            background: "var(--terra-soft)",
+            border: "1px solid oklch(0.85 0.08 35)",
             display: "grid",
             placeItems: "center",
-            color: "var(--danger)",
+            color: "var(--terra)",
             fontWeight: 700,
             fontSize: 18,
           }}
@@ -207,7 +230,7 @@ export function Dropzone() {
           !
         </div>
         <div style={{ textAlign: "center" }}>
-          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--danger)", margin: 0 }}>
+          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--terra)", margin: 0 }}>
             检测失败
           </p>
           <p
@@ -216,11 +239,11 @@ export function Dropzone() {
           >
             {phase.filename}
           </p>
-          <p style={{ fontSize: 12.5, color: "var(--ink-2)", marginTop: 10, maxWidth: 480 }}>
+          <p style={{ fontSize: 12.5, color: "var(--ink-2)", marginTop: 10, maxWidth: 420 }}>
             {phase.errorMessage}
           </p>
         </div>
-        <button className="btn" type="button" onClick={reset}>
+        <button className="at-btn" type="button" onClick={reset}>
           重新上传
         </button>
       </div>
@@ -243,21 +266,29 @@ export function Dropzone() {
         onDragLeave={() => setDragActive(false)}
         onDrop={onDrop}
         style={{
-          ...dropzoneShellStyle("idle"),
-          cursor: "pointer",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          minHeight: 96,
+          padding: "20px 16px",
+          borderRadius: "var(--r-md)",
           borderStyle: "dashed",
           borderWidth: 2,
           borderColor: dragActive
-            ? "var(--ink)"
+            ? "var(--terra)"
             : file
               ? "var(--line-strong)"
               : "var(--line-2)",
           background: dragActive
-            ? "var(--accent-soft)"
+            ? "oklch(0.94 0.06 30 / 0.5)"
             : file
-              ? "var(--panel-2)"
-              : "var(--panel)",
+              ? "oklch(1 0 0 / 0.6)"
+              : "oklch(1 0 0 / 0.35)",
+          cursor: "pointer",
           transition: "background .15s, border-color .15s",
+          textAlign: "center",
         }}
       >
         <input
@@ -272,7 +303,7 @@ export function Dropzone() {
           <>
             <DocIcon />
             <div style={{ textAlign: "center" }}>
-              <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0, maxWidth: 480 }}>
+              <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0, maxWidth: 420 }}>
                 {file.name}
               </p>
               <p className="mono" style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
@@ -287,7 +318,7 @@ export function Dropzone() {
               <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
                 拖入 .docx 文件,或点击选择
               </p>
-              <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+              <p style={{ fontSize: 12, marginTop: 4, color: "var(--ink-3)" }}>
                 ≤ 10 MB · 只支持 .docx
               </p>
             </div>
@@ -302,7 +333,7 @@ export function Dropzone() {
             marginTop: 10,
             fontSize: 12,
             fontWeight: 500,
-            color: "var(--danger)",
+            color: "var(--terra)",
           }}
         >
           {errorHint}
@@ -310,17 +341,18 @@ export function Dropzone() {
       )}
 
       {file && (
-        <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center" }}>
-          <button className="btn ghost" type="button" onClick={reset} disabled={isUploading}>
-            重新选择文件
+        <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "flex-start" }}>
+          <button className="at-btn btn ghost" type="button" onClick={reset} disabled={isUploading}>
+            重新选择
           </button>
           <button
-            className="btn primary"
+            className="at-btn at-btn-solid btn primary"
             type="button"
             onClick={startUpload}
             disabled={isUploading}
           >
             {isUploading ? "上传中…" : "开始检测"}
+            {!isUploading && <span className="at-btn-arrow">→</span>}
           </button>
         </div>
       )}
@@ -329,20 +361,6 @@ export function Dropzone() {
 }
 
 /* ---------- atoms ---------- */
-function dropzoneShellStyle(_kind: "idle" | "progress" | "failed"): React.CSSProperties {
-  return {
-    minHeight: 280,
-    borderRadius: "var(--r-md)",
-    padding: "44px 24px",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    textAlign: "center",
-  };
-}
-
 function Spinner() {
   return (
     <div
@@ -350,7 +368,7 @@ function Spinner() {
         width: 28,
         height: 28,
         border: "2px solid var(--line)",
-        borderTopColor: "var(--ink)",
+        borderTopColor: "var(--terra)",
         borderRadius: "50%",
         animation: "ds-spin 0.8s linear infinite",
       }}
@@ -372,7 +390,7 @@ function UploadIcon() {
 
 function DocIcon() {
   return (
-    <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="var(--ink-2)" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+    <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="var(--terra)" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
       <path d="M14 3v5h5" />
       <path d="M9 14h6M9 17h4" />
