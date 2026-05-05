@@ -52,11 +52,23 @@ export interface ReviewTheme {
 
 export interface HolisticReviewReport {
   themes: ReviewTheme[];
-  /** 总评一段话 (可空) */
+  /** 总评一段话 (自由叙述, 锐利风格, 可空) */
   closing?: string;
-  /** LLM 如果输出了 score 字段 (0-100),由 scoreToGrade 转换成等级 */
+  /** 文档完全缺失的必填字段列表。只认 ["项目背景", "干系人", "需求清单"] 三个值。 */
+  completeness_gaps?: string[];
+  /** LLM 对公式基础分的小幅调整, 整数 -5..5。0 表示完全同意公式。 */
+  adjustment?: number;
+  /** adjustment 的一句话理由 (< 30 字) */
+  adjustment_reason?: string;
+  /**
+   * @deprecated 旧字段, 保留向后兼容。新评分由 lib/domain/scoring.ts computeScore() 计算。
+   * LLM 如果输出了 score 字段 (0-100),由 scoreToGrade 转换成等级
+   */
   score?: number;
-  /** A/B/C/D 等级 (由 scoreToGrade 导出或 LLM 直接给出) */
+  /**
+   * @deprecated 旧字段, 保留向后兼容。新评分由 lib/domain/scoring.ts computeScore() 计算。
+   * A/B/C/D 等级 (由 scoreToGrade 导出或 LLM 直接给出)
+   */
   grade?: "A" | "B" | "C" | "D";
   /** prompt 模型,用于追溯 */
   model?: string;
@@ -93,7 +105,10 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
       ]
     }
   ],
-  "closing": "评级 X 级 / 主要失分项: A、B、C / 建议依次解决: 1. xxx 2. xxx 3. xxx"
+  "closing": "主要失分项: A、B、C。建议依次解决: 1. xxx 2. xxx 3. xxx",
+  "completeness_gaps": [],
+  "adjustment": 0,
+  "adjustment_reason": ""
 }
 
 # 主题分组规则 (重要 — 严格遵守)
@@ -134,10 +149,7 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
 - 用**人话**: 不要"actor/trigger/platforms[]/optionalChain" 这种行话, 售前看不懂
 - 引用文档原文要带「」括号
 - **不要用"总体来说"开头**, 不要写"还不错"等鼓励语
-- closing 必须严格按格式: "评级 X 级 / 主要失分项: A、B、C / 建议依次解决: 1. xxx 2. xxx 3. xxx"
-  - 评级用 A/B/C/D (A≥90分、B=75-89、C=60-74、D<60), 依据文档完整度和严重问题数量判断
-  - 主要失分项列出 2-4 个关键问题的简短名称
-  - 建议依次解决按优先级排列, 每条一句话
+- closing 写一段自由叙述的总评 (锐利风格, 不留余地)。需指出主要失分项, 并按优先级给出建议。**不需要**写"评级 X 级"开头。
 
 # 你拿到的输入会包括
 
@@ -152,7 +164,22 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
 - 不要写"建议补充XX字段" 这种空话, 必须给具体追问
 - 不要 1:1 复述 Layer 1 issue, 综述要有更高视角
 - 不要硬塞主题, 该 4 类就 4 类
-- 不要 markdown 输出 — 输出**严格 JSON** (顶层 themes/closing), 包在 \`\`\`json 块外`;
+- 不要 markdown 输出 — 输出**严格 JSON** (顶层 themes/closing), 包在 \`\`\`json 块外
+
+此外, 必须额外输出三个 JSON 字段:
+
+- completeness_gaps: 数组, 列出文档**完全缺失**的字段名
+  必须从 ["项目背景", "干系人", "需求清单"] 中选, 凑不上的不要硬塞别的字段名
+  - 项目背景: 客户为什么要这个项目 / 业务问题描述
+  - 干系人: 客户方对接人 + 我方对接人 (PM/销售/技术)
+  - 需求清单: 至少有 1 条 "需求 N: ..." 主题
+
+- adjustment: 整数, 范围 -5 到 +5
+  对公式给出的基础分做小幅调整。-5 表示"虽然 issue 不多但通篇空洞,我直觉应该扣更多",
+  +5 表示"虽然 issue 看起来多但主线设计扎实,值得加分"。0 表示完全同意公式
+
+- adjustment_reason: 一句话(< 30 字), 说明 adjustment 的理由
+  例: "全文偏空, 章节只有标题没有内容" 或 "issue 集中在边界条件追问, 主线无硬伤"`;
 
 const D0_FEW_SHOT = `
 
@@ -212,7 +239,10 @@ const D0_FEW_SHOT = `
       ]
     }
   ],
-  "closing": "评级 D 级 / 主要失分项: 术语含义反转、报表数量矛盾、工作量空白 / 建议依次解决: 1. 统一「AB减」定义并改写全部引用 2. 明确报表数量及联动关系 3. 补填工作量上限和费用区间"
+  "closing": "主要失分项: 术语含义反转、报表数量矛盾、工作量空白。建议依次解决: 1. 统一「AB减」定义并改写全部引用 2. 明确报表数量及联动关系 3. 补填工作量上限和费用区间",
+  "completeness_gaps": ["干系人"],
+  "adjustment": -2,
+  "adjustment_reason": "全文结构松散, 多处章节只有标题没有实质内容"
 }
 
 (以上是输出示例, 不要照抄措辞。请基于真实输入文档独立分析, 但保持锐利风格 + JSON 严格结构。)`;
@@ -288,6 +318,33 @@ export async function runD0HolisticReview(
     if (typeof report.score === "number" && !report.grade) {
       report.grade = scoreToGrade(report.score);
     }
+
+    // sanitize: completeness_gaps — 只保留允许的三个值
+    const ALLOWED_GAPS = ["项目背景", "干系人", "需求清单"] as const;
+    if (!Array.isArray(report.completeness_gaps)) {
+      report.completeness_gaps = undefined;
+    } else {
+      report.completeness_gaps = report.completeness_gaps.filter(
+        (g): g is (typeof ALLOWED_GAPS)[number] =>
+          ALLOWED_GAPS.includes(g as (typeof ALLOWED_GAPS)[number]),
+      );
+    }
+
+    // sanitize: adjustment — 必须是 number; 超出 ±5 则 clamp
+    if (typeof report.adjustment !== "number") {
+      report.adjustment = undefined;
+    } else if (report.adjustment > 5 || report.adjustment < -5) {
+      console.warn(
+        `[d0_holistic] adjustment ${report.adjustment} 超出 ±5 范围, 已 clamp`,
+      );
+      report.adjustment = Math.min(5, Math.max(-5, report.adjustment));
+    }
+
+    // sanitize: adjustment_reason — 必须是 string
+    if (typeof report.adjustment_reason !== "string") {
+      report.adjustment_reason = undefined;
+    }
+
     // 简单 sanitize: 去掉空主题 + 空 items
     report.themes = report.themes
       .filter((t) => t && typeof t.title === "string" && Array.isArray(t.items))

@@ -238,4 +238,149 @@ describe("runD0HolisticReview", () => {
     await runD0HolisticReview(longText, [], "p", llm);
     expect(captured[0]!.user).toContain("Layer 1 没找到细粒度问题");
   });
+
+  // ─── 新字段 parse / sanitize 测试 ───────────────────────────────────────────
+
+  it("新字段: LLM 返带 completeness_gaps/adjustment/adjustment_reason 的 JSON → parse 成功,字段值正确", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、基础信息", items: [{ title: "项目背景缺失", severity: "high" }] }],
+            closing: "主要失分项: 项目背景缺失。建议补充项目背景描述。",
+            completeness_gaps: ["项目背景", "干系人"],
+            adjustment: -2,
+            adjustment_reason: "通篇空洞，章节只有标题",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "测试项目", llm);
+    expect(result).not.toBeNull();
+    expect(result!.completeness_gaps).toEqual(["项目背景", "干系人"]);
+    expect(result!.adjustment).toBe(-2);
+    expect(result!.adjustment_reason).toBe("通篇空洞，章节只有标题");
+  });
+
+  it("新字段: LLM 返旧格式 JSON (无新字段) → 不抛错, 新字段都是 undefined", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、旧格式", items: [{ title: "某问题" }] }],
+            closing: "旧格式总评",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "测试项目", llm);
+    expect(result).not.toBeNull();
+    expect(result!.completeness_gaps).toBeUndefined();
+    expect(result!.adjustment).toBeUndefined();
+    expect(result!.adjustment_reason).toBeUndefined();
+  });
+
+  it("sanitize adjustment: LLM 返 adjustment: 99 → clamp 到 5", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、x", items: [{ title: "y" }] }],
+            adjustment: 99,
+            adjustment_reason: "理由",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    expect(result!.adjustment).toBe(5);
+  });
+
+  it("sanitize adjustment: LLM 返 adjustment: -100 → clamp 到 -5", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、x", items: [{ title: "y" }] }],
+            adjustment: -100,
+            adjustment_reason: "理由",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    expect(result!.adjustment).toBe(-5);
+  });
+
+  it("sanitize adjustment: LLM 返 adjustment: \"high\" (非数字) → undefined", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、x", items: [{ title: "y" }] }],
+            adjustment: "high" as unknown as number,
+            adjustment_reason: "理由",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    expect(result!.adjustment).toBeUndefined();
+  });
+
+  it("sanitize completeness_gaps: 含未知字段名 → 只保留合法项", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、x", items: [{ title: "y" }] }],
+            completeness_gaps: ["项目背景", "报价", "工作量"],
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    expect(result!.completeness_gaps).toEqual(["项目背景"]);
+  });
+
+  it("sanitize completeness_gaps: 非数组 (字符串) → undefined", async () => {
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、x", items: [{ title: "y" }] }],
+            completeness_gaps: "项目背景" as unknown as string[],
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    expect(result!.completeness_gaps).toBeUndefined();
+  });
 });
