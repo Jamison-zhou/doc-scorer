@@ -206,164 +206,331 @@ export default async function AdminHome({
     : searchParams.region ?? "";
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">概览</h1>
-          <p className="page-sub">{data.monthLabel} · 服务端实时统计{regionParam ? ` · ${regionParam}` : ""}</p>
-        </div>
-        <div className="flex gap8" style={{ alignItems: "center" }}>
-          <Suspense fallback={null}>
-            <OverviewFilters />
-          </Suspense>
-        </div>
+    <div className="page" style={{ padding: "28px 36px 80px", maxWidth: 1320 }}>
+      {/* — eyebrow ——————————————————————————————————————————— */}
+      <div className="at-eyebrow" style={{ marginBottom: 10 }}>
+        <span className="at-eyebrow-rule" />
+        <span>STUDIO · 工作室总览</span>
+        <span style={{ color: "var(--ink-4)" }}>·</span>
+        <span style={{ fontFamily: "var(--font-mono)", color: "var(--ink-3)", fontSize: 11 }}>
+          {data.monthLabel} · MTD
+        </span>
+        {regionParam && (
+          <>
+            <span style={{ color: "var(--ink-4)" }}>·</span>
+            <span style={{ color: "var(--ink-3)", fontSize: 11, fontFamily: "var(--font-mono)" }}>{regionParam}</span>
+          </>
+        )}
       </div>
 
-      {/* KPI cards */}
-      <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+      {/* — hero h1 ———————————————————————————————————————————— */}
+      <h1 className="at-h1" style={{ marginBottom: 6 }}>
+        这一<em>时段</em>,共完成了{" "}
+        <em>{data.runsMonth.toLocaleString()}</em> 次检测。
+      </h1>
+
+      {/* — filter bar ————————————————————————————————————————— */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 26, flexWrap: "wrap" }}>
+        <Suspense fallback={null}>
+          <OverviewFilters />
+        </Suspense>
+      </div>
+
+      {/* — KPI cards (4 col, at-card + sparklines) ——————————— */}
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginBottom: 22 }}>
         <KpiCard
           label="检测次数"
           num={data.runsMonth.toLocaleString()}
+          unit="次"
           delta={
             data.runsMonthDelta == null
-              ? "—"
-              : `${data.runsMonthDelta > 0 ? "+" : ""}${data.runsMonthDelta}% · 较上月`
+              ? "→ —"
+              : `${data.runsMonthDelta > 0 ? "↗ +" : data.runsMonthDelta < 0 ? "↘ " : "→ "}${data.runsMonthDelta}% · 较上月`
           }
-          trend={data.runsMonthDelta == null ? "flat" : data.runsMonthDelta > 0 ? "up" : data.runsMonthDelta < 0 ? "down" : "flat"}
+          up={data.runsMonthDelta == null ? null : data.runsMonthDelta > 0 ? true : data.runsMonthDelta < 0 ? false : null}
           spark={sparkSlice}
           sparkMax={sparkMax}
+          color="var(--terra)"
         />
         <KpiCard
           label="活跃用户"
           num={String(data.activeUsers)}
-          sub={`/ ${data.totalUsers}`}
-          delta={`${data.activeUsers} 在用`}
-          trend="flat"
-          spark={[data.activeUsers]}
+          unit={`/ ${data.totalUsers}`}
+          delta="→ 持平"
+          up={null}
+          spark={[data.activeUsers, data.activeUsers]}
           sparkMax={Math.max(data.totalUsers, 1)}
+          color="var(--sage)"
         />
         <KpiCard
           label="AI 调用"
           num={data.llmCallsMonth.toLocaleString()}
-          delta="本月合计"
-          trend="flat"
-          spark={[data.llmCallsMonth]}
-          sparkMax={Math.max(data.llmCallsMonth, 1)}
+          unit="次"
+          delta="→ 本月合计"
+          up={null}
+          spark={sparkSlice}
+          sparkMax={sparkMax}
+          color="var(--ink)"
         />
-      </div>
+        <KpiCard
+          label="P95 耗时"
+          num={(data.p95 / 1000).toFixed(1)}
+          unit="s"
+          delta={`→ P50 ${(data.p50 / 1000).toFixed(1)}s`}
+          up={null}
+          spark={sparkSlice.map(() => data.p95)}
+          sparkMax={Math.max(data.p95 * 1.2, 1)}
+          color="var(--ink)"
+        />
+      </section>
 
-      {/* 趋势 panel: 本月每日柱状,空白天数显示为 0 高度 */}
-      <div className="panel">
-        <h3>检测次数 · 本月每日趋势 <span className="right">每日,服务端实时</span></h3>
-        <div className="trend">
-          {data.days.map((v, i) => {
-            const isToday = i === data.days.length - 1;
-            const ratio = v.count / max;
-            const isHi = ratio > 0.6;
-            return (
-              <div
-                key={i}
-                className={`b ${isHi ? "hi" : ""} ${isToday ? "today" : ""}`}
-                style={{ height: `${Math.max(ratio * 100, 3)}%` }}
-                title={`${v.day} · ${v.count} 次`}
-              />
-            );
-          })}
+      {/* — throughput area chart ——————————————————————————————— */}
+      <section className="at-card" style={{ padding: "22px 26px 16px", marginBottom: 22 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
+          <div>
+            <div className="at-card-eyebrow">THROUGHPUT · 每日检测量</div>
+            <div className="at-h2" style={{ fontSize: 26, marginTop: 4 }}>
+              <em>本月趋势</em>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 14, alignItems: "center", fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)" }}>
+            <span>
+              <i style={{ display: "inline-block", width: 8, height: 8, background: "var(--terra)", borderRadius: 99, marginRight: 6, verticalAlign: "middle" }} />
+              本月
+            </span>
+            <span>
+              <i style={{ display: "inline-block", width: 24, height: 1, background: "var(--ink-4)", marginRight: 6, verticalAlign: "middle" }} />
+              上月
+            </span>
+          </div>
         </div>
-        <div className="trend-axis">
-          {(() => {
-            // 本月 X 轴: 取月初 / 7 / 14 / 21 / 月末 5 个标签 (按当月实际天数对齐)
-            const lastIdx = data.daysInMonth - 1;
-            const ticks = [0, Math.min(7, lastIdx), Math.min(14, lastIdx), Math.min(21, lastIdx), lastIdx];
-            return [...new Set(ticks)].map((i) => (
-              <span key={i}>{data.days[i]?.day ?? "—"}</span>
-            ));
-          })()}
-        </div>
-        <div
-          style={{
-            borderTop: "1px solid var(--line)",
-            marginTop: 14,
-            paddingTop: 12,
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr 1fr",
-            gap: 14,
-          }}
-        >
+        <ThroughputChart days={data.days} max={max} />
+        {/* P50/P95/失败率 sub-row */}
+        <div style={{
+          borderTop: "1px solid var(--line)",
+          marginTop: 14, paddingTop: 12,
+          display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14,
+        }}>
           <MiniMetric label="P50 耗时" value={(data.p50 / 1000).toFixed(1)} unit="s" />
           <MiniMetric label="P95 耗时" value={(data.p95 / 1000).toFixed(1)} unit="s" />
           <MiniMetric label="失败率" value={data.failRate.toFixed(1)} unit="%" />
         </div>
-      </div>
+      </section>
 
-      <div className="section-title">系统状态</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
-        <StatusCard ok title="API 服务" line="服务端实时聚合 · 正常" />
-        <StatusCard ok title="数据库" line="Postgres · 在线" />
-        <StatusCard
-          ok={data.aiStatus.kind === "ok"}
-          warn={data.aiStatus.kind === "warn"}
-          bad={data.aiStatus.kind === "bad"}
-          title="AI 配置"
-          line={data.aiStatus.line}
-          href="/admin/llm"
-        />
-      </div>
+      {/* — deckle divider ————————————————————————————————————— */}
+      <div className="at-deckle"><span className="at-deckle-ico">✦</span></div>
+
+      {/* — system status + shortcuts ————————————————————————— */}
+      <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 0 }}>
+        {/* Status cards */}
+        <div>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 14 }}>
+            <h2 className="at-h2" style={{ fontSize: 22 }}><em>系统状态</em></h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+            <StatusCard ok title="API 服务" line="服务端实时聚合 · 正常" />
+            <StatusCard ok title="数据库" line="Postgres · 在线" />
+            <StatusCard
+              ok={data.aiStatus.kind === "ok"}
+              warn={data.aiStatus.kind === "warn"}
+              bad={data.aiStatus.kind === "bad"}
+              title="AI 配置"
+              line={data.aiStatus.line}
+              href="/admin/llm"
+            />
+          </div>
+        </div>
+
+        {/* Shortcuts */}
+        <div>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 14 }}>
+            <h2 className="at-h2" style={{ fontSize: 22 }}><em>快捷操作</em></h2>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {([
+              { ico: "+", t: "新增团队成员", s: "从花名册导入", href: "/admin/roster" },
+              { ico: "↓", t: "前往运行日志", s: "查看近期检测记录", href: "/admin/runlogs" },
+              { ico: "⚙", t: "LLM Provider 配置", s: "管理 AI 调用配置", href: "/admin/llm" },
+            ] as const).map((q) => (
+              <Link key={q.t} href={q.href} style={{
+                display: "flex", alignItems: "center", gap: 14,
+                padding: "12px 14px",
+                background: "oklch(1 0 0 / 0.6)",
+                border: "1px solid var(--line)",
+                borderRadius: 14,
+                textDecoration: "none", color: "var(--ink)",
+                transition: "all 200ms",
+              }}>
+                <span style={{
+                  width: 32, height: 32, borderRadius: 10,
+                  display: "grid", placeItems: "center",
+                  background: "var(--terra-soft)",
+                  color: "var(--terra)",
+                  fontFamily: "var(--font-display)", fontSize: 18, fontStyle: "italic",
+                  flexShrink: 0,
+                }}>{q.ico}</span>
+                <div>
+                  <div style={{ fontWeight: 500, fontSize: 13.5 }}>{q.t}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--ink-3)", marginTop: 2 }}>{q.s}</div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
 
 /* ---- 子组件 ---- */
+
+function sparkPath(pts: number[], w = 100, h = 28): string {
+  const mn = Math.min(...pts), mx = Math.max(...pts), rng = mx - mn || 1;
+  return pts
+    .map((p, i) => `${i ? "L" : "M"} ${(i / Math.max(pts.length - 1, 1)) * w} ${h - ((p - mn) / rng) * h}`)
+    .join(" ");
+}
+
 function KpiCard({
   label,
   num,
-  sub,
+  unit,
   delta,
-  trend,
+  up,
   spark,
   sparkMax,
+  color,
 }: {
   label: string;
   num: string;
-  sub?: string;
+  unit?: string;
   delta: string;
-  trend: "up" | "down" | "flat";
+  up: boolean | null;
   spark: number[];
   sparkMax: number;
+  color?: string;
 }) {
+  const deltaColor = up === true ? "var(--sage)" : up === false ? "var(--terra)" : "var(--ink-3)";
+  const sparkColor = deltaColor;
+  void sparkMax; // sparkMax used implicitly in parent normalization
   return (
-    <div className="kpi">
-      <div className="lbl">{label}</div>
-      <div className="num tnum">
+    <div className="at-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="at-card-eyebrow">{label}</div>
+      <div style={{
+        fontFamily: "var(--font-display)", fontSize: 52, lineHeight: 1,
+        letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums",
+        color: color ?? "var(--ink)",
+      }}>
         {num}
-        {sub && <small>{sub}</small>}
+        {unit && (
+          <span style={{ fontSize: 17, color: "var(--ink-3)", marginLeft: 4, fontStyle: "italic" }}>
+            {unit}
+          </span>
+        )}
       </div>
-      <div className={`delta ${trend}`}>
-        {trend === "up" && "↑"}
-        {trend === "down" && "↓"}
-        {trend === "flat" && "·"}
-        <span>{delta}</span>
-      </div>
-      <div className="spark">
-        {spark.map((v, idx) => (
-          <span
-            key={idx}
-            className={idx >= spark.length - 3 ? "hi" : ""}
-            style={{ height: `${Math.max((v / sparkMax) * 100, 4)}%` }}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "end", marginTop: 4 }}>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: deltaColor }}>
+          {delta}
+        </span>
+        <svg viewBox="0 0 100 28" width="100" height="28">
+          <path
+            d={sparkPath(spark)}
+            fill="none"
+            stroke={sparkColor}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-        ))}
+        </svg>
       </div>
     </div>
+  );
+}
+
+interface ThroughputChartProps {
+  days: Array<{ day: string; count: number }>;
+  max: number;
+}
+
+function ThroughputChart({ days, max }: ThroughputChartProps) {
+  const W = 720, H = 180;
+  const PAD_B = 20;
+  const chartH = H - PAD_B;
+  const n = days.length;
+
+  const pts = days.map((d, i) => ({
+    x: n <= 1 ? W / 2 : (i / (n - 1)) * W,
+    y: chartH - (d.count / Math.max(max, 1)) * (chartH - 10),
+    count: d.count,
+  }));
+
+  const linePath = pts.map((p, i) => `${i ? "L" : "M"} ${p.x} ${p.y}`).join(" ");
+  const areaPath = `${linePath} L ${W} ${chartH} L 0 ${chartH} Z`;
+
+  // find peak
+  const peakIdx = pts.reduce((best, p, i) => (p.count > (pts[best]?.count ?? 0) ? i : best), 0);
+  const peak = pts[peakIdx];
+
+  // x-axis ticks
+  const lastIdx = n - 1;
+  const tickIdxSet = new Set([0, Math.min(7, lastIdx), Math.min(14, lastIdx), Math.min(21, lastIdx), lastIdx]);
+  const ticks = [...tickIdxSet].filter((i) => i < n);
+
+  // grid lines (5)
+  const gridLines = [0, 1, 2, 3, 4].map((i) => 10 + (i / 4) * (chartH - 10));
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <defs>
+        <linearGradient id="at-area-admin" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="oklch(0.55 0.16 35 / 0.28)" />
+          <stop offset="100%" stopColor="oklch(0.55 0.16 35 / 0)" />
+        </linearGradient>
+      </defs>
+      {/* grid */}
+      {gridLines.map((y, i) => (
+        <line key={i} x1="0" x2={W} y1={y} y2={y}
+          stroke="oklch(0.86 0.02 75)" strokeWidth="1"
+          strokeDasharray={i === gridLines.length - 1 ? "0" : "2 4"} />
+      ))}
+      {/* area fill */}
+      {n > 1 && <path d={areaPath} fill="url(#at-area-admin)" />}
+      {/* line */}
+      {n > 1 && (
+        <path d={linePath} fill="none" stroke="var(--terra)"
+          strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+      {/* peak dot */}
+      {peak && peak.count > 0 && (
+        <>
+          <circle cx={peak.x} cy={peak.y} r="6" fill="var(--terra)" />
+          <circle cx={peak.x} cy={peak.y} r="11" fill="oklch(0.55 0.16 35 / 0.18)" />
+          <text x={peak.x} y={peak.y - 14} textAnchor="middle"
+            fontSize="11" fontFamily='"JetBrains Mono", monospace'
+            fill="var(--ink)">
+            peak · {peak.count}
+          </text>
+        </>
+      )}
+      {/* x-axis labels */}
+      {ticks.map((i) => (
+        <text key={i} x={pts[i]?.x ?? 0} y={H - 2}
+          fontSize="11" fontFamily='"JetBrains Mono", monospace'
+          fill="var(--ink-3)" textAnchor="middle">
+          {days[i]?.day ?? ""}
+        </text>
+      ))}
+    </svg>
   );
 }
 
 function MiniMetric({ label, value, unit }: { label: string; value: string; unit: string }) {
   return (
     <div>
-      <div className="muted" style={{ fontSize: 11 }}>{label}</div>
-      <div className="mono tnum" style={{ fontSize: 18, fontWeight: 600, marginTop: 4 }}>
+      <div style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-4)", textTransform: "uppercase", letterSpacing: "0.12em" }}>{label}</div>
+      <div style={{ fontFamily: "var(--font-display)", fontSize: 22, fontVariantNumeric: "tabular-nums", lineHeight: 1.2, marginTop: 4, color: "var(--ink)" }}>
         {value}
-        <span style={{ fontSize: 11, color: "var(--ink-3)" }}> {unit}</span>
+        <span style={{ fontSize: 13, color: "var(--ink-3)", marginLeft: 3, fontStyle: "italic" }}>{unit}</span>
       </div>
     </div>
   );
@@ -373,20 +540,20 @@ function StatusCard({ ok, warn, bad, title, line, href }: { ok?: boolean; warn?:
   const color = ok ? "var(--ok)" : warn ? "var(--warn)" : bad ? "var(--high)" : "var(--ink-3)";
   const inner = (
     <>
-      <div className="flex ac gap8" style={{ marginBottom: 6 }}>
-        <span style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />
-        <b style={{ fontSize: 12.5 }}>{title}</b>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <span style={{ width: 8, height: 8, borderRadius: "50%", background: color, flexShrink: 0 }} />
+        <b style={{ fontSize: 13, fontFamily: "var(--font-display)" }}>{title}</b>
       </div>
-      <div className="muted" style={{ fontSize: 11.5 }}>{line}</div>
+      <div style={{ fontSize: 11.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{line}</div>
     </>
   );
   if (href) {
     return (
       <Link
         href={href}
-        className="panel"
+        className="at-card"
         style={{
-          padding: "12px 14px",
+          padding: "14px 16px",
           textDecoration: "none",
           color: "inherit",
           display: "block",
@@ -398,7 +565,7 @@ function StatusCard({ ok, warn, bad, title, line, href }: { ok?: boolean; warn?:
     );
   }
   return (
-    <div className="panel" style={{ padding: "12px 14px" }}>
+    <div className="at-card" style={{ padding: "14px 16px" }}>
       {inner}
     </div>
   );

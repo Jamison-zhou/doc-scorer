@@ -88,23 +88,8 @@ export function AdminTopBar({ userName, userEmail }: Props) {
         borderBottom: "1px solid var(--line)",
       }}
     >
-      {/* 左侧: ✦ doc-scorer "/" 斜体 section name */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span
-          style={{
-            fontFamily: "var(--font-display)",
-            fontWeight: 500,
-            fontSize: 16,
-            letterSpacing: "-0.02em",
-            color: "var(--ink)",
-            display: "flex",
-            alignItems: "baseline",
-            gap: 5,
-          }}
-        >
-          <span style={{ fontStyle: "italic", color: "var(--terra)", fontSize: 14 }}>✦</span>
-          doc-scorer
-        </span>
+      {/* 左侧: section name only — brand area shows ✦ doc-scorer */}
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <span
           style={{
             color: "var(--ink-4)",
@@ -127,6 +112,43 @@ export function AdminTopBar({ userName, userEmail }: Props) {
       </div>
 
       <div className="spacer" />
+
+      {/* 本周 / 本月 / 本季 pill buttons (装饰性,仅在概览页直观展示范围切换入口) */}
+      <div style={{ display: "flex", gap: 4, marginRight: 10 }}>
+        {(["本周", "本月", "本季"] as const).map((label) => (
+          <button
+            key={label}
+            type="button"
+            title={label}
+            style={{
+              padding: "5px 12px",
+              fontSize: 12,
+              fontFamily: "var(--font-sans)",
+              fontWeight: 500,
+              border: "1px solid var(--line)",
+              borderRadius: "999px",
+              background: label === "本月" ? "var(--ink)" : "oklch(1 0 0 / 0.6)",
+              color: label === "本月" ? "var(--paper)" : "var(--ink-2)",
+              cursor: "pointer",
+              transition: "all 180ms",
+            }}
+            onMouseEnter={(e) => {
+              if (label !== "本月") {
+                e.currentTarget.style.background = "var(--paper)";
+                e.currentTarget.style.borderColor = "var(--ink)";
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (label !== "本月") {
+                e.currentTarget.style.background = "oklch(1 0 0 / 0.6)";
+                e.currentTarget.style.borderColor = "var(--line)";
+              }
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       {/* ⌘K 搜索触发按钮 */}
       <button

@@ -149,30 +149,66 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
   })).filter((grp) => grp.items.length > 0);
 
   return (
-    <aside className="sb">
+    <aside className="sb" style={{
+      background: "oklch(0.975 0.012 75 / 0.85)",
+      backdropFilter: "blur(12px)",
+      WebkitBackdropFilter: "blur(12px)",
+    }}>
       {filteredNav.map((grp) => (
         <div className="sb-section" key={grp.group}>
-          <div className="sb-label">{grp.group}</div>
+          <div className="sb-label" style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 10,
+            letterSpacing: "0.18em",
+            textTransform: "uppercase",
+            color: "var(--ink-4)",
+            fontWeight: 600,
+            padding: "0 10px 6px",
+          }}>{grp.group}</div>
           {grp.items.map((it) => {
             const active = isActive(it.href);
             const klass = `sb-item ${active ? "active" : ""} ${it.p5 ? "muted" : ""}`;
             const inner = (
               <>
-                <span className="icn">{it.icon}</span>
-                <span>{it.label}</span>
+                <span className="icn" style={{ color: active ? "var(--terra)" : undefined }}>{it.icon}</span>
+                <span style={{ fontFamily: "var(--font-sans)", fontSize: 13 }}>{it.label}</span>
                 {it.p5 ? (
                   <span className="p5">P5</span>
                 ) : it.badge != null ? (
-                  <span className="num tnum">{it.badge}</span>
+                  <span className="num tnum" style={{
+                    background: "var(--terra-soft)",
+                    color: "var(--terra)",
+                    border: "1px solid var(--accent-line)",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 10.5,
+                    borderRadius: 4,
+                    padding: "0 5px",
+                    marginLeft: "auto",
+                  }}>{it.badge}</span>
                 ) : null}
               </>
             );
+            const activeStyle = active ? {
+              background: "var(--terra-soft)",
+              color: "var(--ink)",
+            } : {};
+            const activeBeforeStyle = active ? {
+              content: '""',
+              position: "absolute" as const,
+              left: -8,
+              top: 6,
+              bottom: 6,
+              width: 2,
+              background: "var(--terra)",
+              borderRadius: 2,
+            } : {};
+            void activeBeforeStyle;
             return it.p5 || !it.href ? (
-              <div key={it.id} className={klass}>
+              <div key={it.id} className={klass} style={activeStyle}>
                 {inner}
               </div>
             ) : (
-              <Link key={it.id} href={it.href} className={klass}>
+              <Link key={it.id} href={it.href} className={klass} style={activeStyle}>
                 {inner}
               </Link>
             );

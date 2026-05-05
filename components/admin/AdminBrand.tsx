@@ -1,19 +1,40 @@
 /**
  * AdminBrand —— /admin 左上角品牌区(Server Component)
  *
- * 视觉:240×48 暖 cream 底,左侧黑底 mascot icon (CSS-rendered) + "doc-scorer · admin · v0.4"
- * mascot icon 用纯 CSS pseudo-element 还原登录页的小机器人脸 (黑底 + 两点 + 嘴线)
+ * Atelier 版本:✦ mark + Fraunces wordmark + 斜体 admin 副标
  */
 
 import * as React from "react";
 
 export function AdminBrand() {
   return (
-    <div className="brand">
-      <span className="mark" aria-hidden="true" />
-      <span>doc-scorer</span>
-      <span className="muted-2" style={{ fontWeight: 400, letterSpacing: 0 }}>· admin</span>
-      <span className="ver">v0.4</span>
+    <div className="brand" style={{
+      background: "oklch(1 0 0 / 0.72)",
+      backdropFilter: "blur(16px)",
+      WebkitBackdropFilter: "blur(16px)",
+      borderBottom: "1px solid var(--line)",
+      borderRight: "1px solid var(--line)",
+      gap: 6,
+    }}>
+      <span
+        aria-hidden="true"
+        style={{
+          fontFamily: "var(--font-display)",
+          fontStyle: "italic",
+          fontSize: 16,
+          color: "var(--terra)",
+          lineHeight: 1,
+          flexShrink: 0,
+        }}
+      >
+        ✦
+      </span>
+      <span style={{ fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 500, letterSpacing: "-0.02em" }}>
+        doc-scorer
+      </span>
+      <span style={{ fontFamily: "var(--font-display)", fontStyle: "italic", fontSize: 12.5, color: "var(--ink-3)", fontWeight: 400 }}>
+        admin
+      </span>
     </div>
   );
 }

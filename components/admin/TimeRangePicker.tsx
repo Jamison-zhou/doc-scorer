@@ -95,14 +95,7 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
       {/* 预设按钮组 */}
-      <div
-        style={{
-          display: "flex",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--r-md)",
-          overflow: "hidden",
-        }}
-      >
+      <div style={{ display: "flex", gap: 4 }}>
         {PRESETS.map((p) => {
           const active = value.preset === p;
           return (
@@ -110,18 +103,8 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
               key={p}
               type="button"
               onClick={() => applyPreset(p)}
-              style={{
-                fontSize: 12,
-                padding: "4px 10px",
-                height: 30,
-                border: "none",
-                borderRight: p !== "custom" ? "1px solid var(--line)" : "none",
-                background: active ? "var(--brand)" : "var(--panel)",
-                color: active ? "#fff" : "var(--ink)",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                fontWeight: active ? 500 : 400,
-              }}
+              className={active ? "at-btn at-btn-active" : "at-btn"}
+              style={{ padding: "5px 12px", fontSize: 12 }}
             >
               {RANGE_PRESET_LABEL[p]}
             </button>
@@ -136,27 +119,25 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
             type="date"
             value={customStartStr}
             onChange={(e) => setCustomStartStr(e.target.value)}
-            style={inputStyle}
+            className="at-input"
+            style={{ fontSize: 12, height: 32, padding: "0 10px" }}
           />
-          <span style={{ fontSize: 12, color: "var(--ink-3)" }}>至</span>
+          <span style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>→</span>
           <input
             type="date"
             value={customEndStr}
             onChange={(e) => setCustomEndStr(e.target.value)}
-            style={inputStyle}
+            className="at-input"
+            style={{ fontSize: 12, height: 32, padding: "0 10px" }}
           />
           <button
             type="button"
             onClick={applyCustomRange}
             disabled={!customStartStr || !customEndStr}
+            className="at-btn at-btn-solid"
             style={{
               fontSize: 12,
-              height: 30,
-              padding: "0 10px",
-              border: "1px solid var(--brand)",
-              borderRadius: "var(--r-md)",
-              background: "var(--brand)",
-              color: "#fff",
+              padding: "5px 14px",
               cursor: customStartStr && customEndStr ? "pointer" : "not-allowed",
               opacity: customStartStr && customEndStr ? 1 : 0.5,
             }}
@@ -169,13 +150,3 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
   );
 }
 
-const inputStyle: React.CSSProperties = {
-  fontSize: 12,
-  height: 30,
-  padding: "0 8px",
-  border: "1px solid var(--line)",
-  borderRadius: "var(--r-md)",
-  background: "var(--panel)",
-  color: "var(--ink)",
-  cursor: "pointer",
-};
