@@ -70,6 +70,7 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
 
   return (
     <header
+      data-business-shell="true"
       style={{
         position: "sticky",
         top: 0,
@@ -79,6 +80,7 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
         backdropFilter: "blur(12px)",
         borderBottom: "1px solid var(--line)",
         height: 56,
+        flexShrink: 0,
       }}
     >
       <div

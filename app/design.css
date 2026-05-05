@@ -271,6 +271,21 @@ em.italic, .italic { font-family: var(--font-display); font-style: italic; font-
   background: var(--bg);
 }
 
+/* ============================================================
+   业务端 shell (跟 admin .app 同款行为) — 让滚动从 body 移到 main
+   有 TopNav (data-business-shell) 时启用, scrollbar 不再贯穿到顶,
+   topbar 始终贴在 viewport 顶, scrollbar 只占 main 区域高度
+   ============================================================ */
+html:has(header[data-business-shell]),
+body:has(header[data-business-shell]) {
+  height: 100vh;
+  overflow: hidden;
+}
+body:has(header[data-business-shell]) main {
+  height: calc(100vh - 56px);
+  overflow-y: auto;
+}
+
 /* brand corner — sits above sidebar */
 .brand {
   grid-area: brand;
