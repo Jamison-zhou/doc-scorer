@@ -224,6 +224,9 @@ model DetectionRun {
   error_message       String?
   prev_run_id         String?         // #C 采纳率追踪:上一版同 file 的 run
   adoption_rate       Float?          // #C 采纳率 0-1,上一版 issue 在本版被解决的比例
+  score             Int?    // 0-100, null 表示尚未算分
+  grade             String? // "A"|"B"|"C"|"D", null 表示 D0 失败
+  score_breakdown   Json?   // ScoreBreakdown JSON, 见 lib/domain/scoring.ts
 
   user       User            @relation(fields: [user_id], references: [id])
   file       UploadedFile    @relation(fields: [file_id], references: [id])
