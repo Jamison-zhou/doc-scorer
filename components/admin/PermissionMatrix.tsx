@@ -35,7 +35,6 @@ interface Props {
 // 权限 key 美化标签
 const PERM_LABELS: Record<string, string> = {
   "module:overview": "业务总览",
-  "module:region": "大区运营",
   "module:standards": "标准系统管理",
   "module:onboarding": "新人导览",
   "module:ops": "系统运维",

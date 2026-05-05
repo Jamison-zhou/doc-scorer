@@ -29,7 +29,6 @@ import type { Role } from "@/lib/generated/prisma";
 /** 模块入口权限 — 控制 sidebar 显隐 + page route 准入 */
 export const MODULE_PERMISSIONS = {
   overview: "module:overview", // 业务总览
-  region: "module:region", // 大区运营 (R2)
   standards: "module:standards", // 标准模块管理 (R3)
   ops: "module:ops", // 系统运维 (R5)
   cases: "module:cases", // 项目案例库
@@ -82,18 +81,16 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
   // R1 director: 只读全局视图 + 导出
   director: [
     "module:overview",
-    "module:region",
     "module:standards",
     "module:cases",
     "module:usage",
     "action:case_export",
   ],
 
-  // PM (合并 region_pm + standards_pm + product_new + product 并集)
-  // 业务总览 / 大区 / 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 案例和日志导出
+  // PM (合并 region_pm + standards_pm + product_new + product 并集, 删 region 后)
+  // 业务总览 / 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 案例和日志导出
   pm: [
     "module:overview",
-    "module:region",
     "module:standards",
     "module:cases",
     "module:runlogs",
@@ -106,7 +103,6 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
   // ───── legacy 角色 (向后兼容,迁移脚本已把所有用户改成 pm,这里保留默认值兜底) ─────
   region_pm: [
     "module:overview",
-    "module:region",
     "module:cases",
     "module:runlogs",
     "action:case_export",
@@ -123,7 +119,6 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
   ],
   product: [
     "module:overview",
-    "module:region",
     "module:standards",
     "module:cases",
     "module:runlogs",

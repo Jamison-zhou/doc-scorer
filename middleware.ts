@@ -69,7 +69,6 @@ const ADMIN_PREFIXES = ["/admin", "/api/admin"];
 const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   // Phase 3 待加的 5 角色化模块(占位,目前可能 404,加上权限映射方便后续上线)
   { prefix: "/admin/overview", permission: "module:overview" },
-  { prefix: "/admin/region", permission: "module:region" },
   { prefix: "/admin/standards", permission: "module:standards" },
   { prefix: "/admin/ops", permission: "module:ops" },
   // 现有功能模块

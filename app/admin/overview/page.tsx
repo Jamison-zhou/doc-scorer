@@ -23,13 +23,7 @@ import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
-// 依赖 Agent N — 真实组件完成后删掉 stub,改成正式 import:
-// import { RegionFilter }     from "@/components/admin/RegionFilter";
-// import { TimeRangePicker }  from "@/components/admin/TimeRangePicker";
-import {
-  RegionFilter,
-  TimeRangePicker,
-} from "./_stubs"; // stub: tsc 占位
+import { TimeRangePicker } from "./_stubs";
 
 export const dynamic = "force-dynamic";
 
@@ -312,7 +306,6 @@ function ProgressCurve({
 // ────────────────────────────────────────────────────────────────────
 
 interface SearchParams {
-  region?: string;
   range?: string;
 }
 
@@ -323,14 +316,9 @@ export default async function AdminOverviewPage({
 }) {
   const auth = await requirePermission("module:overview");
   if (!auth.ok) {
-    // requirePermission returns NextResponse on failure; in a Server Component
-    // we must redirect instead of returning a NextResponse directly
     redirect("/");
   }
 
-  const region = (searchParams.region && searchParams.region !== "all")
-    ? searchParams.region
-    : null;
   const range: TimeRange =
     (searchParams.range as TimeRange | undefined) === "week"
       ? "week"
@@ -338,7 +326,8 @@ export default async function AdminOverviewPage({
       ? "quarter"
       : "month";
 
-  const stats = await loadOverviewStats(region, range);
+  // 大区维度已删, 永远全公司聚合
+  const stats = await loadOverviewStats(null, range);
 
   // 格式化辅助
   const fmtPct = (n: number | null) =>
@@ -376,11 +365,11 @@ export default async function AdminOverviewPage({
       <div className="page-head">
         <div>
           <h1 className="page-title">业务总览</h1>
-          <p className="page-sub">跨大区检测质量与团队效能分析</p>
+          <p className="page-sub">检测质量与团队效能分析</p>
         </div>
       </div>
 
-      {/* 过滤器区 — 依赖 Agent N 组件 */}
+      {/* 时间范围过滤 */}
       <div
         style={{
           display: "flex",
@@ -390,9 +379,6 @@ export default async function AdminOverviewPage({
           flexWrap: "wrap",
         }}
       >
-        {/* 依赖 Agent N: RegionFilter */}
-        <RegionFilter current={region ?? "all"} />
-        {/* 依赖 Agent N: TimeRangePicker */}
         <TimeRangePicker current={range} />
       </div>
 

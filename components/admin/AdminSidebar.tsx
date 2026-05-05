@@ -93,7 +93,6 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
       items: [
         { id: "dash", label: "概览首页", href: "/admin", icon: I.home },
         { id: "overview", label: "业务总览", href: "/admin/overview", icon: I.home, permission: "module:overview" },
-        { id: "region", label: "大区运营", href: "/admin/region", icon: I.users, permission: "module:region" },
       ],
     },
     {
