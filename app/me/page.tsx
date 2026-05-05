@@ -97,7 +97,6 @@ export default async function MePage() {
           maxWidth: 720,
           margin: "0 auto",
           padding: "32px 24px 80px",
-          background: "var(--bg)",
           minHeight: "calc(100vh - 48px)",
         }}
       >
@@ -106,22 +105,31 @@ export default async function MePage() {
           <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
           <span style={{ color: "var(--ink-2)" }}>账号设置</span>
         </div>
-        <h1 className="page-title" style={{ marginBottom: 8 }}>账号设置</h1>
-        <p className="page-sub" style={{ marginBottom: 24 }}>
+        <h1
+          style={{
+            fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+            fontSize: 32,
+            fontWeight: 400,
+            letterSpacing: "-0.02em",
+            color: "var(--ink)",
+            margin: 0,
+            marginBottom: 6,
+          }}
+        >
+          账号设置
+        </h1>
+        <p style={{ fontSize: 14, color: "var(--ink-3)", margin: 0, marginBottom: 24 }}>
           查看自己的账号信息 · 修改密码
         </p>
 
         {/* 个人信息卡 */}
         <div
+          className="at-card"
           style={{
             display: "grid",
             gridTemplateColumns: "auto 1fr",
             gap: 18,
             alignItems: "flex-start",
-            padding: "20px 22px",
-            background: "var(--panel)",
-            border: "1px solid var(--line)",
-            borderRadius: "var(--r-md)",
             marginBottom: 24,
           }}
         >
@@ -169,11 +177,11 @@ export default async function MePage() {
         </div>
 
         {/* 今日配额卡 */}
-        <div className="section-title" style={{ marginBottom: 8 }}>今日配额</div>
+        <SectionLabel>今日配额</SectionLabel>
         <QuotaCard used={quotaUsed} limit={quotaLimit} remaining={quotaRemaining} resetAt={quotaResetAt} />
 
         {/* 个人用量 */}
-        <div className="section-title" style={{ marginBottom: 8, marginTop: 24 }}>我的用量</div>
+        <SectionLabel style={{ marginTop: 24 }}>我的用量</SectionLabel>
         <div
           className="kpi-grid"
           style={{ gridTemplateColumns: "repeat(4, 1fr)", marginBottom: 24 }}
@@ -188,13 +196,32 @@ export default async function MePage() {
         </div>
 
         {/* 近 30 次检测中最常出现的问题 (#A 个人化反馈循环) */}
-        <div className="section-title" style={{ marginBottom: 8, marginTop: 8 }}>近 30 次检测中,你最常出现的问题</div>
+        <SectionLabel style={{ marginTop: 8 }}>近 30 次检测中,你最常出现的问题</SectionLabel>
         <PatternPanel patterns={topPatterns} />
 
         {/* 改密码 */}
         <ChangePasswordForm />
       </main>
     </>
+  );
+}
+
+function SectionLabel({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
+  return (
+    <div
+      style={{
+        fontSize: 11,
+        fontFamily: "var(--font-mono)",
+        letterSpacing: "0.18em",
+        textTransform: "uppercase",
+        color: "var(--ink-3)",
+        fontWeight: 600,
+        marginBottom: 8,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -245,12 +272,10 @@ function QuotaCard({
 
   return (
     <div
+      className="at-card"
       style={{
-        padding: "18px 22px",
-        background: "var(--panel)",
-        border: `1px solid ${warn ? "oklch(0.82 0.08 60)" : "var(--line)"}`,
-        borderRadius: "var(--r-md)",
         marginBottom: 24,
+        ...(warn ? { border: "1px solid oklch(0.82 0.08 60)" } : {}),
       }}
     >
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
@@ -322,11 +347,8 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
   if (patterns.length === 0) {
     return (
       <div
+        className="at-card"
         style={{
-          padding: "20px 22px",
-          background: "var(--panel)",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--r-md)",
           marginBottom: 24,
           fontSize: 13,
           color: "var(--ink-3)",
@@ -340,13 +362,8 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
 
   return (
     <div
-      style={{
-        padding: "16px 22px",
-        background: "var(--panel)",
-        border: "1px solid var(--line)",
-        borderRadius: "var(--r-md)",
-        marginBottom: 24,
-      }}
+      className="at-card"
+      style={{ marginBottom: 24, padding: "16px 22px" }}
     >
       <ol style={{ margin: 0, padding: 0, listStyle: "none" }}>
         {patterns.map((p, idx) => {

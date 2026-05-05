@@ -20,6 +20,7 @@ import Link from "next/link";
 import { AuthShellProvider, useAuthShell } from "./AuthShellContext";
 import AnimatedCharacters from "@/components/business/AnimatedCharacters";
 import DocCritique from "@/components/business/DocCritique";
+import { Sprig } from "@/components/ui/Sprig";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -55,7 +56,7 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
 
       {/* === 大圆角玻璃壳 === */}
       <div
-        className={`relative w-full max-w-[1100px] min-h-screen lg:min-h-[580px] flex flex-col lg:flex-row overflow-hidden`}
+        className={`relative w-full max-w-[1100px] min-h-screen lg:min-h-[580px] flex flex-col lg:flex-row overflow-hidden auth-glass-shell`}
         style={{
           background: "oklch(1 0 0 / 0.7)",
           WebkitBackdropFilter: "blur(14px)",
@@ -206,6 +207,9 @@ function DecorativePane({ isRegister }: { isRegister: boolean }) {
           paddingTop: 14,
         }}
       >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+          <Sprig size={16} />
+        </div>
         「教官读你的稿,不替你写完它。」
       </div>
     </div>

@@ -30,35 +30,63 @@ export default async function ChangePasswordPage() {
         minHeight: "100vh",
         display: "grid",
         placeItems: "center",
-        background: "var(--bg)",
         padding: "40px 20px",
       }}
     >
       <div
+        className="at-card"
         style={{
           width: "100%",
           maxWidth: 420,
-          padding: "32px 32px 28px",
-          background: "var(--panel)",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--r-md)",
         }}
       >
+        {/* ✦ wordmark */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            gap: 8,
+            marginBottom: 20,
+          }}
+        >
+          <em
+            style={{
+              fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+              fontSize: 22,
+              color: "var(--terra, oklch(0.55 0.16 35))",
+              fontStyle: "italic",
+            }}
+          >
+            ✦
+          </em>
+          <span
+            style={{
+              fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+              fontSize: 20,
+              fontWeight: 400,
+              letterSpacing: "-0.02em",
+              color: "var(--ink)",
+            }}
+          >
+            doc-scorer
+          </span>
+        </div>
+
         <h1
           style={{
-            fontSize: 22,
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
+            fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+            fontSize: 24,
+            fontWeight: 400,
+            letterSpacing: "-0.02em",
             margin: 0,
             marginBottom: 6,
             color: "var(--ink)",
           }}
         >
-          首次登录 · 请修改密码
+          首次登录 · <em style={{ color: "var(--terra, oklch(0.55 0.16 35))", fontStyle: "italic" }}>请修改密码</em>
         </h1>
         <p
-          className="muted"
-          style={{ fontSize: 13, lineHeight: 1.6, margin: 0, marginBottom: 20 }}
+          style={{ fontSize: 13, lineHeight: 1.6, margin: 0, marginBottom: 20, color: "var(--ink-3)" }}
         >
           为了账号安全, 你需要把初始密码改成一个只有你知道的新密码后才能进入系统.
         </p>

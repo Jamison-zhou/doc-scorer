@@ -9,6 +9,32 @@
 import * as React from "react";
 import { signOut } from "next-auth/react";
 
+const inputStyle: React.CSSProperties = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 14,
+  padding: "11px 18px",
+  background: "oklch(1 0 0 / 0.6)",
+  border: "1px solid var(--line, oklch(0.86 0.018 75))",
+  borderRadius: 14,
+  color: "var(--ink)",
+  outline: "none",
+  transition: "all 160ms",
+  width: "100%",
+  boxSizing: "border-box",
+};
+
+const focusStyle = (e: React.FocusEvent<HTMLInputElement>) => {
+  e.currentTarget.style.borderColor = "var(--terra, oklch(0.55 0.16 35))";
+  e.currentTarget.style.boxShadow = "0 0 0 4px oklch(0.55 0.16 35 / 0.08)";
+  e.currentTarget.style.background = "var(--paper)";
+};
+
+const blurStyle = (e: React.FocusEvent<HTMLInputElement>) => {
+  e.currentTarget.style.borderColor = "var(--line, oklch(0.86 0.018 75))";
+  e.currentTarget.style.boxShadow = "none";
+  e.currentTarget.style.background = "oklch(1 0 0 / 0.6)";
+};
+
 export function ForceChangePasswordForm({ userName }: { userName: string }) {
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -53,56 +79,79 @@ export function ForceChangePasswordForm({ userName }: { userName: string }) {
   }
 
   return (
-    <form onSubmit={submit}>
-      <div style={{ marginBottom: 14 }}>
-        <label style={{ display: "block", fontSize: 12, color: "var(--ink-3)", marginBottom: 4 }}>
-          账号
-        </label>
-        <div className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>{userName}</div>
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* 账号展示 */}
+      <div>
+        <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 4 }}>账号</div>
+        <div className="mono" style={{ fontSize: 13, color: "var(--ink)", padding: "8px 0" }}>{userName}</div>
       </div>
 
-      <div className="field" style={{ marginBottom: 12 }}>
-        <label style={{ display: "block", fontSize: 12, color: "var(--ink-3)", marginBottom: 4 }}>
+      {/* 初始密码 */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <label htmlFor="cp-old" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-2)" }}>
           初始密码
         </label>
         <input
+          id="cp-old"
           type="password"
           value={oldPassword}
           onChange={(e) => setOldPassword(e.target.value)}
           autoComplete="current-password"
           required
-          style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel-2)", color: "var(--ink)", fontSize: 13 }}
+          style={inputStyle}
+          onFocus={focusStyle}
+          onBlur={blurStyle}
         />
       </div>
-      <div className="field" style={{ marginBottom: 12 }}>
-        <label style={{ display: "block", fontSize: 12, color: "var(--ink-3)", marginBottom: 4 }}>
-          新密码 (≥ 8 位)
+
+      {/* 新密码 */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <label htmlFor="cp-new" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-2)" }}>
+          新密码 <span style={{ fontSize: 11, color: "var(--ink-3)", fontWeight: 400 }}>(≥ 8 位)</span>
         </label>
         <input
+          id="cp-new"
           type="password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           autoComplete="new-password"
           required
-          style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel-2)", color: "var(--ink)", fontSize: 13 }}
+          style={inputStyle}
+          onFocus={focusStyle}
+          onBlur={blurStyle}
         />
       </div>
-      <div className="field" style={{ marginBottom: 16 }}>
-        <label style={{ display: "block", fontSize: 12, color: "var(--ink-3)", marginBottom: 4 }}>
+
+      {/* 确认新密码 */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <label htmlFor="cp-confirm" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-2)" }}>
           再输入一次新密码
         </label>
         <input
+          id="cp-confirm"
           type="password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           autoComplete="new-password"
           required
-          style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: "var(--r)", background: "var(--panel-2)", color: "var(--ink)", fontSize: 13 }}
+          style={inputStyle}
+          onFocus={focusStyle}
+          onBlur={blurStyle}
         />
       </div>
 
       {err && (
-        <div className="banner warn" style={{ marginBottom: 14, padding: "8px 12px", borderRadius: "var(--r)", background: "color-mix(in oklch, var(--high) 8%, transparent)", border: "1px solid var(--high)", color: "var(--high)", fontSize: 12 }}>
+        <div
+          style={{
+            padding: "10px 14px",
+            fontSize: 13,
+            color: "var(--terra, oklch(0.55 0.16 35))",
+            background: "var(--terra-soft, oklch(0.94 0.06 30))",
+            border: "1px solid oklch(0.85 0.08 35)",
+            borderRadius: 10,
+          }}
+          role="alert"
+        >
           {err}
         </div>
       )}
@@ -110,8 +159,24 @@ export function ForceChangePasswordForm({ userName }: { userName: string }) {
       <button
         type="submit"
         disabled={busy}
-        className="btn primary"
-        style={{ width: "100%", padding: "10px 14px", fontSize: 13, fontWeight: 500 }}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          marginTop: 4,
+          padding: "14px 24px",
+          borderRadius: 999,
+          border: 0,
+          background: busy ? "var(--ink-3)" : "var(--ink)",
+          color: "var(--paper)",
+          fontFamily: "var(--font-sans)",
+          fontSize: 14,
+          fontWeight: 500,
+          cursor: busy ? "wait" : "pointer",
+          transition: "all 200ms",
+          width: "100%",
+        }}
       >
         {busy ? "提交中…" : "修改密码并重新登录"}
       </button>
