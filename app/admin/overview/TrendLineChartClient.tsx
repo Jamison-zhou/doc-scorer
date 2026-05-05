@@ -130,9 +130,9 @@ export function TrendLineChartClient({ points }: { points: DailyPoint[] }) {
           lineHeight: 1.7,
         }}>
           <div style={{ fontWeight: 600, marginBottom: 3, fontFamily: "var(--font-display)", fontSize: 13 }}>{hp.date}</div>
-          <div>通过率 <span style={{ color: "oklch(0.85 0.12 35)" }}>{(hp.passRate * 100).toFixed(1)}%</span></div>
+          <div>需求通过率 <span style={{ color: "oklch(0.85 0.12 35)" }}>{(hp.passRate * 100).toFixed(1)}%</span></div>
           <div>问题/需求 <span style={{ color: "#ccc" }}>{hp.avgIssues.toFixed(2)}</span></div>
-          <div>检测量 <span style={{ color: "#ccc" }}>{hp.total} 次</span></div>
+          <div>通过需求数 <span style={{ color: "#ccc" }}>{hp.total} 条</span></div>
         </div>
       )}
     </div>

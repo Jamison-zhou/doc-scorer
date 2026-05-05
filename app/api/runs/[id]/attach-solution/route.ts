@@ -68,7 +68,7 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
       user_id: true,
       status: true,
       file: { select: { filename: true } },
-      cases: { take: 1, orderBy: { archived_requirement_seq: "asc" as const }, select: { id: true, solution_id: true } },
+      cases: { take: 1, orderBy: { requirement_seq: "asc" as const }, select: { id: true, solution_id: true } },
     },
   });
   if (!run) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });

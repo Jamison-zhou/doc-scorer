@@ -146,7 +146,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (input.requirement_run_id) {
     const run = await db.detectionRun.findUnique({
       where: { id: input.requirement_run_id },
-      select: { id: true, cases: { take: 1, orderBy: { archived_requirement_seq: "asc" as const }, select: { id: true } } },
+      select: { id: true, cases: { take: 1, orderBy: { requirement_seq: "asc" as const }, select: { id: true } } },
     });
     if (!run) {
       return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });

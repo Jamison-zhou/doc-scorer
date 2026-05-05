@@ -236,34 +236,79 @@ export async function processDetectionJob(
     // Step 8b:#A 个人化反馈 — 增量更新 UserPattern
     await updateUserPatterns(job.userId, holisticReport);
 
-    // Step 9:lint 通过自动归档为 ProjectCase(draft)
-    // P5 简化后判据更新:
-    //   优先看 D0 综述 high-sev item 数 == 0 → 通过(D0 是产品主舞台)
-    //   如果 D0 跳过/失败 (holisticReport=null),fallback 到老判据 D1 high_count===0
-    //   这样大部分纯 D1 数值矛盾(轻微)都不阻止归档
-    const d0HighCount = holisticReport
-      ? holisticReport.themes
-          .flatMap((t) => t.items)
-          .filter((i) => i.severity === "high").length
-      : null;
-    const passByD0 = d0HighCount !== null && d0HighCount === 0;
-    const passByD1Fallback = d0HighCount === null && (report.meta.severity_counts.high ?? 0) === 0;
-    if (passByD0 || passByD1Fallback) {
-      await db.projectCase
-        .create({
-          data: {
-            requirement_run_id: job.runId,
-            title: file.filename.replace(/\.docx?$/i, ""),
-            source: "auto",
-            outcome: "draft",
-          },
-        })
-        .catch((e: Error) => {
-          // unique 冲突 (重跑) 或其他异常都只 warn,不阻断
-          console.warn(
-            `[case-archive] failed for run=${job.runId}: ${e.message}`
-          );
-        });
+    // Step 9: 按需求维度归档为 ProjectCase(draft)
+    // D0 按需求分组输出主题，格式为 "X、需求 N: <需求名>"
+    // 对每个需求 theme：若无 high 级别 item → 该需求质量过关 → 独立归档一条 case
+    // 若 D0 未跑（holisticReport=null），fallback 到整文档判断（D1 high_count===0）
+    if (holisticReport) {
+      // 匹配 "需求 N:" 格式的 theme，提取序号和需求名
+      const REQ_THEME_RE = /需求\s*(\d+)\s*[：:]\s*(.+)/;
+      const reqThemes = holisticReport.themes.filter((t) =>
+        REQ_THEME_RE.test(t.title)
+      );
+
+      for (const theme of reqThemes) {
+        const match = theme.title.match(REQ_THEME_RE);
+        if (!match) continue;
+        const seq = parseInt(match[1], 10);
+        const reqName = match[2].trim();
+        const hasHighItem = theme.items.some((i) => i.severity === "high");
+        if (hasHighItem) continue; // 有需修正问题，跳过
+
+        await db.projectCase
+          .upsert({
+            where: {
+              requirement_run_id_requirement_seq: {
+                requirement_run_id: job.runId,
+                requirement_seq: seq,
+              },
+            },
+            create: {
+              requirement_run_id: job.runId,
+              requirement_seq: seq,
+              requirement_theme: theme.title,
+              title: reqName,
+              source: "auto",
+              outcome: "draft",
+            },
+            update: {
+              requirement_theme: theme.title,
+              title: reqName,
+            },
+          })
+          .catch((e: Error) => {
+            console.warn(
+              `[case-archive] failed for run=${job.runId} seq=${seq}: ${e.message}`
+            );
+          });
+      }
+    } else {
+      // D0 未跑：fallback 整文档判断
+      const fallbackPass = (report.meta.severity_counts.high ?? 0) === 0;
+      if (fallbackPass) {
+        await db.projectCase
+          .upsert({
+            where: {
+              requirement_run_id_requirement_seq: {
+                requirement_run_id: job.runId,
+                requirement_seq: 0,
+              },
+            },
+            create: {
+              requirement_run_id: job.runId,
+              requirement_seq: 0,
+              title: file.filename.replace(/\.docx?$/i, ""),
+              source: "auto",
+              outcome: "draft",
+            },
+            update: {},
+          })
+          .catch((e: Error) => {
+            console.warn(
+              `[case-archive] fallback failed for run=${job.runId}: ${e.message}`
+            );
+          });
+      }
     }
   } catch (err) {
     const msg = (err as Error)?.message ?? String(err);

@@ -861,10 +861,10 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
 }
 
 /* ============================================================
-   ResetPwModal — POST → 显示临时密码
+   ResetPwModal — POST → 重置为默认密码 Csai@123 并提示强制改密
    ============================================================ */
 function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void }) {
-  const [pw, setPw] = React.useState<string | null>(null);
+  const [done, setDone] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -877,38 +877,37 @@ function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void })
           const j = (await res.json().catch(() => ({}))) as { message?: string };
           throw new Error(j.message ?? `HTTP ${res.status}`);
         }
-        const j = (await res.json()) as { temp_password: string };
-        if (!aborted) setPw(j.temp_password);
+        if (!aborted) setDone(true);
       } catch (e) {
         if (!aborted) setErr(e instanceof Error ? e.message : "重置失败");
       } finally {
         if (!aborted) setLoading(false);
       }
     })();
-    return () => {
-      aborted = true;
-    };
+    return () => { aborted = true; };
   }, [user.id]);
 
   return (
     <Modal title={`重置密码 · ${user.name}`} onClose={onClose}>
       <div className="modal-body">
-        {loading && <div className="muted">生成中…</div>}
+        {loading && <div className="muted">重置中…</div>}
         {err && <div className="banner warn">{err}</div>}
-        {pw && (
+        {done && (
           <>
-            <div className="pw-card">
+            <div className="pw-card" style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}>
               <div>
-                <div className="warn">一次性临时密码 · 关闭后无法再看</div>
-                <div className="pw mono">{pw}</div>
+                <div style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--ink-3)", marginBottom: 4 }}>
+                  已重置为默认密码
+                </div>
+                <div className="pw mono" style={{ letterSpacing: "0.08em" }}>Csai@123</div>
               </div>
-              <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
+              <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText("Csai@123")}>
                 {I.copy}
                 复制
               </button>
             </div>
             <div className="muted" style={{ fontSize: 12.5 }}>
-              旧密码已立即失效。请把该密码发给 <b className="mono">{user.email}</b>,用户登录后将被强制修改。
+              旧密码已立即失效。请把默认密码告知 <b className="mono">{user.email}</b>，用户登录后将被强制修改。
             </div>
           </>
         )}

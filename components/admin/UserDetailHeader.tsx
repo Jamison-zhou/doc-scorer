@@ -119,8 +119,8 @@ export function UserDetailHeader({ user, isMe }: Props) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
-      const j = (await res.json()) as { temp_password: string };
-      setTempPw(j.temp_password);
+      await res.json();
+      setTempPw("Csai@123");
       setShowResetPw(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "重置失败");
@@ -308,15 +308,17 @@ function ResetPwOverlay({ user, pw, onClose }: { user: UserData; pw: string; onC
         <div className="modal-body">
           <div className="pw-card">
             <div>
-              <div className="warn">一次性临时密码 · 关闭后无法再看</div>
-              <div className="pw mono">{pw}</div>
+              <div className="warn" style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--ink-3)", marginBottom: 4 }}>
+                已重置为默认密码
+              </div>
+              <div className="pw mono" style={{ letterSpacing: "0.08em" }}>{pw}</div>
             </div>
             <button className="at-btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
               复制
             </button>
           </div>
           <div className="muted" style={{ fontSize: 12.5 }}>
-            旧密码已立即失效。请把该密码发给 <b className="mono">{user.email}</b>,用户登录后将被强制修改。
+            旧密码已立即失效。请把默认密码告知 <b className="mono">{user.email}</b>，用户登录后将被强制修改。
           </div>
         </div>
         <div className="modal-foot">

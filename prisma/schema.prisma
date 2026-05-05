@@ -229,7 +229,7 @@ model DetectionRun {
   file       UploadedFile    @relation(fields: [file_id], references: [id])
   llm_traces LLMCallTrace[]
   feedbacks  IssueFeedback[]
-  case       ProjectCase?
+  cases      ProjectCase[]
 
   @@index([user_id, completed_at])
 }
@@ -343,7 +343,9 @@ model Solution {
 ///   (null, null)          不允许 — 至少要有 manual_requirement
 model ProjectCase {
   id                 String      @id @default(cuid())
-  requirement_run_id String?     @unique // 1:1 关联 DetectionRun
+  requirement_run_id String?     // 关联 DetectionRun（与 requirement_seq 联合唯一）
+  requirement_seq    Int?        // D0 theme 对应的需求序号（null = 整文档级 / 手动 case）
+  requirement_theme  String?     // D0 theme 标题，如"二、需求 1: 商超收银机挂单"
   solution_id        String?     @unique // 1:1 关联 Solution
   manual_requirement String?     @db.Text // 手动 case 不挂 run 时存需求文本
   client_name        String?
@@ -368,6 +370,7 @@ model ProjectCase {
   reviewer        User?         @relation(fields: [reviewer_id], references: [id])
   owner           User?         @relation(name: "OwnedCases", fields: [owner_id], references: [id])
 
+  @@unique([requirement_run_id, requirement_seq]) // 同一 run 下每条需求唯一
   @@index([outcome])
   @@index([client_name])
   @@index([created_at])
