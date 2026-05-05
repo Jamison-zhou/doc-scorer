@@ -924,7 +924,11 @@ export function ReportView({
             .docx · 上限 10 MB · 通常 30 秒完成审阅
           </p>
         </div>
-        <a href="/" className="at-btn at-btn-solid" style={{ padding: "14px 24px", whiteSpace: "nowrap" }}>
+        <a
+          href={`/?prev=${encodeURIComponent(runId)}`}
+          className="at-btn at-btn-solid"
+          style={{ padding: "14px 24px", whiteSpace: "nowrap" }}
+        >
           提交新版本 <span className="at-btn-arrow">→</span>
         </a>
       </section>

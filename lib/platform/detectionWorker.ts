@@ -167,8 +167,29 @@ export async function processDetectionJob(
       _sum: { tokens_input: true, tokens_output: true },
     });
 
-    // Step 8a:#C 采纳率 — 查找同 user + 同 filename 的上一次 completed run
-    const prevRunResult = await findPrevCompletedRun(job.userId, file.filename, job.runId);
+    // Step 8a:#C 采纳率 — 优先用 client 显式 prev_run_id (API 创建 run 时已写入),
+    //                    fallback 同 user + 同 filename 自动匹配
+    const explicitPrev = await db.detectionRun.findUnique({
+      where: { id: job.runId },
+      select: { prev_run_id: true },
+    });
+    let prevRunResult:
+      | { id: string; detection_report: unknown }
+      | null = null;
+
+    if (explicitPrev?.prev_run_id) {
+      // 显式 prev — 直接拉对应 run 的 detection_report
+      const ep = await db.detectionRun.findUnique({
+        where: { id: explicitPrev.prev_run_id },
+        select: { id: true, detection_report: true },
+      });
+      if (ep?.detection_report) prevRunResult = ep;
+    }
+    if (!prevRunResult) {
+      // fallback: 同 filename 匹配 (兼容老链路, 用户从 history 直接拖文件不带 prev 参数)
+      prevRunResult = await findPrevCompletedRun(job.userId, file.filename, job.runId);
+    }
+
     let adoptionRate: number | null = null;
     let prevRunId: string | null = null;
 

@@ -13,7 +13,7 @@
  */
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -55,8 +55,19 @@ function mapApiError(json: { error?: string; message?: string; used?: number; li
   }
 }
 
-export function Dropzone() {
+interface DropzoneProps {
+  /** 报告页"提交新版本"链路传入 — 上一稿 runId, 写到 form 里给后端关联 */
+  prevRunId?: string;
+  /** 配合 prevRunId 显示 banner — 上一稿文件名 */
+  prevFilename?: string;
+}
+
+export function Dropzone({ prevRunId, prevFilename }: DropzoneProps = {}) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // URL ?prev=<id> 兜底 (Server 端没传 prevRunId 时, client 自己读 query)
+  const effectivePrev = prevRunId ?? searchParams?.get("prev") ?? undefined;
+
   const [phase, setPhase] = React.useState<Phase>({ kind: "idle" });
   const [dragActive, setDragActive] = React.useState(false);
   const [errorHint, setErrorHint] = React.useState<string | null>(null);
@@ -95,6 +106,7 @@ export function Dropzone() {
 
     const formData = new FormData();
     formData.append("file", file);
+    if (effectivePrev) formData.append("prev_run_id", effectivePrev);
     try {
       const res = await fetch("/api/detect", { method: "POST", body: formData });
       const json = await res.json();
@@ -124,7 +136,11 @@ export function Dropzone() {
         const json = await res.json();
         if (json.status === "completed") {
           stopped = true;
-          router.push(`/detect/${runId}`);
+          // 修订版上传 → 跳报告页时带 ?compareWith=<上一稿>, ReportView 自动展开 CompareShell
+          const target = effectivePrev
+            ? `/detect/${runId}?compareWith=${encodeURIComponent(effectivePrev)}`
+            : `/detect/${runId}`;
+          router.push(target);
           return;
         }
         if (json.status === "failed") {
@@ -256,6 +272,38 @@ export function Dropzone() {
 
   return (
     <div>
+      {/* 修订版 banner — 仅 effectivePrev 存在时显示 */}
+      {effectivePrev && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "10px 14px",
+            marginBottom: 12,
+            background: "var(--sage-soft)",
+            border: "1px solid oklch(0.80 0.05 175)",
+            borderRadius: "var(--r-md)",
+            fontSize: 12.5,
+            color: "var(--sage)",
+            lineHeight: 1.5,
+          }}
+        >
+          <span style={{ fontFamily: "var(--font-display)", fontStyle: "italic", fontSize: 16, flexShrink: 0 }}>✦</span>
+          <span style={{ flex: 1 }}>
+            <b style={{ fontWeight: 600 }}>修订版上传</b>
+            {prevFilename && (
+              <>
+                {" · "}
+                <span className="mono" style={{ color: "var(--ink-2)" }}>{prevFilename}</span>
+              </>
+            )}
+            {" · "}完成后自动展开版本对比
+          </span>
+        </div>
+      )}
+
       <label
         htmlFor="docx-input"
         onDragEnter={(e) => {

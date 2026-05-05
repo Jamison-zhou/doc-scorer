@@ -122,6 +122,23 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
+  // 可选: 显式传入的 prev_run_id (来自报告页"提交新版本"链路, 不再依赖 filename 匹配)
+  // 校验:
+  //   - 必须是当前用户自己的 run (跨用户拒绝)
+  //   - 必须 status=completed (未完成的 run 没意义做对比基准)
+  //   - 不存在/不属于当前用户 → 静默丢弃 (不阻断主流程, fallback 到 worker 内 filename 匹配)
+  let explicitPrevRunId: string | null = null;
+  const rawPrev = form.get("prev_run_id");
+  if (typeof rawPrev === "string" && rawPrev.length > 0) {
+    const prev = await db.detectionRun.findUnique({
+      where: { id: rawPrev },
+      select: { id: true, user_id: true, status: true },
+    });
+    if (prev && prev.user_id === userId && prev.status === "completed") {
+      explicitPrevRunId = prev.id;
+    }
+  }
+
   // 4. 类型校验:mime 优先,fallback 看扩展名(浏览器有时候 mime 留空)
   const isDocxByMime = file.type === DOCX_MIME;
   const isDocxByName = /\.docx$/i.test(file.name);
@@ -222,6 +239,8 @@ export async function POST(req: Request): Promise<Response> {
         user_id: userId,
         file_id: uploaded.id,
         status: "queued",
+        // 显式 prev_run_id 优先于 worker 的 filename 匹配 (用户改名/不同 file 也能串联)
+        ...(explicitPrevRunId ? { prev_run_id: explicitPrevRunId } : {}),
       },
     });
   } catch (e) {

@@ -65,9 +65,35 @@ async function loadRecentRuns(userId: string): Promise<HistoryRun[]> {
   });
 }
 
-export default async function HomePage() {
+interface HomePageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
+
+  const sp = await searchParams;
+  // ?prev=<runId> — 修订版上传链路 (来自报告页"提交新版本"按钮)
+  const rawPrev = typeof sp.prev === "string" ? sp.prev.trim() : "";
+  let prevRunId: string | undefined;
+  let prevFilename: string | undefined;
+  if (rawPrev) {
+    const prevRun = await db.detectionRun.findUnique({
+      where: { id: rawPrev },
+      select: {
+        id: true,
+        user_id: true,
+        status: true,
+        file: { select: { filename: true } },
+      },
+    });
+    // 必须是当前用户自己的且 completed 的 run, 否则忽略 (走普通上传)
+    if (prevRun && prevRun.user_id === session.user.id && prevRun.status === "completed") {
+      prevRunId = prevRun.id;
+      prevFilename = prevRun.file.filename;
+    }
+  }
 
   const [runs, quota, profile] = await Promise.all([
     loadRecentRuns(session.user.id),
@@ -174,32 +200,51 @@ export default async function HomePage() {
               </p>
             </div>
             <h1 id="upload-heading" className="sr-only">上传 docx 文件</h1>
-            <Dropzone />
+            <Dropzone prevRunId={prevRunId} prevFilename={prevFilename} />
           </div>
 
-          {/* quota card */}
-          <div className="at-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div className="at-card-eyebrow">QUOTA · 配额</div>
+          {/* quota card — eyebrow + sprig 占顶, 大字垂直水平居中, 统计行贴底 */}
+          <div className="at-card" style={{ display: "flex", flexDirection: "column", minHeight: 320 }}>
+            {/* 顶栏:eyebrow 左 + sprig 装饰右 */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div className="at-card-eyebrow">QUOTA · 配额</div>
+              <Sprig size={18} />
+            </div>
+
+            {/* 中段:flex:1 撑开, 大字 + 副标题水平垂直居中 */}
             <div
               style={{
-                fontFamily: "var(--font-display)",
-                fontSize: 88,
-                lineHeight: 1,
-                fontWeight: 400,
-                letterSpacing: "-0.04em",
-                color: isUnlimited ? "var(--sage)" : "var(--ink)",
-                fontStyle: "italic",
-                marginTop: 4,
-                fontVariantNumeric: "tabular-nums",
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+                padding: "12px 0",
               }}
             >
-              {isUnlimited ? "∞" : quotaRemaining}
+              <div
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 96,
+                  lineHeight: 1,
+                  fontWeight: 400,
+                  letterSpacing: "-0.04em",
+                  color: isUnlimited ? "var(--sage)" : "var(--ink)",
+                  fontStyle: "italic",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {isUnlimited ? "∞" : quotaRemaining}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--ink-3)", letterSpacing: "0.04em", textTransform: "uppercase", fontFamily: "var(--font-mono)" }}>
+                {isUnlimited ? "无上限" : `剩余 · ${session.user.role ?? "presales"} 角色`}
+              </div>
             </div>
-            <div style={{ fontSize: 13, color: "var(--ink-3)" }}>
-              {isUnlimited ? "无上限" : `剩余 · ${session.user.role ?? "presales"} 角色`}
-            </div>
-            <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "10px 0 6px" }} />
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+
+            {/* 底部:hr + 两行统计 */}
+            <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "0 0 10px" }} />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
               <span style={{ color: "var(--ink-3)" }}>今日已用</span>
               <span className="mono tnum"><b>{quota.used}</b></span>
             </div>
