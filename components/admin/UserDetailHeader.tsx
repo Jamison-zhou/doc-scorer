@@ -132,15 +132,13 @@ export function UserDetailHeader({ user, isMe }: Props) {
   return (
     <>
       <div
+        className="at-card"
         style={{
           display: "grid",
           gridTemplateColumns: "auto 1fr auto",
           gap: 18,
           alignItems: "flex-start",
           padding: "20px 22px",
-          background: "var(--panel)",
-          border: "1px solid var(--line)",
-          borderRadius: "var(--r-md)",
         }}
       >
         {/* avatar */}
@@ -232,7 +230,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
         {/* actions */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "stretch" }}>
           <button
-            className="btn"
+            className="at-btn"
             type="button"
             disabled={isMe || busy}
             onClick={resetPw}
@@ -242,7 +240,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
             重置密码
           </button>
           <button
-            className="btn"
+            className="at-btn"
             type="button"
             disabled={isMe || busy || !user.is_active}
             onClick={() => patch({ is_active: !user.is_active })}
@@ -250,10 +248,11 @@ export function UserDetailHeader({ user, isMe }: Props) {
             {user.is_active ? "停用账号" : "重新启用"}
           </button>
           <button
-            className="btn danger"
+            className="at-btn"
             type="button"
             disabled={isMe || busy || !user.is_active}
             onClick={deleteUser}
+            style={isMe || !user.is_active ? { opacity: 0.4, cursor: "not-allowed" } : { color: "var(--terra)", borderColor: "var(--terra-soft)" }}
           >
             标记删除(可恢复)
           </button>
@@ -312,7 +311,7 @@ function ResetPwOverlay({ user, pw, onClose }: { user: UserData; pw: string; onC
               <div className="warn">一次性临时密码 · 关闭后无法再看</div>
               <div className="pw mono">{pw}</div>
             </div>
-            <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
+            <button className="at-btn" type="button" onClick={() => navigator.clipboard?.writeText(pw)}>
               复制
             </button>
           </div>
@@ -322,7 +321,7 @@ function ResetPwOverlay({ user, pw, onClose }: { user: UserData; pw: string; onC
         </div>
         <div className="modal-foot">
           <span className="spacer" />
-          <button className="btn primary" type="button" onClick={onClose}>知道了</button>
+          <button className="at-btn at-btn-solid" type="button" onClick={onClose}>知道了</button>
         </div>
       </div>
     </div>

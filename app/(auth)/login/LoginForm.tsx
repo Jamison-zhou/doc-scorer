@@ -1,22 +1,20 @@
 "use client";
 
 /**
- * LoginForm —— /login 表单列(P4 W2 Wave 3:剥离双栏壳)
+ * LoginForm —— /login 表单列 · Atelier 视觉改版
  * ============================================================
  *
- * Wave 3 重构:
- *   - 双栏壳子(灰色渐变 + 4 角色)迁到 app/(auth)/layout.tsx
- *   - 本组件只渲染 **表单列**,被 layout 放在 50% 宽的 form pane 里
- *   - 表单输入态(focus / showPassword / passwordLength)通过 useAuthShell
- *     推到 context,由 layout 装饰区的 AnimatedCharacters 消费
- *   - 路由 /login 切到 /register 时 layout 不 unmount,但 LoginForm 整体 unmount
- *     → 在卸载前把 context 清回 idle(否则 register mascot 会拿到残留 typing 态)
- *
- * 业务逻辑(不变,沿用 P4 W2 Wave 1):
+ * 业务逻辑完全不变:
  *   - account = email OR 11 位手机号(refine)
  *   - LOCKED_PREFIX 解析剩余分钟
  *   - signIn("credentials") 走 NextAuth Credentials Provider
  *   - ?registered=1 → 显示"注册成功"绿条
+ *
+ * 视觉改版 (Atelier):
+ *   - Fraunces 衬线标题 + 斜体 terra 副标题
+ *   - 输入框 14px radius, focus 时 terra 描边 + 4px halo
+ *   - CTA pill 圆角, hover 变 terra + 上移 -2px
+ *   - 分隔线 + 「或」
  */
 
 import * as React from "react";
@@ -61,6 +59,20 @@ const loginSchema = z.object({
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
+
+const inputStyle: React.CSSProperties = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 15,
+  padding: "14px 18px",
+  background: "var(--paper, oklch(0.975 0.012 75))",
+  border: "1px solid var(--line, oklch(0.86 0.018 75))",
+  borderRadius: 14,
+  color: "var(--ink, oklch(0.20 0.030 280))",
+  outline: "none",
+  transition: "all 160ms",
+  width: "100%",
+  boxSizing: "border-box" as const,
+};
 
 export default function LoginForm() {
   const router = useRouter();
@@ -129,60 +141,102 @@ export default function LoginForm() {
   };
 
   return (
-    <div className="w-full max-w-[420px]">
-      {/* 移动端 wordmark(lg- 装饰区已隐藏) */}
-      <div className="lg:hidden flex items-center justify-center text-lg font-semibold mb-12">
-        <span className="font-display text-2xl tracking-tight">doc-scorer</span>
-      </div>
-
-      <div className="text-center mb-10">
-        <h1 className="text-3xl font-bold tracking-tight text-ink mb-2">欢迎回来!</h1>
-        <p className="text-sm text-ink-mute">售前文档预审 · 请输入账号信息</p>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 380, width: "100%" }}>
+      {/* 标题 */}
+      <div style={{ marginBottom: 4 }}>
+        <h1
+          style={{
+            fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+            fontSize: 28,
+            fontWeight: 400,
+            letterSpacing: "-0.02em",
+            color: "var(--ink, oklch(0.20 0.030 280))",
+            margin: 0,
+            marginBottom: 4,
+          }}
+        >
+          欢迎回来,<em style={{ color: "var(--terra, oklch(0.55 0.16 35))", fontStyle: "italic" }}>稿子等你。</em>
+        </h1>
+        <p style={{ fontSize: 13, color: "var(--ink-3, oklch(0.52 0.014 280))", margin: 0 }}>
+          需求文档预审 · 请输入账号信息
+        </p>
       </div>
 
       {justRegistered && (
         <div
-          className="mb-6 p-3 text-sm text-ink bg-ok/10 border border-ok/30 rounded-lg"
+          style={{
+            padding: "10px 14px",
+            fontSize: 13,
+            color: "var(--ok, oklch(0.50 0.07 175))",
+            background: "var(--ok-soft, oklch(0.94 0.04 165))",
+            border: "1px solid oklch(0.80 0.05 175)",
+            borderRadius: 10,
+          }}
           role="status"
         >
           注册成功,请使用刚刚注册的账号登录。
         </div>
       )}
 
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-        <div className="space-y-2">
-          <label htmlFor="account" className="text-sm font-medium text-ink">
-            账号
-          </label>
+      <form onSubmit={form.handleSubmit(onSubmit)} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {/* 账号字段 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+            <label htmlFor="account" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-2, oklch(0.34 0.022 280))" }}>
+              账号
+            </label>
+          </span>
           <input
             id="account"
             type="text"
             inputMode="email"
-            placeholder="请输入账号"
+            placeholder="邮箱或手机号"
             autoComplete="username"
             {...form.register("account")}
-            onFocus={() => shell.setIsTyping(true)}
-            onBlur={() => shell.setIsTyping(false)}
-            className="w-full h-12 px-3 rounded-md bg-surface text-ink text-sm border border-rule focus:border-ink focus:outline-none transition-colors duration-150 ease-out placeholder:text-ink-mute"
+            onFocus={(e) => {
+              shell.setIsTyping(true);
+              e.currentTarget.style.borderColor = "var(--terra, oklch(0.55 0.16 35))";
+              e.currentTarget.style.boxShadow = "0 0 0 4px oklch(0.55 0.16 35 / 0.10)";
+            }}
+            onBlur={(e) => {
+              shell.setIsTyping(false);
+              e.currentTarget.style.borderColor = "var(--line, oklch(0.86 0.018 75))";
+              e.currentTarget.style.boxShadow = "none";
+            }}
+            style={inputStyle}
           />
           {form.formState.errors.account && (
-            <p className="text-sm text-bad font-medium" role="alert">
+            <p style={{ fontSize: 12, color: "var(--terra, oklch(0.55 0.16 35))", margin: 0 }} role="alert">
               {form.formState.errors.account.message}
             </p>
           )}
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor="password" className="text-sm font-medium text-ink">
-            密码
-          </label>
-          <div className="relative">
+        {/* 密码字段 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+            <label htmlFor="password" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-2, oklch(0.34 0.022 280))" }}>
+              密码
+            </label>
+            <span style={{ fontSize: 12.5, color: "var(--ink-3, oklch(0.52 0.014 280))", cursor: "default" }} title="忘记密码请联系管理员重置">
+              忘记了 ?
+            </span>
+          </span>
+          <div style={{ position: "relative" }}>
             <input
               id="password"
               type={showPassword ? "text" : "password"}
-              placeholder="••••••••"
+              placeholder="至少 8 位"
               {...form.register("password")}
-              className="w-full h-12 pl-3 pr-10 rounded-md bg-surface text-ink text-sm border border-rule focus:border-ink focus:outline-none transition-colors duration-150 ease-out placeholder:text-ink-mute"
+              style={{ ...inputStyle, paddingRight: 48 }}
+              onFocusCapture={(e) => {
+                e.currentTarget.style.borderColor = "var(--terra, oklch(0.55 0.16 35))";
+                e.currentTarget.style.boxShadow = "0 0 0 4px oklch(0.55 0.16 35 / 0.10)";
+              }}
+              onBlurCapture={(e) => {
+                e.currentTarget.style.borderColor = "var(--line, oklch(0.86 0.018 75))";
+                e.currentTarget.style.boxShadow = "none";
+              }}
             />
             <button
               type="button"
@@ -190,57 +244,133 @@ export default function LoginForm() {
               aria-label={showPassword ? "隐藏密码" : "显示密码"}
               aria-pressed={showPassword}
               tabIndex={-1}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink transition-colors duration-150 ease-out"
+              style={{
+                position: "absolute",
+                right: 14,
+                top: "50%",
+                transform: "translateY(-50%)",
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                color: "var(--ink-3)",
+                padding: 0,
+                display: "flex",
+                alignItems: "center",
+              }}
             >
               {showPassword ? <EyeOffIcon /> : <EyeIcon />}
             </button>
           </div>
           {form.formState.errors.password && (
-            <p className="text-sm text-bad font-medium" role="alert">
+            <p style={{ fontSize: 12, color: "var(--terra, oklch(0.55 0.16 35))", margin: 0 }} role="alert">
               {form.formState.errors.password.message}
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-between">
-          <label className="inline-flex items-center gap-2 text-sm text-ink-soft cursor-pointer select-none">
-            <input
-              id="remember"
-              type="checkbox"
-              defaultChecked
-              className="w-4 h-4 rounded border-rule accent-ink"
-            />
-            30 天内记住我
-          </label>
-          <span
-            className="text-sm text-ink-mute select-none"
-            title="忘记密码请联系管理员重置"
-          >
-            忘记密码? <span className="text-ink font-medium">联系管理员</span>
-          </span>
-        </div>
+        {/* 记住我 */}
+        <label
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "center",
+            fontSize: 13.5,
+            color: "var(--ink-2, oklch(0.34 0.022 280))",
+            cursor: "pointer",
+            margin: "4px 0",
+          }}
+        >
+          <input
+            id="remember"
+            type="checkbox"
+            defaultChecked
+            style={{ width: 16, height: 16, accentColor: "var(--terra, oklch(0.55 0.16 35))" }}
+          />
+          <span>七日内保持登录</span>
+        </label>
 
         {error && (
-          <div className="p-3 text-sm text-bad bg-bad/5 border border-bad/30 rounded-lg" role="alert">
+          <div
+            style={{
+              padding: "10px 14px",
+              fontSize: 13,
+              color: "var(--terra, oklch(0.55 0.16 35))",
+              background: "var(--terra-soft, oklch(0.94 0.06 30))",
+              border: "1px solid oklch(0.85 0.08 35)",
+              borderRadius: 10,
+            }}
+            role="alert"
+          >
             {error}
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full h-12 rounded-full font-medium tracking-tight bg-ink text-surface hover:bg-ink-soft active:bg-ink/95 disabled:bg-ink-faint disabled:cursor-wait transition-colors duration-150 ease-out inline-flex items-center justify-center gap-2"
-        >
-          {isLoading ? "登录中..." : "登录"}
-        </button>
-      </form>
+        {/* CTA 按钮 */}
+        <AtAuthCta disabled={isLoading}>
+          {isLoading ? "登录中..." : (
+            <>
+              进入
+              <span style={{
+                fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+                fontSize: 20,
+                fontStyle: "italic",
+                display: "inline-block",
+              }}>→</span>
+            </>
+          )}
+        </AtAuthCta>
 
-      <div className="text-center text-sm text-ink-mute mt-8">
-        还没有账号?{" "}
-        <Link href="/register" className="text-ink font-medium hover:underline">
-          立即注册
-        </Link>
-      </div>
+        {/* 分隔线 */}
+        <div style={{ textAlign: "center", fontSize: 12, color: "var(--ink-3)", margin: "4px 0", position: "relative" }}>
+          <span style={{ background: "oklch(1 0 0 / 0.55)", padding: "0 12px", position: "relative", zIndex: 1 }}>或</span>
+          <div aria-hidden style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 1, background: "var(--line, oklch(0.86 0.018 75))" }} />
+        </div>
+
+        <div style={{ textAlign: "center", fontSize: 13.5, color: "var(--ink-2)" }}>
+          还没有账号?{" "}
+          <Link href="/register" style={{ color: "var(--terra, oklch(0.55 0.16 35))", fontWeight: 500, textDecoration: "none" }}>
+            联系管理员开户
+          </Link>
+        </div>
+      </form>
     </div>
+  );
+}
+
+function AtAuthCta({ children, disabled, onClick }: {
+  children: React.ReactNode;
+  disabled?: boolean;
+  onClick?: () => void;
+}) {
+  const [hovered, setHovered] = React.useState(false);
+  return (
+    <button
+      type={onClick ? "button" : "submit"}
+      disabled={disabled}
+      onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        marginTop: 8,
+        background: disabled ? "var(--ink-3)" : hovered ? "var(--terra, oklch(0.55 0.16 35))" : "var(--ink, oklch(0.20 0.030 280))",
+        color: "var(--paper, oklch(0.975 0.012 75))",
+        padding: "16px 24px",
+        border: 0,
+        borderRadius: 999,
+        fontFamily: "var(--font-sans)",
+        fontSize: 14.5,
+        fontWeight: 500,
+        cursor: disabled ? "wait" : "pointer",
+        transition: "all 200ms",
+        width: "100%",
+        transform: hovered && !disabled ? "translateY(-2px)" : "none",
+      }}
+    >
+      {children}
+    </button>
   );
 }

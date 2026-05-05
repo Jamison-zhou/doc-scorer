@@ -72,14 +72,14 @@ export function RunActions({ runId }: { runId: string }) {
 
   return (
     <>
-      <button className="btn" type="button" disabled={busy !== null} onClick={fetchDiff}>
+      <button className="btn at-btn" type="button" disabled={busy !== null} onClick={fetchDiff}>
         {busy === "diff" ? "对比中…" : "对比上一次检测"}
       </button>
-      <button className="btn primary" type="button" disabled={busy !== null} onClick={rerun}>
+      <button className="btn primary at-btn at-btn-solid" type="button" disabled={busy !== null} onClick={rerun}>
         {busy === "rerun" ? "排队中…" : "重新检测"}
       </button>
       {err && (
-        <span style={{ marginLeft: 8, fontSize: 12, color: "var(--bad)" }}>{err}</span>
+        <span style={{ marginLeft: 8, fontSize: 12, color: "var(--terra)" }}>{err}</span>
       )}
       {diffModal && <DiffModal data={diffModal} onClose={() => setDiffModal(null)} />}
     </>
@@ -105,7 +105,7 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
         zIndex: 100, padding: "40px 20px",
       }}
     >
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
+      <div className="modal at-card" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
         <div className="modal-head">
           <h3>跟上一次完成的检测对比</h3>
           <button className="x" type="button" onClick={onClose}>
@@ -167,7 +167,7 @@ function DiffModal({ data, onClose }: { data: DiffResp; onClose: () => void }) {
         </div>
         <div className="modal-foot">
           <span className="spacer" />
-          <button className="btn primary" type="button" onClick={onClose}>知道了</button>
+          <button className="btn primary at-btn at-btn-solid" type="button" onClick={onClose}>知道了</button>
         </div>
       </div>
     </div>

@@ -126,27 +126,31 @@ export function LLMConfigView({ items, configError }: Props) {
     <div className="page">
       <div className="page-head">
         <div>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STUDIO · AI 配置</span>
+          </div>
           <h1 className="page-title">AI 配置</h1>
           <p className="page-sub">
             服务商路由 · API 密钥 · 配置管理(检测流程运行时会读取启用中的 AI 配置)
           </p>
         </div>
         <div className="flex gap8">
-          <button className="btn primary" type="button" onClick={() => setShowAdd(true)}>
+          <button className="btn primary at-btn at-btn-solid" type="button" onClick={() => setShowAdd(true)}>
             {I.add} 新增配置
           </button>
         </div>
       </div>
 
       {configError && (
-        <div className="banner warn" style={{ marginBottom: 12 }}>
+        <div className="banner warn" style={{ marginBottom: 12, borderLeft: "3px solid var(--terra)" }}>
           <b>配置加载错误:</b> <span className="mono">{configError}</span>
         </div>
       )}
 
       {activeCount === 0 && (
-        <div className="banner warn" style={{ marginBottom: 12 }}>
-          <b>⚠️ 没有启用中的 AI 配置:</b>检测流程无法运行。请启用一条或新增一条配置。
+        <div className="banner warn" style={{ marginBottom: 12, borderLeft: "3px solid var(--terra)" }}>
+          <b>没有启用中的 AI 配置:</b>检测流程无法运行。请启用一条或新增一条配置。
         </div>
       )}
 
@@ -161,14 +165,14 @@ export function LLMConfigView({ items, configError }: Props) {
           gap: 8,
         }}
       >
-        <span>服务商配置</span>
-        <span className="muted tnum" style={{ fontWeight: 400 }}>
+        <span className="at-eyebrow" style={{ fontSize: 11 }}>服务商配置</span>
+        <span className="muted tnum" style={{ fontWeight: 400, fontSize: 12 }}>
           共 {items.length} 条 · {activeCount} 启用中
         </span>
       </div>
 
-      <div className="table-wrap" style={{ marginBottom: 20 }}>
-        <table className="tbl">
+      <div className="at-card table-wrap" style={{ marginBottom: 20, padding: 0, overflow: "hidden" }}>
+        <table className="at-tbl tbl">
           <thead>
             <tr>
               <th style={{ width: "16%" }}>名称 · 服务商</th>
@@ -194,14 +198,8 @@ export function LLMConfigView({ items, configError }: Props) {
                   <div style={{ fontSize: 11, marginTop: 2, display: "flex", alignItems: "center", gap: 6 }}>
                     <span className="muted mono">{c.provider}</span>
                     <span
-                      style={{
-                        fontSize: 10,
-                        padding: "1px 5px",
-                        borderRadius: 3,
-                        border: "1px solid var(--line)",
-                        color: c.api_protocol === "anthropic" ? "var(--warn)" : "var(--ink-3)",
-                        background: "transparent",
-                      }}
+                      className="at-tag at-tag-q"
+                      style={{ fontSize: 10 }}
                       title={c.api_protocol === "anthropic" ? "Anthropic Messages API" : "OpenAI 兼容协议"}
                     >
                       {c.api_protocol === "anthropic" ? "Anthropic API" : "OpenAI API"}
@@ -226,9 +224,9 @@ export function LLMConfigView({ items, configError }: Props) {
                 </td>
                 <td>
                   {c.is_active ? (
-                    <span className="active-tag"><span className="d" />启用中</span>
+                    <span className="active-tag at-tag at-tag-ok"><span className="d" />启用中</span>
                   ) : (
-                    <span className="inactive-tag">— 未启用</span>
+                    <span className="inactive-tag at-tag at-tag-q">— 未启用</span>
                   )}
                 </td>
                 <td style={{ textAlign: "right" }}>
@@ -257,11 +255,11 @@ export function LLMConfigView({ items, configError }: Props) {
                   {testResult && testResult.id === c.id && (
                     <div style={{ marginTop: 6, fontSize: 11, textAlign: "right" }}>
                       {testResult.ok ? (
-                        <span style={{ color: "var(--ok)" }}>
+                        <span style={{ color: "var(--sage)" }}>
                           ✓ {testResult.latency_ms}ms · {testResult.sample}
                         </span>
                       ) : (
-                        <span style={{ color: "var(--high)" }}>✗ {testResult.error}</span>
+                        <span style={{ color: "var(--terra)" }}>✗ {testResult.error}</span>
                       )}
                     </div>
                   )}

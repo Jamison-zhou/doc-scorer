@@ -1,37 +1,17 @@
 "use client";
 
 /**
- * (auth) 路由共享 layout —— 浮起卡片双栏(P4 W2 Wave 5 重写)
+ * (auth) 路由共享 layout —— Atelier 玻璃壳双栏
  * ============================================================================
  *
- * 二层结构(贴合 nortjobs 视觉,但配色按本项目 PRODUCT.md 调性):
+ * Atelier 改版:
+ *   - 大圆角玻璃壳 (28px radius, backdrop blur, 1px 内描边白)
+ *   - 装饰区: 暖光晕 radial-gradient + Fraunces wordmark + 衬线斜体引语
+ *   - 表单区: 半透明白 background
+ *   - mascot 组件 (AnimatedCharacters / DocCritique) 完全不动
  *
- *   ┌─────────────────────────────────────────────────────┐ 外层
- *   │   surface 底色 + 极轻纸纹(reduced-motion 友好)     │
- *   │                                                     │
- *   │   ┌───────────────────────────────────────────┐ 内层
- *   │   │   max-w-[1100px] 卡片                     │
- *   │   │   bg-surface · rounded-2xl                │
- *   │   │   border-rule + tiny shadow               │
- *   │   │                                           │
- *   │   │   ┌─────────────┬─────────────┐          │
- *   │   │   │  表单 50%   │  装饰 50%   │  (login: 装饰在左)
- *   │   │   │             │             │          │
- *   │   │   └─────────────┴─────────────┘          │
- *   │   └───────────────────────────────────────────┘
- *   └─────────────────────────────────────────────────────┘
- *
- * 设计取舍
- * --------
- * - **不再做 left% 滑动切换**:卡片化后滑动观感别扭。改为 key={pathname}
- *   触发 fadeIn 重放,login/register 间切换是淡入,不是滑动。
- * - **装饰区配色按项目 token**:不用 nortjobs 的 #faf9f6(偏编辑刊纸面),
- *   改用 surface-2(略深一档的中性灰),保持工程师工具调性。
- * - **不再做大字号 hero**:PRODUCT.md 明确"不演戏,该多大就多大"。
- *   register 装饰区改用低调的功能性文案,不是营销标语。
- *
- * AuthShell context 仍保留:DocCritique 装饰角色按 typing/showPassword/mode
- * 切微小状态(如批改气泡显隐)。
+ * login:  装饰区在左, 表单区在右
+ * register: 装饰区在右, 表单区在左
  */
 
 import * as React from "react";
@@ -59,40 +39,37 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
     <div
       className="min-h-screen w-full flex items-center justify-center p-0 lg:p-8 relative"
       style={{
-        backgroundColor: "oklch(0.93 0.006 60)",
+        background:
+          "radial-gradient(900px 500px at 12% -10%, oklch(0.96 0.06 60 / 0.42), transparent 60%), radial-gradient(700px 500px at 88% 110%, oklch(0.94 0.05 280 / 0.32), transparent 60%), oklch(0.975 0.012 75)",
       }}
     >
-      {/* 外层极轻网格(更明显的"页面背景"层次,与卡片白底对比) */}
+      {/* 极细点阵底纹 */}
       <div
         aria-hidden="true"
         className="absolute inset-0 pointer-events-none"
         style={{
-          backgroundImage:
-            "linear-gradient(oklch(0.20 0.012 60 / 0.03) 1px, transparent 1px), linear-gradient(90deg, oklch(0.20 0.012 60 / 0.03) 1px, transparent 1px)",
-          backgroundSize: "32px 32px",
+          backgroundImage: "radial-gradient(oklch(0.30 0.04 280 / 0.022) 1px, transparent 1px)",
+          backgroundSize: "4px 4px",
         }}
       />
 
-      {/* === 内层卡片 === */}
+      {/* === 大圆角玻璃壳 === */}
       <div
-        className="
-          relative w-full max-w-[1100px] min-h-screen lg:min-h-[640px]
-          bg-surface lg:rounded-2xl
-          flex flex-col lg:flex-row overflow-hidden
-          lg:border lg:border-rule
-        "
+        className={`relative w-full max-w-[1100px] min-h-screen lg:min-h-[580px] flex flex-col lg:flex-row overflow-hidden`}
         style={{
+          background: "oklch(1 0 0 / 0.7)",
+          WebkitBackdropFilter: "blur(14px)",
+          backdropFilter: "blur(14px)",
+          border: "1px solid oklch(1 0 0 / 0.7)",
+          borderRadius: "0",
           boxShadow:
-            "0 1px 0 oklch(0.88 0.005 60), 0 24px 48px -20px oklch(0.20 0.012 60 / 0.18), 0 8px 16px -8px oklch(0.20 0.012 60 / 0.08)",
+            "0 1px 0 oklch(1 0 0 / 0.85) inset, 0 18px 48px oklch(0.20 0.04 280 / 0.06), 0 48px 100px oklch(0.20 0.04 280 / 0.04)",
         }}
       >
-        {/* 表单列(register/reset: 左 / login: 右) */}
+        {/* 表单列 */}
         <div
-          className={`
-            w-full lg:w-1/2 flex flex-col items-center justify-center
-            px-5 py-8 lg:p-12
-            ${decorRight ? "order-1" : "order-1 lg:order-2"}
-          `}
+          className={`w-full lg:w-1/2 flex flex-col items-center justify-center ${decorRight ? "order-1 lg:order-1" : "order-1 lg:order-2"}`}
+          style={{ padding: "56px 56px", background: "oklch(1 0 0 / 0.55)" }}
         >
           <div
             key={`form-${pathname}`}
@@ -103,42 +80,40 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* 装饰列(register/reset: 右 / login: 左) */}
+        {/* 装饰列 */}
         <div
-          className={`
-            hidden lg:flex w-1/2 relative overflow-hidden
-            ${decorRight ? "order-2" : "order-2 lg:order-1"}
-          `}
+          className={`hidden lg:flex w-1/2 relative overflow-hidden ${decorRight ? "order-2 lg:order-2" : "order-2 lg:order-1"}`}
           style={{
-            backgroundColor: "oklch(0.97 0.004 60)",
-            borderLeft: decorRight ? "1px solid oklch(0.90 0.005 60)" : "none",
-            borderRight: !decorRight ? "1px solid oklch(0.90 0.005 60)" : "none",
+            background:
+              "radial-gradient(700px 400px at 30% 0%, oklch(0.96 0.06 60 / 0.6), transparent 60%), linear-gradient(180deg, oklch(0.97 0.02 75), oklch(0.96 0.04 60 / 0.5))",
+            borderLeft: decorRight ? "1px solid var(--line, oklch(0.86 0.018 75))" : "none",
+            borderRight: !decorRight ? "1px solid var(--line, oklch(0.86 0.018 75))" : "none",
           }}
         >
-          {/* 极轻纸纹(细灰点阵,opacity 极低) */}
+          {/* 暖光晕 */}
           <div
-            className="absolute inset-0 pointer-events-none"
             aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
             style={{
-              backgroundImage:
-                "radial-gradient(circle at 1px 1px, oklch(0.20 0.012 60 / 0.05) 1px, transparent 0)",
-              backgroundSize: "20px 20px",
+              background: "radial-gradient(400px 300px at 80% 80%, oklch(0.55 0.16 35 / 0.18), transparent 60%)",
             }}
           />
-
           <DecorativePane isRegister={isRegister} />
         </div>
       </div>
 
       <style jsx>{`
         @keyframes authPaneFadeIn {
-          0% {
-            opacity: 0;
-            transform: translateY(6px);
-          }
-          100% {
-            opacity: 1;
-            transform: translateY(0);
+          0% { opacity: 0; transform: translateY(6px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes authDecorFadeIn {
+          0% { opacity: 0; transform: translateY(8px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+        @media (min-width: 1024px) {
+          .auth-glass-shell {
+            border-radius: 28px;
           }
         }
       `}</style>
@@ -148,37 +123,58 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
 
 /**
  * 装饰区:
- * - 顶部 wordmark + 一行小字定位说明(替代 hero)
- * - 中部:register=DocCritique / login=4 角色
- * - 底部占位
+ * - 顶部: Fraunces wordmark (✦ + doc-scorer) + 小字副标题
+ * - 中部: mascot (AnimatedCharacters / DocCritique) — 完全不改动
+ * - 底部: 衬线斜体引语
  */
-function DecorativePane({
-  isRegister,
-}: {
-  isRegister: boolean;
-}) {
+function DecorativePane({ isRegister }: { isRegister: boolean }) {
   const shell = useAuthShell();
 
   return (
-    <div className="relative z-10 w-full h-full flex flex-col justify-between p-10 lg:p-12">
-      {/* 顶部 */}
-      <div className="flex flex-col gap-2">
-        <Link
-          href="/"
-          className="font-display text-base font-semibold tracking-tight text-ink select-none hover:opacity-80 transition-opacity duration-150 ease-out self-start"
+    <div
+      className="relative z-10 w-full h-full flex flex-col justify-between"
+      style={{ padding: "36px 36px 28px" }}
+    >
+      {/* 顶部 wordmark */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span
+          style={{
+            fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+            fontSize: 32,
+            fontWeight: 400,
+            letterSpacing: "-0.02em",
+            display: "flex",
+            alignItems: "baseline",
+            gap: 8,
+          }}
         >
-          doc-scorer
-        </Link>
-        <p className="text-xs text-ink-mute tracking-wide uppercase">
-          sales engineering · doc review
-        </p>
+          <em style={{ color: "var(--terra, oklch(0.55 0.16 35))", fontSize: 28, fontStyle: "italic" }}>✦</em>
+          <Link href="/" style={{ color: "var(--ink, oklch(0.20 0.030 280))", textDecoration: "none" }}>
+            doc-scorer
+          </Link>
+        </span>
+        <span
+          style={{
+            fontFamily: "var(--font-mono, monospace)",
+            fontSize: 11,
+            letterSpacing: "0.20em",
+            color: "var(--ink-3, oklch(0.52 0.014 280))",
+            textTransform: "uppercase",
+          }}
+        >
+          REQUIREMENTS · DOC REVIEW
+        </span>
       </div>
 
-      {/* 中部 */}
+      {/* 中部 mascot — 完全不变 */}
       <div
         key={isRegister ? "doccritique" : "fourchars"}
-        className="flex items-center justify-center"
         style={{
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "18px 0",
           animation: "authDecorFadeIn 420ms cubic-bezier(0.25, 1, 0.5, 1) both",
         }}
       >
@@ -198,21 +194,20 @@ function DecorativePane({
         )}
       </div>
 
-      {/* 底部占位(保持 justify-between 三段布局) */}
-      <div aria-hidden="true" />
-
-      <style jsx>{`
-        @keyframes authDecorFadeIn {
-          0% {
-            opacity: 0;
-            transform: translateY(8px);
-          }
-          100% {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-      `}</style>
+      {/* 底部衬线斜体引语 */}
+      <div
+        style={{
+          fontFamily: "var(--font-display, 'Fraunces', Georgia, serif)",
+          fontSize: 18,
+          color: "var(--ink-2, oklch(0.34 0.022 280))",
+          lineHeight: 1.5,
+          fontStyle: "italic",
+          borderTop: "1px solid var(--line, oklch(0.86 0.018 75))",
+          paddingTop: 14,
+        }}
+      >
+        「教官读你的稿,不替你写完它。」
+      </div>
     </div>
   );
 }

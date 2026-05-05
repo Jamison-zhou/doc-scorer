@@ -79,8 +79,8 @@ export default async function UserDetailPage({ params }: PageProps) {
   return (
     <div className="page">
       {/* breadcrumb */}
-      <div className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
-        <Link href="/admin/users" style={{ color: "var(--ink-3)" }}>用户管理</Link>
+      <div className="muted" style={{ fontSize: 11.5, marginBottom: 10, fontFamily: "var(--font-mono)" }}>
+        <Link href="/admin/users" style={{ color: "var(--terra)" }}>用户管理</Link>
         <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
         <span style={{ color: "var(--ink-2)" }}>{user.name}</span>
       </div>
@@ -88,41 +88,33 @@ export default async function UserDetailPage({ params }: PageProps) {
       <UserDetailHeader user={user} isMe={user.id === currentUserId} />
 
       {/* 30 天 4 KPI metrics */}
-      <div className="metrics-row" style={{ marginTop: 16 }}>
-        <div className="metric">
-          <div className="lbl">近 30 天检测</div>
-          <div className="v">{runs30d}</div>
-          <div className="sub">总检测次数</div>
-        </div>
-        <div className="metric">
-          <div className="lbl">完成率</div>
-          <div className="v">
-            {completionRate.toFixed(1)}<small>%</small>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginTop: 16 }}>
+        {([
+          { k: "近 30 天检测", v: String(runs30d), unit: "次", sub: "总检测次数" },
+          { k: "完成率", v: completionRate.toFixed(1), unit: "%", sub: `${completedCount} 完成 / ${runs30d - completedCount} 其他` },
+          { k: "输入 tokens", v: (totalTokensIn / 1000).toFixed(1), unit: "k", sub: `+ ${(totalTokensOut / 1000).toFixed(1)}k 输出` },
+          { k: "平均耗时", v: (avgElapsed / 1000).toFixed(1), unit: "s", sub: "仅按完成的检测平均" },
+        ] as const).map((kpi) => (
+          <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
+            <div className="at-card-eyebrow">{kpi.k}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", color: "var(--ink)", marginTop: 6 }}>
+              {kpi.v}
+              <span style={{ fontSize: 18, color: "var(--ink-3)", marginLeft: 4, fontStyle: "italic" }}>{kpi.unit}</span>
+            </div>
+            <div style={{ fontSize: 11.5, fontFamily: "var(--font-mono)", color: "var(--ink-3)", marginTop: 6 }}>{kpi.sub}</div>
           </div>
-          <div className="sub">{completedCount} 完成 / {runs30d - completedCount} 其他</div>
-        </div>
-        <div className="metric">
-          <div className="lbl">输入 tokens</div>
-          <div className="v">
-            {(totalTokensIn / 1000).toFixed(1)}<small>k</small>
-          </div>
-          <div className="sub">+ {(totalTokensOut / 1000).toFixed(1)}k 输出</div>
-        </div>
-        <div className="metric">
-          <div className="lbl">平均耗时</div>
-          <div className="v">
-            {(avgElapsed / 1000).toFixed(1)}<small>s</small>
-          </div>
-          <div className="sub">仅按完成的检测平均</div>
-        </div>
+        ))}
       </div>
 
       {/* 2-col body:左 = 最近检测 / 右 = 上传文件 */}
       <div className="detail-grid">
         <div>
-          <div className="section-title">最近 20 次检测</div>
-          <div className="table-wrap">
-            <table className="tbl">
+          <div className="at-eyebrow" style={{ marginBottom: 10, marginTop: 20 }}>
+            <span className="at-eyebrow-rule" />
+            <span>最近 20 次检测</span>
+          </div>
+          <div className="at-card" style={{ padding: 0, overflow: "hidden" }}>
+            <table className="at-tbl tbl">
               <thead>
                 <tr>
                   <th style={{ width: "16%" }}>时间</th>
@@ -190,8 +182,11 @@ export default async function UserDetailPage({ params }: PageProps) {
         </div>
 
         <div>
-          <div className="section-title">最近上传 ({files.length})</div>
-          <div className="panel">
+          <div className="at-eyebrow" style={{ marginBottom: 10, marginTop: 20 }}>
+            <span className="at-eyebrow-rule" />
+            <span>最近上传 ({files.length})</span>
+          </div>
+          <div className="at-card" style={{ padding: "12px 16px" }}>
             {files.length === 0 ? (
               <div style={{ padding: "20px 8px", textAlign: "center", color: "var(--ink-3)", fontSize: 12 }}>
                 该用户尚未上传过文件。

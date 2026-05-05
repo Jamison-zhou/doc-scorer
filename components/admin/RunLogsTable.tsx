@@ -145,11 +145,15 @@ export function RunLogsTable({ initial }: Props) {
     <div className="page">
       <div className="page-head">
         <div>
+          <div className="at-eyebrow" style={{ marginBottom: 6 }}>
+            <span className="at-eyebrow-rule" />
+            <span>STUDIO · 运行日志</span>
+          </div>
           <h1 className="page-title">运行日志</h1>
           <p className="page-sub">所有检测记录 · 排查失败 · 追踪异常 · 分析趋势</p>
         </div>
         <div className="flex gap8">
-          <button className="btn" type="button" onClick={() => exportCsv(filtered)}>
+          <button className="at-btn btn" type="button" onClick={() => exportCsv(filtered)}>
             导出 CSV
           </button>
         </div>
@@ -168,14 +172,14 @@ export function RunLogsTable({ initial }: Props) {
         </div>
         <div className="body">
           <div className="mini-grid">
-            <div className="mini-card">
+            <div className="mini-card at-card">
               <h5>检测项命中 · TOP 5</h5>
               <div style={{ opacity: 0.55, fontSize: 11.5, color: "var(--ink-3)" }}>
-                🚧 排行尚未接入实时聚合(需要遍历每次检测的报告)。
+                排行尚未接入实时聚合(需要遍历每次检测的报告)。
                 <br />后续阶段配合规则维护一起实现。
               </div>
             </div>
-            <div className="mini-card">
+            <div className="mini-card at-card">
               <h5>检测耗时 · 分位数</h5>
               <div className="pair">
                 <span className="k">P50</span>
@@ -196,7 +200,7 @@ export function RunLogsTable({ initial }: Props) {
                 耗时随文档长度近线性增长。
               </div>
             </div>
-            <div className="mini-card">
+            <div className="mini-card at-card">
               <h5>tokens(模型计费单位)用量 · 按服务商</h5>
               {!stats ? (
                 <div style={{ fontSize: 11.5, color: "var(--ink-3)" }}>加载中…</div>
@@ -234,7 +238,8 @@ export function RunLogsTable({ initial }: Props) {
       {/* filter bar */}
       <div className="filter-bar" style={{ marginTop: 12 }}>
         <input
-          className="input search"
+          className="at-input input search"
+          style={{ borderRadius: "999px", padding: "7px 18px" }}
           placeholder="按 文件名 / 用户 / 检测 ID 搜索"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -270,8 +275,8 @@ export function RunLogsTable({ initial }: Props) {
       </div>
 
       {/* table */}
-      <div className="table-wrap">
-        <table className="tbl">
+      <div className="at-card table-wrap" style={{ padding: 0, overflow: "hidden" }}>
+        <table className="at-tbl tbl">
           <thead>
             <tr>
               <th style={{ width: "12%" }} className="sortable sorted">时间<span className="s">↓</span></th>
@@ -389,8 +394,9 @@ function Sev3({ h, m, l }: { h: number | null; m: number | null; l: number | nul
 
 function StatusBadge({ s }: { s: string }) {
   const cls = s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
+  const atCls = s === "completed" ? "at-tag-ok" : s === "failed" ? "at-tag-fail" : "at-tag-q";
   return (
-    <span className={`badge ${cls}`}>
+    <span className={`badge ${cls} at-tag ${atCls}`}>
       <span className="d" />
       {STATUS_LBL[s] ?? s}
     </span>

@@ -164,7 +164,7 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
         padding: "40px 20px",
       }}
     >
-      <div ref={containerRef} className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
+      <div ref={containerRef} className="modal at-card" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
         <div className="modal-head">
           <h3>{mode === "create" ? "新增 AI 配置" : `编辑 · ${initial!.name}`}</h3>
           <button className="x" type="button" onClick={onClose}>{IcoX}</button>
@@ -172,7 +172,7 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
         <div className="modal-body">
           <div className="field">
             <label>配置名称 <span className="hint muted-2">(不能与其他配置重复)</span></label>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 OpenAI 主力配置" />
+            <input className="at-input" style={{ width: "100%", boxSizing: "border-box" }} value={name} onChange={(e) => setName(e.target.value)} placeholder="如 OpenAI 主力配置" />
           </div>
           <div className="field-row">
             <div className="field">
@@ -252,8 +252,8 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
         <div className="modal-foot">
           <span className="hint muted-2">API 密钥加密存入数据库,接口响应永远不返回明文</span>
           <span className="spacer" />
-          <button className="btn ghost" type="button" onClick={onClose} disabled={busy}>取消</button>
-          <button className="btn primary" type="button" disabled={busy} onClick={submit}>
+          <button className="btn ghost at-btn" type="button" onClick={onClose} disabled={busy}>取消</button>
+          <button className="btn primary at-btn at-btn-solid" type="button" disabled={busy} onClick={submit}>
             {busy ? "保存中…" : mode === "create" ? "创建" : "保存"}
           </button>
         </div>
