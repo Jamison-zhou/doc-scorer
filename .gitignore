@@ -66,3 +66,9 @@ uploads/
 
 # 一次性安装/初始化脚本(执行一次后即可删本地;留 ignore 防误加)
 scripts/install-eslint.sh
+
+# 一次性测试脚本 (含明文凭据,不入版本库)
+scripts/upload-test.mjs
+
+# AI 工作日志 / 会话复盘 / 回归分析报告 (内部过程文档,不属于项目代码)
+.review-log/
