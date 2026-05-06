@@ -44,6 +44,7 @@ vi.mock("./db", () => {
         upsert: vi.fn(),
       },
       userPattern: {
+        findUnique: vi.fn().mockResolvedValue(null), // #A 懒更新查现有记录
         upsert: vi.fn().mockResolvedValue({}), // #A
       },
     },

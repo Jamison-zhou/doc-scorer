@@ -414,7 +414,7 @@ model PatternCandidate {
 /// UserPattern —— 个人问题模式聚合 (#A 个人化反馈循环)
 /// 每条记录聚合一个用户在某个 category 上的历史出现次数。
 /// hit_count 在每次检测完成后增量更新。
-/// prev_30d_count 的滑动窗口由 cron 每天维护 (TODO: 实现 cron job)。
+/// prev_30d_count 的滑动窗口由 updateUserPatterns 懒更新维护（每次写入时检查 updated_at）。
 model UserPattern {
   id              String   @id @default(cuid())
   user_id         String

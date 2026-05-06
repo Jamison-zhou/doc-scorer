@@ -547,8 +547,16 @@ async function findPrevCompletedRun(
 /**
  * #A 增量更新 UserPattern。
  * 对 holisticReport.themes[].items[].title 所属 theme title 作为 category。
- * TODO: prev_30d_count 滑动窗口由 cron 每天扫一次维护,当前只更新 hit_count / last_30d_count。
+ * 懒更新滑动窗口：每次写入前检查 updated_at，若距今 ≥ 30 天则把
+ * last_30d_count 滑入 prev_30d_count 并将 last_30d_count 重置为 1。
  */
+export async function _updateUserPatternsForTest(
+  userId: string,
+  holisticReport: HolisticReviewReport | null,
+): Promise<void> {
+  return updateUserPatterns(userId, holisticReport);
+}
+
 async function updateUserPatterns(
   userId: string,
   holisticReport: HolisticReviewReport | null,
@@ -567,6 +575,16 @@ async function updateUserPatterns(
   await Promise.all(
     categories.map(async (category) => {
       try {
+        // 查现有记录，判断是否需要滑动窗口
+        const existing = await db.userPattern.findUnique({
+          where: { user_id_category: { user_id: userId, category } },
+          select: { last_30d_count: true, updated_at: true },
+        });
+        const daysSince = existing
+          ? (Date.now() - existing.updated_at.getTime()) / 86_400_000
+          : 999;
+        const shouldRoll = existing && daysSince >= 30;
+
         await db.userPattern.upsert({
           where: { user_id_category: { user_id: userId, category } },
           create: {
@@ -579,7 +597,12 @@ async function updateUserPatterns(
           },
           update: {
             hit_count: { increment: 1 },
-            last_30d_count: { increment: 1 },
+            ...(shouldRoll
+              ? {
+                  prev_30d_count: existing!.last_30d_count,
+                  last_30d_count: 1,
+                }
+              : { last_30d_count: { increment: 1 } }),
             last_seen_at: now,
           },
         });
