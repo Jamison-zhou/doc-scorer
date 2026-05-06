@@ -62,6 +62,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
         },
       },
       reviewer: { select: { id: true, name: true, email: true } },
+      standard_module: { select: { id: true, name: true, version: true } },
     },
   });
   if (!c) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
@@ -88,32 +89,62 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     );
   }
 
+  // 先拿当前 standard_module_id（用于判断是否变更）
+  const current = await db.projectCase.findUnique({
+    where: { id },
+    select: { standard_module_id: true },
+  });
+  if (!current) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+
+  const oldModuleId = current.standard_module_id;
+  // parsed.data.standard_module_id 存在（包括 null）才算"有变更意图"
+  const newModuleId =
+    "standard_module_id" in parsed.data ? parsed.data.standard_module_id : undefined;
+  const moduleChanged =
+    newModuleId !== undefined && newModuleId !== oldModuleId;
+
   try {
-    const updated = await db.projectCase.update({
-      where: { id },
-      data: {
-        ...parsed.data,
-        reviewer_id: a.session.user.id, // 任何编辑都视为"由当前 admin 复盘/维护"
-      },
-      select: {
-        id: true,
-        title: true,
-        client_name: true,
-        industry_tag: true,
-        outcome: true,
-        outcome_note: true,
-        updated_at: true,
-        reviewer: { select: { id: true, name: true, email: true } },
-      },
+    const updated = await db.$transaction(async (tx) => {
+      const c = await tx.projectCase.update({
+        where: { id },
+        data: {
+          ...parsed.data,
+          reviewer_id: a.session.user.id, // 任何编辑都视为"由当前 admin 复盘/维护"
+        },
+        select: {
+          id: true,
+          title: true,
+          client_name: true,
+          industry_tag: true,
+          outcome: true,
+          outcome_note: true,
+          updated_at: true,
+          standard_module_id: true,
+          reviewer: { select: { id: true, name: true, email: true } },
+          standard_module: { select: { id: true, name: true } },
+        },
+      });
+
+      if (moduleChanged) {
+        if (oldModuleId) {
+          await tx.standardModule.update({
+            where: { id: oldModuleId },
+            data: { usage_count: { decrement: 1 } },
+          });
+        }
+        if (newModuleId) {
+          await tx.standardModule.update({
+            where: { id: newModuleId },
+            data: { usage_count: { increment: 1 }, last_used_at: new Date() },
+          });
+        }
+      }
+
+      return c;
     });
     return NextResponse.json({ case: updated });
-  } catch (e) {
-    const err = e as { code?: string };
-    if (err?.code === "P2025") {
-      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-    }
-    console.error('[admin/cases/[id] PATCH] unexpected error:', e);
-    return NextResponse.json({ error: "DB_ERROR", message: "更新失败" }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
 }
 
