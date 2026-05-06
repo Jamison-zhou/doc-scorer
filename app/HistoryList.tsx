@@ -29,6 +29,10 @@ export interface HistoryRun {
   totalIssues?: number;
   versionNumber?: number;
   mode?: "baseline" | "verification";
+  adoptionRate?: number | null;
+  prevRunId?: string | null;
+  forceFullReview?: boolean;
+  verifyStats?: { resolved: number; total: number } | null;
   score?: number | null;
   grade?: "A" | "B" | "C" | "D" | string | null;
 }
@@ -372,11 +376,35 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
                           v{r.versionNumber}
                         </span>
                       )}
-                      {/* 模式 badge: 仅 verification 模式显示 */}
-                      {r.mode === "verification" && (
-                        <span className="at-tag at-tag-ok" style={{ fontSize: 10, padding: "1px 5px" }}>
-                          修订验证
+                      {/* 修订/重新评审 badge */}
+                      {r.forceFullReview && (
+                        <span
+                          className="at-tag"
+                          style={{
+                            fontSize: 10,
+                            padding: "1px 5px",
+                            background: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }}
+                          title="强制 baseline 重新评审"
+                        >
+                          🔄 重新评审
                         </span>
+                      )}
+                      {r.mode === "verification" && !r.forceFullReview && (
+                        r.verifyStats && r.verifyStats.total > 0 ? (
+                          <span
+                            className="at-tag at-tag-ok"
+                            style={{ fontSize: 10, padding: "1px 5px" }}
+                            title={`已解决 ${r.verifyStats.resolved}/${r.verifyStats.total} 上版问题`}
+                          >
+                            ↓ 解决 {r.verifyStats.resolved}/{r.verifyStats.total}
+                          </span>
+                        ) : (
+                          <span className="at-tag at-tag-ok" style={{ fontSize: 10, padding: "1px 5px" }}>
+                            修订验证
+                          </span>
+                        )
                       )}
                       {/* 评分 chip: grade + score */}
                       {r.grade && r.score != null && (
