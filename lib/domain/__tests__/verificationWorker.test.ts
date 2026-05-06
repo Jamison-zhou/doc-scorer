@@ -59,6 +59,7 @@ function makeV1HolisticReport(items: { title: string; severity: "high" | "mid" |
 
 function makeRunRow(overrides: Partial<{
   id: string;
+  user_id: string;
   status: string;
   prev_run_id: string | null;
   holistic_report: unknown;
@@ -70,6 +71,7 @@ function makeRunRow(overrides: Partial<{
 }> = {}) {
   return {
     id: "run-v1",
+    user_id: "test-user",
     status: "completed",
     prev_run_id: null,
     holistic_report: makeV1HolisticReport([
@@ -151,7 +153,7 @@ describe("T01: prev_run_id=null → baseline", () => {
       prev_run_id: null,
     });
 
-    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM());
+    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM(), "test-user");
 
     expect(result.mode).toBe("fallback");
   });
@@ -226,7 +228,7 @@ describe("T06: 多版链（v1→v2→v3）", () => {
     const llm = makeLLMWithVerificationResponse(v3LLMResponse);
     const callSpy = vi.spyOn(llm, "call");
 
-    const result = await runVerificationPipeline("run-v3", "当前文档全文", llm);
+    const result = await runVerificationPipeline("run-v3", "当前文档全文", llm, "test-user");
 
     expect(result.mode).toBe("verification");
     if (result.mode !== "verification") return;
@@ -254,7 +256,7 @@ describe("T09: S3 降级条件", () => {
       .mockResolvedValueOnce({ prev_run_id: "run-v1" })
       .mockResolvedValueOnce(v1);
 
-    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM());
+    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM(), "test-user");
     expect(result.mode).toBe("fallback");
     if (result.mode !== "fallback") return;
     expect(result.reason).toContain("failed");
@@ -267,7 +269,7 @@ describe("T09: S3 降级条件", () => {
       .mockResolvedValueOnce({ prev_run_id: "run-v1" })
       .mockResolvedValueOnce(v1);
 
-    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM());
+    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM(), "test-user");
     expect(result.mode).toBe("fallback");
     if (result.mode !== "fallback") return;
     expect(result.reason).toContain("holistic_report");
@@ -283,7 +285,7 @@ describe("T09: S3 降级条件", () => {
       .mockResolvedValueOnce({ prev_run_id: "run-v1" })
       .mockResolvedValueOnce(v1);
 
-    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM());
+    const result = await runVerificationPipeline("run-v2", "文档全文", noopLLM(), "test-user");
     expect(result.mode).toBe("fallback");
     if (result.mode !== "fallback") return;
     expect(result.reason).toContain("0 issues");
@@ -319,6 +321,7 @@ describe("T11: chain 追溯跨 3 版", () => {
         resolvedCount: 1,
         remainingCount: 1,
       }),
+      "test-user",
     );
 
     expect(result.mode).toBe("verification");
@@ -360,6 +363,7 @@ describe("T13: walkChain 环检测", () => {
         "run-v2",
         "文档全文",
         noopLLM(),
+        "test-user",
       );
       // 因为 run-B（末端）holistic_report=null → fallback
       expect(result.mode).toBe("fallback");
@@ -507,7 +511,7 @@ describe("T17: 单链 v1→v2，baselineIdx 等于末端（兼容旧逻辑）", 
       remainingCount: 0,
     });
 
-    const result = await runVerificationPipeline("run-v2", "文档全文", llm);
+    const result = await runVerificationPipeline("run-v2", "文档全文", llm, "test-user");
 
     // 应进入 verification 模式，并正确用 v1 作 baseline
     expect(result.mode).toBe("verification");
@@ -608,7 +612,7 @@ describe("T18: re-baseline 链，walkChain 找到最近的 baseline（v3），�
     });
     const callSpy = vi.spyOn(llm, "call");
 
-    const result = await runVerificationPipeline("run-v4", "当前文档全文", llm);
+    const result = await runVerificationPipeline("run-v4", "当前文档全文", llm, "test-user");
 
     expect(result.mode).toBe("verification");
     if (result.mode !== "verification") return;
@@ -713,7 +717,7 @@ describe("T19: cumulativeResolved 范围不跨越 re-baseline", () => {
     });
     const callSpy = vi.spyOn(llm, "call");
 
-    const result = await runVerificationPipeline("run-v4", "当前文档全文", llm);
+    const result = await runVerificationPipeline("run-v4", "当前文档全文", llm, "test-user");
 
     expect(result.mode).toBe("verification");
     if (result.mode !== "verification") return;
@@ -726,5 +730,158 @@ describe("T19: cumulativeResolved 范围不跨越 re-baseline", () => {
     // resolvedCount=0（v3 的两条都未解决）
     expect(result.verificationReport.resolvedCount).toBe(0);
     expect(result.verificationReport.remainingCount).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T-FB-1: runD0VerificationReview throw → mode=fallback, reason 含 "LLM format error"
+// ---------------------------------------------------------------------------
+
+describe("T-FB-1: runD0VerificationReview throw → mode=fallback", () => {
+  it("S4: LLM 返回无效格式 → mode=fallback, reason 含 'LLM format error'", async () => {
+    const v1 = makeRunRow({
+      id: "run-v1",
+      prev_run_id: null,
+      holistic_report: makeV1HolisticReport([
+        { title: "交付日期为空", severity: "high" },
+      ]),
+      high_count: 1,
+      mid_count: 0,
+      low_count: 0,
+    });
+
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "run-v1" }) // v2 的 modeRow
+      .mockResolvedValueOnce(v1); // walkChain: run-v1
+
+    // LLM 返回没有 issues 数组的对象 → parseAndValidateVerificationResponse 抛错
+    const badLLM: LLMClient = {
+      async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
+        return {
+          text: '{"no_issues_field": true}',
+          json: { no_issues_field: true } as unknown as T,
+          usage: { input: 100, output: 50 },
+          elapsed_ms: 0,
+          cached: false,
+          trace: opts.traceContext,
+        };
+      },
+    };
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await runVerificationPipeline("run-v2", "文档全文", badLLM, "test-user");
+
+      expect(result.mode).toBe("fallback");
+      if (result.mode !== "fallback") return;
+      expect(result.reason).toContain("LLM format error");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T-FB-2: pendingIssues 全被 cumulativeResolved 过滤后为空 → mode=fallback
+// ---------------------------------------------------------------------------
+
+describe("T-FB-2: 所有 v1 issues 已在中间版本 resolved → mode=fallback", () => {
+  it("pendingIssues 经 cumulativeResolved 全部过滤后为空 → mode=fallback, reason 含 'all v1 issues already resolved'", async () => {
+    // v1: baseline，有 3 条 issues
+    const v1 = makeRunRow({
+      id: "run-v1",
+      prev_run_id: null,
+      holistic_report: makeV1HolisticReport([
+        { title: "issue-A", severity: "high" },
+        { title: "issue-B", severity: "mid" },
+        { title: "issue-C", severity: "low" },
+      ]),
+      high_count: 1,
+      mid_count: 1,
+      low_count: 1,
+    });
+
+    // v2: verification，把 v1 的 3 条全部标为 resolved
+    const v2 = makeRunRow({
+      id: "run-v2",
+      prev_run_id: "run-v1",
+      holistic_report: null,
+      verification_report: {
+        issues: [
+          { issueRef: "0_0", issueTitle: "issue-A", status: "resolved", severity: "high" },
+          { issueRef: "0_1", issueTitle: "issue-B", status: "resolved", severity: "mid" },
+          { issueRef: "0_2", issueTitle: "issue-C", status: "resolved", severity: "low" },
+        ],
+        summary: "3/3 全部解决",
+        resolvedCount: 3,
+        remainingCount: 0,
+      },
+      score_breakdown: v1.score_breakdown,
+    });
+
+    // v3 验证 v2 → prevChain = [v2, v1]，baselineIdx = 1 (v1 有 holistic_report)
+    // cumulativeResolved 范围 = prevChain[0..0] = [v2] → 3 条全部 resolved
+    // pendingIssues = v1 issues - resolved = 0 条 → mode=fallback
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "run-v2" }) // v3 的 modeRow
+      .mockResolvedValueOnce(v2)  // walkChain: run-v2
+      .mockResolvedValueOnce(v1); // walkChain: run-v1
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await runVerificationPipeline("run-v3", "文档全文", noopLLM(), "test-user");
+
+      expect(result.mode).toBe("fallback");
+      if (result.mode !== "fallback") return;
+      expect(result.reason).toContain("all v1 issues already resolved");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T-FB-3: baselineRun.score_breakdown=null → mode=fallback
+// ---------------------------------------------------------------------------
+
+describe("T-FB-3: baselineRun.score_breakdown=null → mode=fallback", () => {
+  it("baseline run score_breakdown 为 null（旧数据场景）→ mode=fallback, reason 含 'no score_breakdown'", async () => {
+    // v1: baseline，但 score_breakdown=null（旧数据场景，评分未落库）
+    const v1 = makeRunRow({
+      id: "run-v1",
+      prev_run_id: null,
+      holistic_report: makeV1HolisticReport([
+        { title: "交付日期为空", severity: "high" },
+      ]),
+      score_breakdown: null, // 旧数据：无评分
+      high_count: 1,
+      mid_count: 0,
+      low_count: 0,
+    });
+
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "run-v1" }) // v2 的 modeRow
+      .mockResolvedValueOnce(v1); // walkChain: run-v1
+
+    // LLM 正常返回有效响应（到达评分计算时才会触发降级）
+    const llm = makeLLMWithVerificationResponse({
+      issues: [
+        { issueRef: "0_0", issueTitle: "交付日期为空", status: "resolved", severity: "high" },
+      ],
+      summary: "1/1 已解决",
+      resolvedCount: 1,
+      remainingCount: 0,
+    });
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await runVerificationPipeline("run-v2", "文档全文", llm, "test-user");
+
+      expect(result.mode).toBe("fallback");
+      if (result.mode !== "fallback") return;
+      expect(result.reason).toContain("no score_breakdown");
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

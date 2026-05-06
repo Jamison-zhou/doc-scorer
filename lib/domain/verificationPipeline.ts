@@ -36,6 +36,7 @@ import type { ScoreBreakdown } from "./scoring";
 
 interface RunChainRow {
   id: string;
+  user_id: string;
   status: string;
   prev_run_id: string | null;
   holistic_report: unknown;
@@ -55,8 +56,9 @@ interface RunChainRow {
  * 返回 [startRun, ..., v1]（含 startRun 本身，顺序从新到旧）。
  *
  * S2: 用 visited Set 防止 prev_run_id 形成环导致死循环。
+ * S1 安全: 每步校验 user_id，防止跨用户数据泄露。
  */
-async function walkChain(startRunId: string): Promise<RunChainRow[]> {
+async function walkChain(startRunId: string, userId: string): Promise<RunChainRow[]> {
   const chain: RunChainRow[] = [];
   const visited = new Set<string>(); // S2: 环检测
 
@@ -75,6 +77,7 @@ async function walkChain(startRunId: string): Promise<RunChainRow[]> {
       where: { id: currentId },
       select: {
         id: true,
+        user_id: true,
         status: true,
         prev_run_id: true,
         holistic_report: true,
@@ -88,6 +91,14 @@ async function walkChain(startRunId: string): Promise<RunChainRow[]> {
 
     if (!row) {
       console.warn(`[verificationPipeline] walkChain: run=${currentId} 不存在，停止追溯`);
+      break;
+    }
+
+    // S1: 跨用户数据泄露防御 — user_id 不匹配时立即停止追溯
+    if (row.user_id !== userId) {
+      console.warn(
+        `[verificationPipeline] walkChain: run=${currentId} user_id mismatch (expected ${userId}, got ${row.user_id}), stopping`,
+      );
       break;
     }
 
@@ -105,13 +116,21 @@ async function walkChain(startRunId: string): Promise<RunChainRow[]> {
 /**
  * 从 v1 holistic_report 展开所有 item → PendingIssue[]。
  * issueRef 格式: "{themeIndex}_{itemIndex}"（从 0 开始）。
+ *
+ * D1: 对旧版 DB 数据做防御性校验，避免 TypeError 被 catch 静默降级。
  */
 function flattenHolisticIssues(holisticReport: HolisticReviewReport): PendingIssue[] {
+  if (!holisticReport || !Array.isArray(holisticReport.themes)) {
+    console.warn('[verificationPipeline] holistic_report missing/malformed themes array');
+    return [];
+  }
   const result: PendingIssue[] = [];
   for (let ti = 0; ti < holisticReport.themes.length; ti++) {
     const theme = holisticReport.themes[ti];
+    if (!theme || !Array.isArray(theme.items)) continue; // 防 items 缺失
     for (let ii = 0; ii < theme.items.length; ii++) {
       const item = theme.items[ii];
+      if (!item || typeof item.title !== "string") continue; // 防 item 异常
       result.push({
         issueRef: `${ti}_${ii}`,
         issueTitle: item.title,
@@ -145,12 +164,14 @@ export type VerificationPipelineResult =
  * @param currentRunId  当前 run 的 ID（已是 verification 模式确认）
  * @param fullText      当前版本文档全文
  * @param llm           LLM client（已 bindLLMToRun 包装）
+ * @param userId        当前用户 ID（S1: 用于 walkChain 跨用户防护）
  * @returns VerificationPipelineResult
  */
 export async function runVerificationPipeline(
   currentRunId: string,
   fullText: string,
   llm: LLMClient,
+  userId: string,
 ): Promise<VerificationPipelineResult> {
   // ---- Step 1: 沿链追溯 ----
   // chain[0] = current run, chain[last] = v1
@@ -165,7 +186,7 @@ export async function runVerificationPipeline(
     return { mode: "fallback", reason: "no prev_run_id" };
   }
 
-  const prevChain = await walkChain(currentRow.prev_run_id);
+  const prevChain = await walkChain(currentRow.prev_run_id, userId);
   // prevChain[0] = prevRun（直接前序），prevChain[last] = v1
 
   if (prevChain.length === 0) {

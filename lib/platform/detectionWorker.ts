@@ -174,7 +174,7 @@ export async function processDetectionJob(
         data: { stage: "d0_verification" },
       });
 
-      const verResult = await runVerificationPipeline(job.runId, parsed.text, llm);
+      const verResult = await runVerificationPipeline(job.runId, parsed.text, llm, job.userId);
 
       if (verResult.mode === "verification") {
         // 验证成功：写 verification_report + score + adoption_rate

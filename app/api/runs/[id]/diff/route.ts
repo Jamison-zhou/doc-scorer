@@ -45,9 +45,11 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   // 找同 file_id 早于当前 run 的最后一次 completed
+  // S3: 加 user_id 过滤，防止跨用户数据访问
   const previous = await db.detectionRun.findFirst({
     where: {
       file_id: run.file_id,
+      user_id: run.user_id,
       status: "completed",
       detection_report: { not: undefined },
       completed_at: { lt: run.completed_at ?? undefined, not: null },

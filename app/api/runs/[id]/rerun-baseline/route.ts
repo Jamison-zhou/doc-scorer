@@ -25,6 +25,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { ensureQueue } from "@/lib/platform/queueBootstrap";
+import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
@@ -61,6 +62,21 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return NextResponse.json(
       { error: "FILE_GONE", message: "原文件已不存在，无法重新评审" },
       { status: 410 },
+    );
+  }
+
+  // S2: 配额检查 — rerun-baseline 同样消耗日配额
+  const quota = await checkUserDailyQuota(source.user_id);
+  if (!quota.allowed) {
+    return NextResponse.json(
+      {
+        error: "QUOTA_EXCEEDED",
+        message: "今日检测配额已用完",
+        used: quota.used,
+        limit: quota.limit,
+        resetAt: quota.resetAt.toISOString(),
+      },
+      { status: 429 },
     );
   }
 
