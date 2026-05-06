@@ -89,6 +89,11 @@ vi.mock("./llm", async () => {
   };
 });
 
+// ---- mock verificationPipeline ----
+vi.mock("@/lib/domain/verificationPipeline", () => ({
+  runVerificationPipeline: vi.fn(),
+}));
+
 import { processDetectionJob } from "./detectionWorker";
 import {
   bootstrapDetectionQueue,
@@ -101,11 +106,13 @@ import { db } from "./db";
 import { getStorage } from "./storage";
 import { parseDocument } from "./docParser";
 import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
+import { runVerificationPipeline } from "@/lib/domain/verificationPipeline";
 import { notifyAdmin } from "./notifier";
 import { _resetDetectionQueueSingletonForTest } from "./queue";
 
 const mockUpdate = db.detectionRun.update as unknown as ReturnType<typeof vi.fn>;
 const mockFindMany = db.detectionRun.findMany as unknown as ReturnType<typeof vi.fn>;
+const mockFindUnique = db.detectionRun.findUnique as unknown as ReturnType<typeof vi.fn>;
 const mockFileFind = db.uploadedFile.findUnique as unknown as ReturnType<typeof vi.fn>;
 const mockTraceCreate = db.lLMCallTrace.create as unknown as ReturnType<typeof vi.fn>;
 const mockTraceAgg = db.lLMCallTrace.aggregate as unknown as ReturnType<typeof vi.fn>;
@@ -113,6 +120,7 @@ const mockCaseUpsert = db.projectCase.upsert as unknown as ReturnType<typeof vi.
 const mockGetStorage = getStorage as unknown as ReturnType<typeof vi.fn>;
 const mockParse = parseDocument as unknown as ReturnType<typeof vi.fn>;
 const mockPipeline = runDetectionPipelineFull as unknown as ReturnType<typeof vi.fn>;
+const mockVerificationPipeline = runVerificationPipeline as unknown as ReturnType<typeof vi.fn>;
 const mockNotify = notifyAdmin as unknown as ReturnType<typeof vi.fn>;
 
 /** 测试 helper:noop bucket(不限流,记录 consume 调用次数) */
@@ -160,6 +168,8 @@ beforeEach(() => {
   // 默认 happy path 的 mock 行为(各 it 可重新定义)
   mockUpdate.mockResolvedValue({});
   mockFindMany.mockResolvedValue([]);
+  // 默认:findUnique 返回 null(Step 5b: no prev_run_id → baseline path)
+  mockFindUnique.mockResolvedValue(null);
   mockFileFind.mockResolvedValue({
     id: JOB.fileId,
     user_id: JOB.userId,
@@ -610,5 +620,128 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Step 5b: verification 分支 (T1)
+// ---------------------------------------------------------------------------
+
+describe("processDetectionJob — verification 分支 (Step 5b)", () => {
+  it("prev_run_id 存在 + force_full_review=false → 走 verification 分支,写 verification_report + score + version_number", async () => {
+    // Step 5b: findUnique for modeRow returns prev_run_id + force_full_review=false
+    // Then findUnique for prevVersionRow returns version_number=2
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "prev-run", force_full_review: false }) // modeRow
+      .mockResolvedValueOnce({ version_number: 2 }); // prevVersionRow (prev run's version)
+
+    const fakeVerificationReport = {
+      issues: [
+        { issueRef: "0_0", issueTitle: "交付日期为空", status: "resolved", severity: "high" },
+      ],
+      summary: "1/1 已解决",
+      resolvedCount: 1,
+      remainingCount: 0,
+    };
+    const fakeScoreBreakdown = {
+      finalScore: 80,
+      grade: "B",
+      breakdown: {
+        WDD: 15,
+        penalty: 20,
+        N: 5,
+        qualityRaw: 80,
+        qualityFloor: 80,
+        quality: 80,
+        completenessPenalty: 0,
+        adjust: 0,
+        densityDisabled: false,
+      },
+    };
+
+    mockVerificationPipeline.mockResolvedValue({
+      mode: "verification",
+      verificationReport: fakeVerificationReport,
+      scoreBreakdown: fakeScoreBreakdown,
+      adoptionRate: 0.5,
+    });
+
+    const bucket = makeNoopBucket();
+    const client = makeMockClient();
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(client),
+      tokenBucket: bucket,
+    });
+
+    // verification 路径的 update 顺序:
+    //   [0] status=running + stage=extracting
+    //   [1] stage=d0_verification (verification 进度)
+    //   [2] status=completed + verification fields
+    expect(mockUpdate).toHaveBeenCalledTimes(3);
+
+    const completedCall = mockUpdate.mock.calls[2][0];
+    expect(completedCall.data.status).toBe("completed");
+    expect(completedCall.data.verification_report).toEqual(fakeVerificationReport);
+    expect(completedCall.data.score).toBe(80);
+    expect(completedCall.data.grade).toBe("B");
+    // version_number = prevVersionRow.version_number + 1 = 2 + 1 = 3
+    expect(completedCall.data.version_number).toBe(3);
+    expect(completedCall.data.adoption_rate).toBe(0.5);
+    // holistic_report 不写 (验证模式不产新综述) — 键不存在
+    expect(completedCall.data).not.toHaveProperty("holistic_report");
+    // detection_report 不写 (验证模式不产新 detection_report) — 键不存在
+    expect(completedCall.data).not.toHaveProperty("detection_report");
+
+    // runDetectionPipelineFull 不应被调用 (verification 模式不走 baseline pipeline)
+    expect(mockPipeline).not.toHaveBeenCalled();
+  });
+
+  it("prev_run_id 存在 + runVerificationPipeline 返回 mode=fallback → 继续走 baseline 全跑", async () => {
+    // Step 5b: modeRow has prev_run_id but verification returns fallback
+    // After fallback, baseline path calls findUnique again for currentRow.prev_run_id
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "prev-run", force_full_review: false }) // modeRow (Step 5b)
+      .mockResolvedValueOnce(null); // currentRow.prev_run_id (baseline path Step 8a, returns null → no explicitPrevRunId)
+
+    mockVerificationPipeline.mockResolvedValue({
+      mode: "fallback",
+      reason: "LLM format error: invalid JSON",
+    });
+
+    const bucket = makeNoopBucket();
+    const client = makeMockClient();
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(client),
+      tokenBucket: bucket,
+    });
+
+    // baseline pipeline 应该被调用
+    expect(mockPipeline).toHaveBeenCalledTimes(1);
+
+    // 最后一次 update 应包含 detection_report (baseline 写入)
+    const completedCall = mockUpdate.mock.calls.find(
+      (c) => c[0]?.data?.status === "completed",
+    );
+    expect(completedCall).toBeDefined();
+    expect(completedCall![0].data).toHaveProperty("detection_report");
+  });
+
+  it("force_full_review=true → 不调 runVerificationPipeline,直接走 baseline", async () => {
+    // Step 5b: modeRow has prev_run_id but force_full_review=true → skip verification
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "prev-run", force_full_review: true }) // modeRow
+      .mockResolvedValueOnce(null); // currentRow.prev_run_id (baseline path)
+
+    const bucket = makeNoopBucket();
+    const client = makeMockClient();
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(client),
+      tokenBucket: bucket,
+    });
+
+    // runVerificationPipeline 不应被调用
+    expect(mockVerificationPipeline).not.toHaveBeenCalled();
+    // baseline pipeline 被调用
+    expect(mockPipeline).toHaveBeenCalledTimes(1);
   });
 });

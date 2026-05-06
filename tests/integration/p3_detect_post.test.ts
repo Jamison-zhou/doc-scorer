@@ -30,7 +30,10 @@ vi.mock("@/lib/platform/auth", () => ({
 vi.mock("@/lib/platform/db", () => ({
   db: {
     uploadedFile: { create: vi.fn() },
-    detectionRun: { create: vi.fn() },
+    detectionRun: {
+      create: vi.fn(),
+      findUnique: vi.fn(), // 用于 prev_run_id owner 校验
+    },
   },
 }));
 vi.mock("@/lib/platform/storage", async () => {
@@ -134,6 +137,9 @@ function setupHappy(): void {
       completed_at: null,
     }),
   );
+
+  // 默认 findUnique 返回 null: prev_run_id 校验路径静默丢弃
+  (db.detectionRun.findUnique as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
 
   const fakeQueue = { enqueue: vi.fn(async () => {}) };
   (ensureQueue as unknown as ReturnType<typeof vi.fn>).mockReturnValue(fakeQueue);
@@ -380,5 +386,74 @@ describe("POST /api/detect", () => {
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.runId).toBe("run-abc123");
+  });
+
+  it("form 含 force_full_review=true → detectionRun.create 被调时 data.force_full_review=true", async () => {
+    const fd = new FormData();
+    const buf = Buffer.alloc(1024);
+    buf.write("PK\x03\x04", 0);
+    const blob = new Blob([buf], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fd.append("file", blob, "test.docx");
+    fd.append("force_full_review", "true");
+    const req = new Request("http://localhost/api/detect", { method: "POST", body: fd });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+
+    const runArg = (db.detectionRun.create as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(runArg.data.force_full_review).toBe(true);
+  });
+
+  it("form 含 valid prev_run_id → detectionRun.create data.prev_run_id 被设置", async () => {
+    // 让 findUnique 返回属于当前用户的已完成 run
+    (db.detectionRun.findUnique as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: "prev-run-456",
+      user_id: "user-1",
+      status: "completed",
+    });
+
+    const fd = new FormData();
+    const buf = Buffer.alloc(1024);
+    buf.write("PK\x03\x04", 0);
+    const blob = new Blob([buf], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fd.append("file", blob, "test.docx");
+    fd.append("prev_run_id", "prev-run-456");
+    const req = new Request("http://localhost/api/detect", { method: "POST", body: fd });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+
+    const runArg = (db.detectionRun.create as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(runArg.data.prev_run_id).toBe("prev-run-456");
+  });
+
+  it("prev_run_id 属于他人 → 静默丢弃,detectionRun.create 不带 prev_run_id", async () => {
+    // findUnique 返回属于另一个用户的 run
+    (db.detectionRun.findUnique as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: "other-run-789",
+      user_id: "other-user",   // 不是 "user-1"
+      status: "completed",
+    });
+
+    const fd = new FormData();
+    const buf = Buffer.alloc(1024);
+    buf.write("PK\x03\x04", 0);
+    const blob = new Blob([buf], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fd.append("file", blob, "test.docx");
+    fd.append("prev_run_id", "other-run-789");
+    const req = new Request("http://localhost/api/detect", { method: "POST", body: fd });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+
+    // prev_run_id 应被静默丢弃，create 中不含该字段
+    const runArg = (db.detectionRun.create as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(runArg.data).not.toHaveProperty("prev_run_id");
   });
 });
