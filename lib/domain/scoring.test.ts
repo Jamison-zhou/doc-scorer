@@ -63,10 +63,12 @@ describe("computeScore — §9 真实场景", () => {
   });
 
   it("#7 极端100个low: 0/0/100 N=1 gap=0 adj=0 → 0/D", () => {
+    // N=1 → N_eff=3，WDD=100/3≈33.3，仍超过零边界(≈31.33)，quality=0
     const r = computeScore({ high: 0, mid: 0, low: 100, N: 1, missingFields: 0, llmAdjust: 0 });
     expect(r.finalScore).toBe(0);
     expect(r.grade).toBe("D");
-    expect(r.breakdown.WDD).toBe(100);
+    expect(r.breakdown.WDD).toBe(33.3); // 100/3, N_eff=3
+    expect(r.breakdown.N).toBe(3);
   });
 
   it("#8 LLM拉满: 2/0/0 N=5 gap=0 adj=+5 → 91/A", () => {

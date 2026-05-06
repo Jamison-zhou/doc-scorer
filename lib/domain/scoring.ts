@@ -29,7 +29,7 @@ export interface ScoreBreakdown {
   breakdown: {
     WDD: number;               // 加权缺陷密度, 1 位小数
     penalty: number;           // high*10 + mid*3 + low*1
-    N: number;                 // 实际用的需求数 (max(i.N, 1))
+    N: number;                 // 实际用的需求数 (N=0→1; N≥1→max(N,3))
     qualityRaw: number;        // mapWDD 输出, 未应用地板
     qualityFloor: number;      // 高严重度地板
     quality: number;           // min(qualityRaw, qualityFloor)
@@ -94,7 +94,10 @@ export function computeScore(i: ScoreInput): ScoreBreakdown {
   // Step 1: 加权缺陷密度
   const penalty = i.high * 10 + i.mid * 3 + i.low * 1;
   const densityDisabled = i.N === 0;
-  const N = Math.max(i.N, 1);
+  // N=0 (未识别到需求) → 最严格兜底 N=1
+  // N=1/2 (少量需求) → 分母最小取 3，防止单需求文档因极端 WDD 归零
+  // N≥3 → 直接使用实际值
+  const N = densityDisabled ? 1 : Math.max(i.N, 3);
   const WDD = penalty / N;
 
   // Step 2: 分段线性映射
