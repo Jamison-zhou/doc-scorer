@@ -41,6 +41,7 @@ vi.mock("./db", () => {
       },
       projectCase: {
         create: vi.fn(),
+        upsert: vi.fn(),
       },
       userPattern: {
         upsert: vi.fn().mockResolvedValue({}), // #A
@@ -107,7 +108,7 @@ const mockFindMany = db.detectionRun.findMany as unknown as ReturnType<typeof vi
 const mockFileFind = db.uploadedFile.findUnique as unknown as ReturnType<typeof vi.fn>;
 const mockTraceCreate = db.lLMCallTrace.create as unknown as ReturnType<typeof vi.fn>;
 const mockTraceAgg = db.lLMCallTrace.aggregate as unknown as ReturnType<typeof vi.fn>;
-const mockCaseCreate = db.projectCase.create as unknown as ReturnType<typeof vi.fn>;
+const mockCaseUpsert = db.projectCase.upsert as unknown as ReturnType<typeof vi.fn>;
 const mockGetStorage = getStorage as unknown as ReturnType<typeof vi.fn>;
 const mockParse = parseDocument as unknown as ReturnType<typeof vi.fn>;
 const mockPipeline = runDetectionPipelineFull as unknown as ReturnType<typeof vi.fn>;
@@ -168,7 +169,7 @@ beforeEach(() => {
   });
   mockTraceCreate.mockResolvedValue({});
   mockTraceAgg.mockResolvedValue({ _sum: { tokens_input: 200, tokens_output: 100 } });
-  mockCaseCreate.mockResolvedValue({ id: "case-1" });
+  mockCaseUpsert.mockResolvedValue({ id: "case-1" });
   mockGetStorage.mockReturnValue({
     read: vi.fn().mockResolvedValue(Buffer.from("hello")),
     save: vi.fn(),
@@ -549,10 +550,11 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
       tokenBucket: makeNoopBucket(),
     });
 
-    expect(mockCaseCreate).toHaveBeenCalledTimes(1);
-    const caseArg = mockCaseCreate.mock.calls[0][0];
-    expect(caseArg.data).toEqual({
+    expect(mockCaseUpsert).toHaveBeenCalledTimes(1);
+    const caseArg = mockCaseUpsert.mock.calls[0][0];
+    expect(caseArg.create).toEqual({
       requirement_run_id: JOB.runId,
+      requirement_seq: 0,
       title: "国电南瑞需求2026-04", // 去掉 .docx 后缀
       source: "auto",
       outcome: "draft",
@@ -565,7 +567,7 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
       llmFactory: makeLlmFactory(makeMockClient()),
       tokenBucket: makeNoopBucket(),
     });
-    expect(mockCaseCreate).not.toHaveBeenCalled();
+    expect(mockCaseUpsert).not.toHaveBeenCalled();
   });
 
   it("case create 抛错 (重跑 unique 冲突) → 只 warn,主流程仍 completed", async () => {
@@ -584,7 +586,7 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
       },
       holisticReport: null,
     });
-    mockCaseCreate.mockRejectedValue(
+    mockCaseUpsert.mockRejectedValue(
       new Error("Unique constraint failed on the fields: (`requirement_run_id`)")
     );
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -602,7 +604,7 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
       );
       expect(completedCall).toBeDefined();
       expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("[case-archive] failed for run=run-1")
+        expect.stringContaining("[case-archive] fallback failed for run=run-1")
       );
     } finally {
       warnSpy.mockRestore();
