@@ -18,6 +18,7 @@
 import * as React from "react";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import type { ChangeMagnitude } from "@/lib/domain/changeDetector";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -26,6 +27,8 @@ const POLL_INTERVAL_MS = 2000;
 type Phase =
   | { kind: "idle" }
   | { kind: "selected"; file: File }
+  | { kind: "preflight"; file: File }
+  | { kind: "large_change"; file: File; magnitude: ChangeMagnitude }
   | { kind: "uploading"; file: File }
   | { kind: "queued"; runId: string; filename: string }
   | { kind: "running"; runId: string; filename: string }
@@ -105,12 +108,45 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
   async function startUpload() {
     if (phase.kind !== "selected") return;
     const file = phase.file;
+    setErrorHint(null);
+
+    // 修订版上传：先跑 preflight 检测大变更
+    if (effectivePrev) {
+      setPhase({ kind: "preflight", file });
+      try {
+        const pf = new FormData();
+        pf.append("file", file);
+        pf.append("prev_run_id", effectivePrev);
+        const pfRes = await fetch("/api/detect/preflight", { method: "POST", body: pf });
+        const pfJson = await pfRes.json() as {
+          ok: boolean;
+          changeMagnitude?: ChangeMagnitude;
+          recommended?: string;
+          error?: string;
+        };
+        if (pfRes.ok && pfJson.ok && pfJson.changeMagnitude?.isLarge) {
+          // 大变更 → 弹 Modal 让用户选择
+          setPhase({ kind: "large_change", file, magnitude: pfJson.changeMagnitude });
+          return;
+        }
+        // preflight 失败 / 非大变更 → 直接走正常上传（验证模式）
+      } catch {
+        // preflight 网络异常忽略，降级走正常流程
+      }
+    }
+
+    await doUpload(file, false);
+  }
+
+  /** 实际上传到 /api/detect */
+  async function doUpload(file: File, forceFullReview: boolean) {
     setPhase({ kind: "uploading", file });
     setErrorHint(null);
 
     const formData = new FormData();
     formData.append("file", file);
     if (effectivePrev) formData.append("prev_run_id", effectivePrev);
+    if (forceFullReview) formData.append("force_full_review", "true");
     try {
       const res = await fetch("/api/detect", { method: "POST", body: formData });
       const json = await res.json() as {
@@ -177,6 +213,119 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
   function reset() {
     setPhase({ kind: "idle" });
     setErrorHint(null);
+  }
+
+  /* ---------- preflight (轻量预检中) ---------- */
+  if (phase.kind === "preflight") {
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 14,
+          padding: "28px 0 8px",
+          textAlign: "center",
+        }}
+      >
+        <Spinner />
+        <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
+          正在对比版本差异…
+        </p>
+      </div>
+    );
+  }
+
+  /* ---------- large_change Modal ---------- */
+  if (phase.kind === "large_change") {
+    const { file, magnitude } = phase;
+    return (
+      <div
+        style={{
+          padding: "20px 0 8px",
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lc-title"
+          style={{
+            background: "var(--bg-card, oklch(1 0 0))",
+            border: "1.5px solid oklch(0.82 0.06 55)",
+            borderRadius: "var(--r-md)",
+            padding: "20px 22px",
+          }}
+        >
+          <p
+            id="lc-title"
+            style={{
+              margin: "0 0 10px",
+              fontSize: 15,
+              fontWeight: 700,
+              color: "var(--ink)",
+            }}
+          >
+            检测到大幅修订
+          </p>
+          <p
+            style={{
+              margin: "0 0 6px",
+              fontSize: 13,
+              color: "var(--ink-2)",
+              lineHeight: 1.6,
+            }}
+          >
+            系统对比发现本次变更较大:
+          </p>
+          <ul
+            style={{
+              margin: "0 0 12px 16px",
+              padding: 0,
+              fontSize: 13,
+              color: "var(--ink)",
+              lineHeight: 1.7,
+            }}
+          >
+            <li>{magnitude.reason}</li>
+          </ul>
+          <p
+            style={{
+              margin: "0 0 18px",
+              fontSize: 13,
+              color: "var(--ink-2)",
+              lineHeight: 1.6,
+            }}
+          >
+            如果是小修订建议走「修订验证」(只验证上版问题,约 10 秒),
+            如果是大改写建议「重新评审」(完整审查,约 30~60 秒)。
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button
+              className="at-btn btn ghost"
+              type="button"
+              onClick={reset}
+            >
+              取消
+            </button>
+            <button
+              className="at-btn btn ghost"
+              type="button"
+              onClick={() => doUpload(file, false)}
+            >
+              修订验证(快)
+            </button>
+            <button
+              className="at-btn at-btn-solid btn primary"
+              type="button"
+              onClick={() => doUpload(file, true)}
+            >
+              重新评审(完整)
+              <span className="at-btn-arrow">→</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   /* ---------- progress (queued/running) ---------- */
@@ -272,6 +421,7 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
   }
 
   /* ---------- idle / selected / uploading ---------- */
+  // At this point phase.kind can only be "idle" | "selected" | "uploading"
   const file = phase.kind === "selected" || phase.kind === "uploading" ? phase.file : null;
   const isUploading = phase.kind === "uploading";
 

@@ -122,6 +122,11 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
+  // 可选: force_full_review — 来自前端"重新评审"按钮（大变更 Modal 选择后传入）
+  // 写入 run.force_full_review=true，worker 读到后走 baseline 全文评审而非 verification
+  const rawForceFullReview = form.get("force_full_review");
+  const forceFullReview = rawForceFullReview === "true";
+
   // 可选: 显式传入的 prev_run_id (来自报告页"提交新版本"链路, 不再依赖 filename 匹配)
   // 校验:
   //   - 必须是当前用户自己的 run (跨用户拒绝)
@@ -241,6 +246,8 @@ export async function POST(req: Request): Promise<Response> {
         status: "queued",
         // 显式 prev_run_id 优先于 worker 的 filename 匹配 (用户改名/不同 file 也能串联)
         ...(explicitPrevRunId ? { prev_run_id: explicitPrevRunId } : {}),
+        // force_full_review: 前端"重新评审"按钮触发，worker 读到后走 baseline 全文评审
+        ...(forceFullReview ? { force_full_review: true } : {}),
       },
     });
   } catch (e) {
