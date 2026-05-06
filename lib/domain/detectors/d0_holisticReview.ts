@@ -3,12 +3,11 @@
 // D0 全文专家审查 (P5 Phase A "三层架构"中的 Layer 2)
 // =====================================================
 //
-// 角色:扮演"挑剔的产品经理 + 售前老司机",通读全文 + Layer 1 (D1~D10) 输出的
-// issue 列表,综合写出"主题分组 + 后果论证 + 追问"的人话审稿报告。
+// 角色:扮演"挑剔的产品经理 + 售前老司机",通读全文写出
+// "主题分组 + 后果论证 + 追问"的人话审稿报告。
 //
 // 输入:
 //   - 整份需求文档纯文本
-//   - Layer 1 issues (D1~D10 已检出的细粒度问题)
 //   - project_name (用于报告抬头)
 //
 // 输出:HolisticReviewReport
@@ -39,7 +38,7 @@ export interface ReviewItem {
   ask?: string;
   /** 严重度 (high=红 / mid=橙 / low=灰),驱动 UI 颜色 */
   severity?: "high" | "mid" | "low";
-  /** 关联到 Layer 1 D1~D10 issue.id 列表 (跳转用,可空) */
+  /** 关联的 issue.id 列表 (跳转用,可空) */
   anchor_issue_ids?: string[];
 }
 

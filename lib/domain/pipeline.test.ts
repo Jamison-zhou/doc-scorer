@@ -1,4 +1,4 @@
-// lib/domain/pipeline.test.ts (P5 简化后:只测 D1 + D0,跳过 D2-D10)
+// lib/domain/pipeline.test.ts
 import { describe, it, expect } from "vitest";
 import { runDetectionPipeline } from "./pipeline";
 import { MockLLMClient } from "@/lib/platform/llm";

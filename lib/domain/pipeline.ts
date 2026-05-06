@@ -1,8 +1,6 @@
 // lib/domain/pipeline.ts
 //
-// P5 简化(2026-05-05):D1 数值一致性规则检测产出重复噪声、与 D0 统计口径不一致,
-// 已移除。只保留:
-//   - D0 全文综述 (唯一主舞台,AI 通读全文给出所有问题)
+// 检测 pipeline:只保留 D0 全文综述 (唯一主舞台,AI 通读全文给出所有问题)
 import { extractDocument } from "./extractor";
 import { aggregateReport } from "./aggregator";
 import { runD0HolisticReview, type HolisticReviewReport } from "./detectors/d0_holisticReview";
@@ -24,7 +22,7 @@ export interface PipelineFullOptions {
 
 /**
  * 端到端检测流水线(spec §2.2 简化版)。
- *   rawText → extract → D1 数值规则 → aggregate → rewrite → D0 综述 → DetectionReport
+ *   rawText → extract → aggregate → D0 综述 → DetectionReport
  *
  * 共享 helper:供 app/api/detect/route.ts 与 scripts/runRegression.ts 共用。
  */
@@ -53,7 +51,7 @@ export async function runDetectionPipelineFull(
   const extracted = await extractDocument(rawText, llm);
   const llmCalls = 1;
 
-  // Stage 2: 聚合 (D1 已移除,issues 为空)
+  // Stage 2: 聚合 (issues 为空,D0 综述是唯一问题来源)
   const report = aggregateReport(extracted, [], {
     llm_calls: llmCalls,
     elapsed_ms: Date.now() - t0,
