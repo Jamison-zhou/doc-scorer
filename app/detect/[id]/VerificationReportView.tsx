@@ -15,6 +15,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { VerificationReport, VerificationIssueResult } from "@/lib/domain/verificationTypes";
 import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import { Sprig } from "@/components/ui/Sprig";
@@ -346,8 +347,42 @@ export function VerificationReportView({
   prevRunId,
   adoptionRate,
 }: Props) {
+  const router = useRouter();
+  const [rerunPending, setRerunPending] = React.useState(false);
+  const [rerunError, setRerunError] = React.useState<string | null>(null);
+
   const { issues, summary, resolvedCount, remainingCount } = verificationReport;
   const totalIssues = resolvedCount + remainingCount;
+
+  // ---- 大变更提示 (Task B): cant_tell 比例 ≥ 40% 时显示 banner ----
+  const cantTellCount = issues.filter((i) => i.status === "cant_tell").length;
+  const cantTellRatio = issues.length > 0 ? cantTellCount / issues.length : 0;
+  const shouldSuggestReview = cantTellRatio >= 0.4;
+
+  // ---- 重新评审 handler ----
+  async function handleRerunBaseline() {
+    const confirmed = window.confirm(
+      "重新评审会跑一次完整审查（约 30-60s 且消耗 LLM 配额）。\n" +
+      "如果你做了较大改写，这能帮你发现验证模式漏掉的新问题。\n\n" +
+      "是否继续？",
+    );
+    if (!confirmed) return;
+
+    setRerunPending(true);
+    setRerunError(null);
+    try {
+      const res = await fetch(`/api/runs/${runId}/rerun-baseline`, { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error((body as { message?: string }).message ?? `HTTP ${res.status}`);
+      }
+      const { runId: newRunId } = await res.json() as { runId: string };
+      router.push(`/detect/${newRunId}`);
+    } catch (e) {
+      setRerunError(e instanceof Error ? e.message : "未知错误，请重试");
+      setRerunPending(false);
+    }
+  }
 
   // 采纳率: 优先 adoptionRate 字段; 否则自己算
   const adoptionPct =
@@ -623,6 +658,36 @@ export function VerificationReportView({
           </div>
         </section>
 
+        {/* ── Task B: 大变更提示 banner ──
+            cant_tell 比例 ≥ 40% 时出现，提示用户建议点「重新评审」。
+            纯前端计算，不依赖后端 size delta。
+        */}
+        {shouldSuggestReview && (
+          <div
+            style={{
+              margin: "12px 0 16px",
+              padding: "14px 18px",
+              borderRadius: "var(--r)",
+              background: "oklch(0.97 0.06 80 / 0.85)",
+              border: "1px solid oklch(0.80 0.12 80)",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+            }}
+            role="alert"
+          >
+            <span style={{ fontSize: 16, flexShrink: 0, lineHeight: 1.5 }}>⚠</span>
+            <p style={{ margin: 0, fontSize: 13.5, color: "oklch(0.38 0.10 75)", lineHeight: 1.6 }}>
+              本次修订较大，系统对{" "}
+              <strong>
+                {cantTellCount}/{issues.length} 条
+              </strong>
+              问题（{Math.round(cantTellRatio * 100)}%）无法判断。
+              建议点击下方「重新评审」按钮获得完整评估。
+            </p>
+          </div>
+        )}
+
         {/* ── summary 一句话 ── */}
         {summary && (
           <div
@@ -731,29 +796,68 @@ export function VerificationReportView({
           )}
         </section>
 
-        {/* ── 底部链接区 ── */}
-        {prevRunId && (
-          <div
+        {/* ── 底部链接区（查看上版 + 重新评审按钮） ── */}
+        <div
+          style={{
+            marginTop: 32,
+            padding: "16px 0",
+            borderTop: "1px solid var(--line)",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          {prevRunId && (
+            <>
+              <span style={{ fontSize: 13, color: "var(--ink-3)" }}>上版完整报告：</span>
+              <Link
+                href={`/detect/${prevRunId}`}
+                className="at-btn"
+                style={{ fontSize: 13, padding: "8px 18px" }}
+              >
+                查看上版完整报告
+                <span className="at-btn-arrow">→</span>
+              </Link>
+            </>
+          )}
+
+          {/* 重新评审 escape hatch —— 次要操作，用中性色，hover 变 accent */}
+          <button
+            type="button"
+            onClick={handleRerunBaseline}
+            disabled={rerunPending}
+            className="at-btn"
             style={{
-              marginTop: 32,
-              padding: "16px 0",
-              borderTop: "1px solid var(--line)",
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
+              fontSize: 13,
+              padding: "8px 18px",
+              color: rerunPending ? "var(--ink-3)" : "var(--ink-2)",
+              background: "none",
+              border: "1px solid var(--line)",
+              cursor: rerunPending ? "not-allowed" : "pointer",
+              opacity: rerunPending ? 0.6 : 1,
+              // hover 通过 at-btn 基类样式处理，此处仅覆盖默认颜色
             }}
+            title="用完整审查重跑本版，适用于大幅改写后"
           >
-            <span style={{ fontSize: 13, color: "var(--ink-3)" }}>上版完整报告：</span>
-            <Link
-              href={`/detect/${prevRunId}`}
-              className="at-btn"
-              style={{ fontSize: 13, padding: "8px 18px" }}
+            {rerunPending ? "提交中…" : "重新评审本版"}
+          </button>
+
+          {/* 错误提示：内联小字，不挡主操作 */}
+          {rerunError && (
+            <span
+              style={{
+                fontSize: 12,
+                color: "var(--terra)",
+                flexBasis: "100%",
+                marginTop: 4,
+              }}
+              role="alert"
             >
-              查看上版完整报告
-              <span className="at-btn-arrow">→</span>
-            </Link>
-          </div>
-        )}
+              重新评审失败：{rerunError}
+            </span>
+          )}
+        </div>
 
         {/* ── 页脚 ── */}
         <footer
