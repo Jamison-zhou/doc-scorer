@@ -26,7 +26,6 @@ export const caseCreateSchema = z
     requirement_run_id: z.string().min(1).optional(),
     manual_requirement: optionalText,
     client_name: z.string().trim().min(1).max(120).optional(),
-    industry_tag: z.string().trim().min(1).max(60).optional(),
     solution_text: optionalText, // 贴方案文本 → 建 manual Solution + attach
   })
   .superRefine((val, ctx) => {
@@ -44,11 +43,12 @@ export const caseUpdateSchema = z
   .object({
     title: titleField.optional(),
     client_name: z.string().trim().max(120).optional(),
-    industry_tag: z.string().trim().max(60).optional(),
+    // industry_tag 已删除
     outcome: z.enum(CASE_OUTCOMES).optional(),
     outcome_note: z.string().trim().max(20_000).optional(),
     owner_id: z.string().min(1).nullable().optional(), // null = 清除负责人
     archived_at: z.null().optional(), // null = 恢复归档案例
+    standard_module_id: z.string().min(1).nullable().optional(), // 新增
   })
   .refine((d) => Object.keys(d).length > 0, { message: "no fields to update" });
 
@@ -65,6 +65,7 @@ export const caseListQuerySchema = z.object({
   hasSolution: z.enum(["true", "false"]).optional(),
   search: z.string().trim().min(1).max(80).optional(),
   showArchived: z.enum(["true", "false"]).default("false"), // 默认隐藏归档
+  standardModuleId: z.string().min(1).optional(), // 新增
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });

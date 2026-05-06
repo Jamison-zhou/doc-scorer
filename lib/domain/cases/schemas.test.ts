@@ -82,6 +82,21 @@ describe("caseUpdateSchema", () => {
     const r = caseUpdateSchema.safeParse({ outcome: "wat" });
     expect(r.success).toBe(false);
   });
+
+  it("standard_module_id string → 通过", () => {
+    const r = caseUpdateSchema.safeParse({ standard_module_id: "mod-abc" });
+    expect(r.success).toBe(true);
+  });
+
+  it("standard_module_id null → 通过（清除关联）", () => {
+    const r = caseUpdateSchema.safeParse({ standard_module_id: null });
+    expect(r.success).toBe(true);
+  });
+
+  it("standard_module_id 空字符串 → 失败", () => {
+    const r = caseUpdateSchema.safeParse({ standard_module_id: "" });
+    expect(r.success).toBe(false);
+  });
 });
 
 describe("caseListQuerySchema", () => {
@@ -111,6 +126,12 @@ describe("caseListQuerySchema", () => {
   it("page=0 → 失败", () => {
     const r = caseListQuerySchema.safeParse({ page: "0" });
     expect(r.success).toBe(false);
+  });
+
+  it("standardModuleId → 通过", () => {
+    const r = caseListQuerySchema.safeParse({ standardModuleId: "mod-xyz" });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.standardModuleId).toBe("mod-xyz");
   });
 });
 
