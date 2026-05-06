@@ -29,6 +29,8 @@ export interface HistoryRun {
   totalIssues?: number;
   versionNumber?: number;
   mode?: "baseline" | "verification";
+  score?: number | null;
+  grade?: "A" | "B" | "C" | "D" | string | null;
 }
 
 interface Props {
@@ -374,6 +376,20 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
                       {r.mode === "verification" && (
                         <span className="at-tag at-tag-ok" style={{ fontSize: 10, padding: "1px 5px" }}>
                           修订验证
+                        </span>
+                      )}
+                      {/* 评分 chip: grade + score */}
+                      {r.grade && r.score != null && (
+                        <span
+                          className={`at-tag ${
+                            r.grade === "A" ? "at-tag-ok"
+                            : r.grade === "B" ? "at-tag-accent"
+                            : r.grade === "C" ? "at-tag-mid"
+                            : "at-tag-fail"
+                          }`}
+                          style={{ fontSize: 11, padding: "1px 6px", letterSpacing: 0 }}
+                        >
+                          {r.grade} · {r.score}
                         </span>
                       )}
                     </div>

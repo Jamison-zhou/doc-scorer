@@ -32,6 +32,8 @@ export async function GET(req: Request): Promise<Response> {
       total_issues: true,
       version_number: true,
       verification_report: true,
+      score: true,
+      grade: true,
       file: { select: { filename: true, uploaded_at: true } },
     },
   });
@@ -55,6 +57,8 @@ export async function GET(req: Request): Promise<Response> {
       totalIssues: r.status === "completed" ? r.total_issues ?? 0 : undefined,
       versionNumber: r.version_number,
       mode: r.verification_report != null ? "verification" : "baseline",
+      score: r.score ?? null,
+      grade: r.grade ?? null,
     };
   });
 
