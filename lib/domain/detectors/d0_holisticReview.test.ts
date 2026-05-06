@@ -221,7 +221,7 @@ describe("runD0HolisticReview", () => {
     expect(result!.themes).toHaveLength(1);
   });
 
-  it("layer1Issues 为空 → 不抛,user prompt 含 fallback 提示", async () => {
+  it("新 prompt: user prompt 不含 Layer 1 段落 (D1 已移除,新 prompt 不引用)", async () => {
     const captured: LLMCallOptions[] = [];
     const llm = new MockLLMClient([
       {
@@ -235,8 +235,12 @@ describe("runD0HolisticReview", () => {
         },
       },
     ]);
-    await runD0HolisticReview(longText, [], "p", llm);
-    expect(captured[0]!.user).toContain("Layer 1 没找到细粒度问题");
+    // 即使传非空 layer1Issues, 新 prompt 也忽略它
+    await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    // 新行为: user prompt 不再含 "Layer 1" 段落,只有项目名 + 文档全文 + 输出指令
+    expect(captured[0]!.user).not.toContain("Layer 1");
+    expect(captured[0]!.user).toContain("文档全文:");
+    expect(captured[0]!.user).toContain("章节 5 用字段驱动模式");
   });
 
   // ─── 新字段 parse / sanitize 测试 ───────────────────────────────────────────
@@ -382,5 +386,95 @@ describe("runD0HolisticReview", () => {
     const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
     expect(result).not.toBeNull();
     expect(result!.completeness_gaps).toBeUndefined();
+  });
+
+  // ─── D0 prompt 重写后回归测试 (Task 3) ───────────────────────────────────────
+
+  it("章节驱动: LLM 返自由主题 title → sanitize 保留 (不强约束 title 内容, 只过滤空 theme)", async () => {
+    // prompt 要求 LLM 只用 6 个固定 title, 但 sanitize 不强行过滤非标 title
+    // 本 case 验证: 不 crash, 数据透传, 非标 title 原样保留
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [
+              {
+                title: "自由主题",         // 不在 6 个固定值里
+                items: [{ title: "某个问题", severity: "mid" }],
+              },
+            ],
+            closing: "测试总评",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    // 非标 title 透传不过滤
+    expect(result!.themes).toHaveLength(1);
+    expect(result!.themes[0]!.title).toBe("自由主题");
+    expect(result!.themes[0]!.items[0]!.title).toBe("某个问题");
+  });
+
+  it("adjustment 前向兼容: LLM 返非 0 adjustment (如 -2) → sanitize 保留实际值, 不强行清零", async () => {
+    // 新 prompt 要求 adjustment 固定输出 0, 但若 LLM 返回非 0, sanitize 保留实际值 (前向兼容)
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: () => ({
+          text: "{}",
+          json: {
+            themes: [{ title: "一、基础信息", items: [{ title: "某问题" }] }],
+            adjustment: -2,
+            adjustment_reason: "内容质量差",
+            closing: "总评",
+          },
+        }),
+      },
+    ]);
+
+    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
+    expect(result).not.toBeNull();
+    // sanitize 只 clamp ±5, 不强行清零 — -2 应保留
+    expect(result!.adjustment).toBe(-2);
+    expect(result!.adjustment_reason).toBe("内容质量差");
+  });
+
+  it("system prompt 关键串验证: mock 收到的 system 含章节驱动/字段驱动/智能推断/口语化/合肥长鑫", async () => {
+    const capturedOpts: LLMCallOptions[] = [];
+    const llm = new MockLLMClient([
+      {
+        match: (o) => o.traceContext?.stage === "d0_holistic",
+        respond: (o) => {
+          capturedOpts.push(o);
+          return {
+            text: "{}",
+            json: {
+              themes: [{ title: "一、基础信息", items: [{ title: "ok" }] }],
+              closing: "总评",
+            },
+          };
+        },
+      },
+    ]);
+
+    await runD0HolisticReview(longText, sampleIssues, "合肥长鑫", llm);
+
+    expect(capturedOpts).toHaveLength(1);
+    const systemPrompt = capturedOpts[0]!.system;
+
+    // 章节驱动 — 铁律 1 关键词
+    expect(systemPrompt).toContain("章节驱动");
+    // 字段驱动 — 铁律 2 关键词
+    expect(systemPrompt).toContain("字段驱动");
+    // 智能推断 — 铁律 3 关键词
+    expect(systemPrompt).toContain("智能推断");
+    // 口语化 — closing 风格要求
+    expect(systemPrompt).toContain("口语化");
+    // 合肥长鑫 — few-shot 示例中的客户名标识
+    expect(systemPrompt).toContain("合肥长鑫");
   });
 });
