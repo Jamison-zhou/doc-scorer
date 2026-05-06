@@ -182,7 +182,6 @@ export async function POST(req: NextRequest): Promise<Response> {
         requirement_run_id: input.requirement_run_id,
         manual_requirement: input.manual_requirement,
         client_name: input.client_name,
-        industry_tag: input.industry_tag,
         solution_id: solutionId,
         source: "manual",
         outcome: "draft",

@@ -29,7 +29,6 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
   const [runId, setRunId] = React.useState("");
   const [manualReq, setManualReq] = React.useState("");
   const [client, setClient] = React.useState("");
-  const [industry, setIndustry] = React.useState("");
   const [solutionText, setSolutionText] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
@@ -62,7 +61,6 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
       if (reqMode === "run") body.requirement_run_id = runId.trim();
       else body.manual_requirement = manualReq.trim();
       if (client.trim()) body.client_name = client.trim();
-      if (industry.trim()) body.industry_tag = industry.trim();
       if (solutionText.trim()) body.solution_text = solutionText.trim();
 
       const res = await fetch("/api/admin/cases", {
@@ -185,29 +183,16 @@ export function CaseCreateModal({ onClose, onCreated }: Props) {
             </div>
           )}
 
-          <div className="field-row">
-            <div className="field">
-              <label>客户</label>
-              <input
-                type="text"
-                value={client}
-                onChange={(e) => setClient(e.target.value)}
-                placeholder="可空"
-                maxLength={120}
-                disabled={submitting}
-              />
-            </div>
-            <div className="field">
-              <label>行业</label>
-              <input
-                type="text"
-                value={industry}
-                onChange={(e) => setIndustry(e.target.value)}
-                placeholder="如:教育 / 餐饮(可空)"
-                maxLength={60}
-                disabled={submitting}
-              />
-            </div>
+          <div className="field">
+            <label>客户</label>
+            <input
+              type="text"
+              value={client}
+              onChange={(e) => setClient(e.target.value)}
+              placeholder="可空"
+              maxLength={120}
+              disabled={submitting}
+            />
           </div>
 
           <div className="field">

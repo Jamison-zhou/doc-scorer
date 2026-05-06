@@ -53,6 +53,7 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
         },
         reviewer: { select: { id: true, name: true, email: true } },
         owner: { select: { id: true, name: true, email: true } },
+        standard_module: { select: { id: true, name: true, version: true } },
       },
     }),
     db.projectCase.updateMany({
@@ -92,7 +93,6 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
         id: c.id,
         title: c.title,
         client_name: c.client_name,
-        industry_tag: c.industry_tag,
         outcome: c.outcome,
         outcome_note: c.outcome_note,
         manual_requirement: c.manual_requirement,
@@ -139,6 +139,8 @@ export default async function AdminCaseDetailPage({ params }: RouteCtx) {
             }
           : null,
         reviewer: c.reviewer,
+        standard_module: c.standard_module ?? null,
+        requirement_theme: c.requirement_theme ?? null,
         requirements_breakdown:
           (breakdown?.requirements_breakdown as unknown as import("@/lib/domain/requirementsBreakdown").RequirementsBreakdown | null) ??
           null,

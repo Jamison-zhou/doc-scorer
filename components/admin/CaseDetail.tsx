@@ -19,6 +19,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BreakdownView } from "./BreakdownView";
+import { ModulePicker } from "./ModulePicker";
 import type { RequirementsBreakdown } from "@/lib/domain/requirementsBreakdown";
 
 type Outcome = "draft" | "standard" | "custom" | "failed";
@@ -33,7 +34,6 @@ interface CaseData {
   id: string;
   title: string;
   client_name: string | null;
-  industry_tag: string | null;
   outcome: Outcome;
   outcome_note: string | null;
   manual_requirement: string | null;
@@ -44,6 +44,8 @@ interface CaseData {
   archived_at: string | null;
   owner: SimpleUser | null;
   ownerCandidates: SimpleUser[];
+  standard_module: { id: string; name: string; version: string } | null;
+  requirement_theme: string | null;
   requirement_run: {
     id: string;
     status: string;
@@ -106,6 +108,9 @@ export function CaseDetail({ data }: { data: CaseData }) {
 
   const [outcome, setOutcome] = React.useState<Outcome>(data.outcome);
   const [note, setNote] = React.useState(data.outcome_note ?? "");
+  const [moduleId, setModuleId] = React.useState<string | null>(
+    data.standard_module?.id ?? null,
+  );
   const [reviewBusy, setReviewBusy] = React.useState(false);
   const [reviewErr, setReviewErr] = React.useState<string | null>(null);
   const [reviewedAt, setReviewedAt] = React.useState<string | null>(null);
@@ -138,7 +143,10 @@ export function CaseDetail({ data }: { data: CaseData }) {
     router.refresh();
   }
 
-  const dirty = outcome !== data.outcome || (note ?? "") !== (data.outcome_note ?? "");
+  const dirty =
+    outcome !== data.outcome ||
+    (note ?? "") !== (data.outcome_note ?? "") ||
+    moduleId !== (data.standard_module?.id ?? null);
 
   async function saveReview() {
     setReviewBusy(true);
@@ -147,7 +155,11 @@ export function CaseDetail({ data }: { data: CaseData }) {
       const res = await fetch(`/api/admin/cases/${data.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ outcome, outcome_note: note || undefined }),
+        body: JSON.stringify({
+          outcome,
+          outcome_note: note || undefined,
+          standard_module_id: moduleId,
+        }),
       });
       const j = (await res.json()) as { error?: string; message?: string };
       if (!res.ok) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);
@@ -235,7 +247,6 @@ export function CaseDetail({ data }: { data: CaseData }) {
           </h1>
           <div className="muted" style={{ fontSize: 12, marginTop: 4, display: "flex", gap: 12, flexWrap: "wrap" }}>
             <span>客户:{data.client_name || <span style={{ color: "var(--ink-4)" }}>—</span>}</span>
-            <span>行业:{data.industry_tag || <span style={{ color: "var(--ink-4)" }}>—</span>}</span>
             <span>来源:{data.source === "auto" ? "自动归档" : "手动新建"}</span>
             <span>创建时间:{data.created_at.slice(0, 10)}</span>
             {data.reviewer && <span>复盘人:{data.reviewer.name}</span>}
@@ -352,6 +363,11 @@ export function CaseDetail({ data }: { data: CaseData }) {
           <h3 style={{ margin: "0 0 12px 0", fontSize: 13, fontWeight: 600 }}>
             📋 需求
           </h3>
+          {data.requirement_theme && (
+            <div className="mono" style={{ fontSize: 11, color: "var(--ink-3)", marginBottom: 10 }}>
+              {data.requirement_theme}
+            </div>
+          )}
           {data.requirement_run ? (
             <RunSummary run={data.requirement_run} />
           ) : data.manual_requirement ? (
@@ -460,6 +476,17 @@ export function CaseDetail({ data }: { data: CaseData }) {
           </div>
         </div>
 
+        {outcome === "standard" && (
+          <div className="field">
+            <label>用了哪个标准模块</label>
+            <ModulePicker
+              value={moduleId}
+              onChange={setModuleId}
+              disabled={reviewBusy}
+            />
+          </div>
+        )}
+
         <div className="field">
           <label>复盘备注(可选)</label>
           <textarea
@@ -509,7 +536,6 @@ export function CaseDetail({ data }: { data: CaseData }) {
           data={{
             title: data.title,
             client_name: data.client_name ?? "",
-            industry_tag: data.industry_tag ?? "",
           }}
           onClose={() => setEditOpen(false)}
           caseId={data.id}
@@ -635,7 +661,6 @@ function SolutionView({ sol }: { sol: NonNullable<CaseData["solution"]> }) {
 interface EditFields {
   title: string;
   client_name: string;
-  industry_tag: string;
 }
 
 function CaseEditModal({
@@ -651,7 +676,6 @@ function CaseEditModal({
 }) {
   const [title, setTitle] = React.useState(data.title);
   const [client, setClient] = React.useState(data.client_name);
-  const [industry, setIndustry] = React.useState(data.industry_tag);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -673,7 +697,6 @@ function CaseEditModal({
         body: JSON.stringify({
           title: title.trim(),
           client_name: client.trim(),
-          industry_tag: industry.trim(),
         }),
       });
       const j = (await res.json()) as { error?: string; message?: string };
@@ -709,15 +732,9 @@ function CaseEditModal({
             <label>标题 *</label>
             <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} disabled={busy} />
           </div>
-          <div className="field-row">
-            <div className="field">
-              <label>客户</label>
-              <input value={client} onChange={(e) => setClient(e.target.value)} maxLength={120} disabled={busy} />
-            </div>
-            <div className="field">
-              <label>行业</label>
-              <input value={industry} onChange={(e) => setIndustry(e.target.value)} maxLength={60} disabled={busy} />
-            </div>
+          <div className="field">
+            <label>客户</label>
+            <input value={client} onChange={(e) => setClient(e.target.value)} maxLength={120} disabled={busy} />
           </div>
         </div>
         <div className="modal-foot">
