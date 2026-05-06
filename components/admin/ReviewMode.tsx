@@ -64,7 +64,7 @@ export function ReviewMode({ onClose }: Props) {
     function onKey(e: KeyboardEvent) {
       // 如果焦点在 input/textarea 里，除 Enter 外不触发
       const tag = (e.target as HTMLElement).tagName;
-      const inInput = tag === "INPUT" || tag === "TEXTAREA";
+      const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON" || tag === "SELECT";
 
       if (e.key === "Enter" && !inInput) { e.preventDefault(); handleSave(); }
       if ((e.key === " " || e.key === "ArrowRight") && !inInput) { e.preventDefault(); handleSkip(); }
@@ -83,7 +83,7 @@ export function ReviewMode({ onClose }: Props) {
     if (!current || !outcome || busy) return;
     setBusy(true);
     try {
-      await fetch(`/api/admin/cases/${current.id}`, {
+      const res = await fetch(`/api/admin/cases/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -92,8 +92,10 @@ export function ReviewMode({ onClose }: Props) {
           standard_module_id: moduleId,
         }),
       });
-      setSavedCount((n) => n + 1);
-      goNext();
+      if (!res.ok) return;  // silent skip on error, don't advance
+      const newCount = savedCount + 1;
+      setSavedCount(newCount);
+      goNext(newCount);
     } finally {
       setBusy(false);
     }
@@ -101,9 +103,10 @@ export function ReviewMode({ onClose }: Props) {
 
   function handleSkip() { goNext(); }
   function handlePrev() { if (index > 0) setIndex((i) => i - 1); }
-  function goNext() {
+  function goNext(newCount?: number) {
+    const count = newCount ?? savedCount;
     if (index >= total - 1) {
-      onClose(savedCount > 0 || outcome !== null);
+      onClose(count > 0 || outcome !== null);
     } else {
       setIndex((i) => i + 1);
     }
