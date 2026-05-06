@@ -82,6 +82,62 @@ export function scoreToGrade(score: number): "A" | "B" | "C" | "D" {
   return "D";
 }
 
+// ---------------------------------------------------------------------------
+// Verification mode scoring types + function
+// ---------------------------------------------------------------------------
+
+export interface VerificationScoreInput {
+  /** 从 DB score_breakdown 列读取的 v1 ScoreBreakdown（用于取 N 和 missingFields） */
+  v1Breakdown: ScoreBreakdown;
+  /** v1 的 high issue 数（来自 DB high_count 扁平列） */
+  v1HighCount: number;
+  /** v1 的 mid issue 数 */
+  v1MidCount: number;
+  /** v1 的 low issue 数 */
+  v1LowCount: number;
+  /** 本次验证已 resolved 的 high issue 数 */
+  resolvedHigh: number;
+  /** 本次验证已 resolved 的 mid issue 数 */
+  resolvedMid: number;
+  /** 本次验证已 resolved 的 low issue 数 */
+  resolvedLow: number;
+  /** VerificationReport.progressAdjust（LLM ±5 微调），0 表示无调整 */
+  progressAdjust: number;
+}
+
+/**
+ * 验证模式评分函数。
+ *
+ * 用 v1 基线 N / missingFields，加上本次验证 resolved 后的 effective issue counts，
+ * 调用 computeScore() 算出 v2+ 的分数。
+ *
+ * S1 说明：ScoreBreakdown.breakdown 里有 completenessPenalty = missingFields × 6，
+ * 但没有直接存 missingFields。此处用 Math.round(completenessPenalty / 6) 反推。
+ * 精度说明：completenessPenalty = missingFields * 6 是整数乘法，反推无精度损失。
+ */
+export function computeVerificationScore(input: VerificationScoreInput): ScoreBreakdown {
+  const effHigh = Math.max(0, input.v1HighCount - input.resolvedHigh);
+  const effMid  = Math.max(0, input.v1MidCount  - input.resolvedMid);
+  const effLow  = Math.max(0, input.v1LowCount  - input.resolvedLow);
+
+  // S1: ScoreBreakdown.breakdown 里没有直接存 missingFields，从 completenessPenalty 反推。
+  // completenessPenalty = missingFields * 6，整数运算，Math.round 无精度损失。
+  const missingFields = Math.round(input.v1Breakdown.breakdown.completenessPenalty / 6);
+
+  return computeScore({
+    high: effHigh,
+    mid:  effMid,
+    low:  effLow,
+    N:    input.v1Breakdown.breakdown.N,    // 复用 v1 的实际 N（文档结构不变）
+    missingFields,                           // 复用 v1 的完整度（验证模式不重评）
+    llmAdjust: input.progressAdjust,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Main score function
+// ---------------------------------------------------------------------------
+
 /**
  * 主评分函数 — 按 spec §4.2 公式实现
  */

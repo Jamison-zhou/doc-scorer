@@ -58,6 +58,7 @@ import { computeScore, type ScoreInput } from "@/lib/domain/scoring";
 import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
+import { runVerificationPipeline } from "@/lib/domain/verificationPipeline";
 
 export interface ProcessDetectionJobOptions {
   /**
@@ -151,13 +152,92 @@ export async function processDetectionJob(
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
     const llm = bindLLMToRun(baseLlm, job.runId, bucket);
 
+    // -----------------------------------------------------------------------
+    // Step 5b: 判断 verification 模式 or baseline 模式
+    //
+    // verification 模式条件：prev_run_id 存在 且 force_full_review !== true
+    // 如果 runVerificationPipeline 返回 mode="fallback"（S3/S4 降级），继续走 baseline
+    // -----------------------------------------------------------------------
+    const modeRow = await db.detectionRun.findUnique({
+      where: { id: job.runId },
+      select: { prev_run_id: true, force_full_review: true },
+    });
+
+    const isVerificationMode =
+      !!(modeRow?.prev_run_id) && !modeRow?.force_full_review;
+
+    if (isVerificationMode) {
+      // ---- 验证模式分支 ----
+      // stage → d0_verification
+      await db.detectionRun.update({
+        where: { id: job.runId },
+        data: { stage: "d0_verification" },
+      });
+
+      const verResult = await runVerificationPipeline(job.runId, parsed.text, llm);
+
+      if (verResult.mode === "verification") {
+        // 验证成功：写 verification_report + score + adoption_rate
+        // detection_report 写 null（Q1: 选 A）
+        // holistic_report 写 null（Q2）
+        // 不调用 updateUserPatterns（Q2）
+        // 不做 ProjectCase 归档（Q2 补充: 验证模式没有新需求 themes）
+        // NOTE: 验证模式不产生新 detection_report，UI 需读 verification_report
+        const tokenAgg = await db.lLMCallTrace.aggregate({
+          where: { run_id: job.runId },
+          _sum: { tokens_input: true, tokens_output: true },
+        });
+
+        // 修订链版本号（Q3: 正常递增）
+        const prevVersionRow = await db.detectionRun.findUnique({
+          where: { id: modeRow!.prev_run_id! },
+          select: { version_number: true },
+        });
+        const versionNumber = prevVersionRow ? prevVersionRow.version_number + 1 : 2;
+
+        await db.detectionRun.update({
+          where: { id: job.runId },
+          data: {
+            status: "completed",
+            stage: "completed",
+            completed_at: new Date(),
+            extracted_text: parsed.text,
+            // detection_report 不写（验证模式不产生新 detection_report，UI 需读 verification_report）
+            // holistic_report 不写（验证模式不产新综述，留 null）
+            verification_report: verResult.verificationReport as unknown as object,
+            score: verResult.scoreBreakdown.finalScore,
+            grade: verResult.scoreBreakdown.grade,
+            score_breakdown: verResult.scoreBreakdown.breakdown as unknown as object,
+            prev_run_id: modeRow!.prev_run_id!,
+            version_number: versionNumber,
+            total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
+            total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
+            // Q5: adoption_rate = resolvedCount / pendingIssues.length（语义判断，比 hash diff 更准）
+            ...(verResult.adoptionRate !== null
+              ? { adoption_rate: verResult.adoptionRate }
+              : {}),
+          },
+        });
+        // 验证模式不调用 updateUserPatterns（Q2）
+        // 验证模式不做 ProjectCase 归档（Q2 补充：只确认 v1 老问题，没有新需求 themes）
+        return;
+      }
+
+      // mode === "fallback": S3/S4 降级，继续执行 baseline 模式
+      console.log(
+        `[detectionWorker] run=${job.runId} verification fallback reason="${verResult.reason}", proceeding with baseline`,
+      );
+    }
+
+    // ---- Baseline 模式（原有逻辑，不动）----
+
     // stage → d0_holistic (D0 综述 LLM 慢调用,P50 ~30s)
     await db.detectionRun.update({
       where: { id: job.runId },
       data: { stage: "d0_holistic" },
     });
 
-    // Step 6:跑 P5 简化 pipeline (D1 数值规则 + D0 综述 + 多模态图)
+    // Step 6:跑检测 pipeline (D0 综述 + 多模态图)
     const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm, {
       images: parsed.images?.map((i) => ({ contentType: i.contentType, dataBase64: i.dataBase64 })),
       textWithImageMarkers: parsed.textWithImageMarkers,
@@ -209,7 +289,7 @@ export async function processDetectionJob(
     const versionNumber = prevRun ? prevRun.version_number + 1 : 1;
 
     // Step 8:running → completed,写扁平 meta 字段
-    // D0 综述是主舞台,优先用 D0 的 severity 统计覆盖 D1 的规则计数
+    // D0 综述是唯一主舞台,用 D0 的 severity 统计作为有效计数
     const d0Items = holisticReport ? holisticReport.themes.flatMap((t) => t.items) : null;
     const effectiveCounts = d0Items
       ? {
@@ -234,13 +314,13 @@ export async function processDetectionJob(
     // Step 8b: 评分（依赖 effectiveCounts + holisticReport）
     //
     // 输入字段:
-    //   high/mid/low — 用 effectiveCounts (D0 优先 D1 fallback)
+    //   high/mid/low — 用 effectiveCounts (D0 优先,D0 失败时为空计数)
     //   N            — D0 themes 中 "需求 N: ..." 主题数
     //   missingFields— holisticReport.completeness_gaps 过滤 REQUIRED_FIELDS 后的计数
     //   llmAdjust    — holisticReport.adjustment ?? 0
     //
     // D0 失败 (holisticReport=null) 时仍要算分:
-    //   - high/mid/low 用 D1 fallback 的 effectiveCounts
+    //   - high/mid/low 用空计数 fallback
     //   - N=1 (退化为绝对扣分，等价 §4.4 "WDD = penalty")
     //   - missingFields=0, llmAdjust=0
     //   - grade 不写入 DB (设 null), 因为没 LLM 综述给等级
