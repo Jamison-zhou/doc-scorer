@@ -77,6 +77,7 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/admin/snapshots", permission: "module:snapshots" },
   { prefix: "/admin/usage", permission: "module:usage" },
   { prefix: "/admin/maintenance", permission: "module:maintenance" },
+  { prefix: "/admin/overview", permission: "module:overview" },
   { prefix: "/admin/standard-modules", permission: "module:standards" },
   { prefix: "/admin/role-reference", permission: "module:users" },
   // API 路由按对应 module 映射
@@ -91,8 +92,8 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/api/admin/maintenance", permission: "module:maintenance" },
   { prefix: "/api/admin/pattern-candidates", permission: "module:standards" },
   { prefix: "/api/admin/standard-modules", permission: "module:standards" },
-  // sidebar-counts and search are accessible to any admin-area user (no specific permission needed)
-  // They are not listed here so getRequiredPermission returns null → admin role check applies only
+  { prefix: "/api/admin/sidebar-counts", permission: "module:overview" },
+  { prefix: "/api/admin/search", permission: "module:overview" },
 ];
 
 function getRequiredPermission(pathname: string): string | null {

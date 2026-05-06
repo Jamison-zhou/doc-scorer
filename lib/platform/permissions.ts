@@ -27,6 +27,7 @@ import type { Role } from "@/lib/generated/prisma";
 
 /** 模块入口权限 — 控制 sidebar 显隐 + page route 准入 */
 export const MODULE_PERMISSIONS = {
+  overview: "module:overview", // 概览 / 搜索 / sidebar-counts
   standards: "module:standards", // 标准模块管理
   cases: "module:cases", // 项目案例库
   runlogs: "module:runlogs", // 运行日志
@@ -76,6 +77,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
 
   // director: 只读全局视图 + 导出
   director: [
+    "module:overview",
     "module:standards",
     "module:cases",
     "module:usage",
@@ -84,6 +86,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
 
   // PM: 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 导出
   pm: [
+    "module:overview",
     "module:standards",
     "module:cases",
     "module:runlogs",
