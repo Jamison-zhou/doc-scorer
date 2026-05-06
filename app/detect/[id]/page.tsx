@@ -63,6 +63,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
       high_count: true,
       adoption_rate: true,
       prev_run_id: true,
+      version_number: true,
       score: true,
       grade: true,
       score_breakdown: true,
@@ -84,7 +85,18 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
   const isAdmin = session.user.role === "admin";
   if (!isOwner && !isAdmin) notFound();
 
-  // 对比模式: 拉 compareWith run (同用户 / admin)
+  // 对比模式: URL ?compareWith= 优先; 否则若本 run 已关联 prev_run_id(提交新版本 / 同文件名兜底),
+  // 自动拉上一版并排对比 —— 避免仅依赖客户端跳转带参导致对比区丢失。
+  const explicitCompare =
+    compareWithId && compareWithId !== id ? compareWithId : null;
+  const fallbackCompare =
+    !explicitCompare &&
+    run.prev_run_id &&
+    run.prev_run_id !== id
+      ? run.prev_run_id
+      : null;
+  const effectiveCompareId = explicitCompare ?? fallbackCompare;
+
   let compareRun: {
     id: string;
     detection_report: unknown;
@@ -92,9 +104,9 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
     file: { filename: string; uploaded_at: Date };
   } | null = null;
 
-  if (compareWithId && compareWithId !== id) {
+  if (effectiveCompareId) {
     const cr = await db.detectionRun.findUnique({
-      where: { id: compareWithId },
+      where: { id: effectiveCompareId },
       select: {
         id: true,
         user_id: true,
@@ -122,21 +134,8 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
     prevTotalIssues = prevRun?.total_issues ?? null;
   }
 
-  // 版本序号: 当前 run 在同 file 所有已完成 run 中排第几 (按 completed_at 升序)
-  const runVersion = await (async () => {
-    const runWithFileId = await db.detectionRun.findUnique({
-      where: { id },
-      select: { file_id: true },
-    });
-    if (!runWithFileId) return null;
-    const allForFile = await db.detectionRun.findMany({
-      where: { file_id: runWithFileId.file_id, status: "completed" },
-      select: { id: true, completed_at: true },
-      orderBy: { completed_at: "asc" },
-    });
-    const idx = allForFile.findIndex((r) => r.id === id);
-    return idx >= 0 ? idx + 1 : null;
-  })();
+  // 修订链版本号:worker 落库时算好,这里直接读单字段(替代之前 N 次串行查询)
+  const runVersion = run.version_number;
 
   return (
     <>
@@ -175,7 +174,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               runGrade={run.grade ?? null}
               runBreakdown={(run.score_breakdown as unknown as ScoreBreakdown | null) ?? null}
             />
-            {/* 版本对比 shell (有 compareWith 参数且拉到 compareRun 才显示) */}
+            {/* 版本对比: URL compareWith 或 prev_run_id 关联到上一版时显示 */}
             {compareReport && compareRun && (
               <CompareShell
                 currentRunId={run.id}
