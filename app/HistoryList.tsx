@@ -27,6 +27,8 @@ export interface HistoryRun {
   uploadedAt: string;
   severity?: { high: number; mid: number; low: number };
   totalIssues?: number;
+  versionNumber?: number;
+  mode?: "baseline" | "verification";
 }
 
 interface Props {
@@ -327,29 +329,54 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
                     </span>
                   </td>
                   <td>
-                    {r.severity ? (
-                      <span className="sev3 mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      {r.severity ? (
+                        <span className="sev3 mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+                          <span
+                            className={`s h ${r.severity.high === 0 ? "zero" : ""}`}
+                            style={{ color: r.severity.high > 0 ? "var(--terra)" : undefined }}
+                          >
+                            {r.severity.high}
+                          </span>
+                          {" / "}
+                          <span className={`s m ${r.severity.mid === 0 ? "zero" : ""}`}>
+                            {r.severity.mid}
+                          </span>
+                          {" / "}
+                          <span
+                            className={`s l ${r.severity.low === 0 ? "zero" : ""}`}
+                            style={{ color: "var(--ink-3)" }}
+                          >
+                            {r.severity.low}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="muted-2">—</span>
+                      )}
+                      {/* 版本号 chip: 仅 v2+ 显示 */}
+                      {r.versionNumber != null && r.versionNumber > 1 && (
                         <span
-                          className={`s h ${r.severity.high === 0 ? "zero" : ""}`}
-                          style={{ color: r.severity.high > 0 ? "var(--terra)" : undefined }}
+                          className="mono"
+                          style={{
+                            fontSize: 10,
+                            padding: "1px 5px",
+                            borderRadius: 3,
+                            border: "1px solid var(--line)",
+                            color: "var(--ink-3)",
+                            letterSpacing: 0,
+                            lineHeight: 1.6,
+                          }}
                         >
-                          {r.severity.high}
+                          v{r.versionNumber}
                         </span>
-                        {" / "}
-                        <span className={`s m ${r.severity.mid === 0 ? "zero" : ""}`}>
-                          {r.severity.mid}
+                      )}
+                      {/* 模式 badge: 仅 verification 模式显示 */}
+                      {r.mode === "verification" && (
+                        <span className="at-tag at-tag-ok" style={{ fontSize: 10, padding: "1px 5px" }}>
+                          修订验证
                         </span>
-                        {" / "}
-                        <span
-                          className={`s l ${r.severity.low === 0 ? "zero" : ""}`}
-                          style={{ color: "var(--ink-3)" }}
-                        >
-                          {r.severity.low}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="muted-2">—</span>
-                    )}
+                      )}
+                    </div>
                   </td>
                   <td style={{ textAlign: "right" }}>
                     <span
