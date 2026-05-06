@@ -751,6 +751,101 @@ describe("processDetectionJob — verification 分支 (Step 5b)", () => {
 // projectCase 归档 client_name 预填 (Task 5)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// 文本脱敏接入回归 (Task 2)
+// ---------------------------------------------------------------------------
+
+describe("processDetectionJob — 文本脱敏接入", () => {
+  it("happy path: parseDocument 返含手机号的文本 → pipeline 收到脱敏后版本", async () => {
+    // parseDocument 返回含手机号的原始文本
+    mockParse.mockResolvedValue({
+      text: "用户 13912345678 上传文档",
+      images: [],
+      textWithImageMarkers: undefined,
+    });
+
+    const capturedTexts: string[] = [];
+    mockPipeline.mockImplementation(
+      async (rawText: string, _llm: unknown) => {
+        capturedTexts.push(rawText);
+        return {
+          report: {
+            project_name: "x",
+            global_warnings: [],
+            requirement_groups: [],
+            meta: {
+              total_issues: 0,
+              severity_counts: { high: 0, mid: 0, low: 0 },
+              elapsed_ms: 0,
+              llm_calls: 1,
+              detector_versions: {},
+            },
+          },
+          holisticReport: null,
+        };
+      }
+    );
+
+    const bucket = makeNoopBucket();
+    const client = makeMockClient();
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(client),
+      tokenBucket: bucket,
+    });
+
+    // pipeline 第一个参数应是脱敏后的文本，手机号已被 mask
+    expect(capturedTexts).toHaveLength(1);
+    expect(capturedTexts[0]).toBe("用户 139****5678 上传文档");
+    // 原始号码不应出现
+    expect(capturedTexts[0]).not.toContain("13912345678");
+  });
+
+  it("textWithImageMarkers 也脱敏: 含手机号的 textWithImageMarkers → pipeline 收到脱敏版本", async () => {
+    // parseDocument 返回 text 干净但 textWithImageMarkers 含手机号
+    mockParse.mockResolvedValue({
+      text: "正常文档内容",
+      images: [{ contentType: "image/png", dataBase64: "abc" }],
+      textWithImageMarkers: "附图说明 15099998888 联系人 [图片1]",
+    });
+
+    let capturedMultimodalOpts: { textWithImageMarkers?: string } | undefined;
+    mockPipeline.mockImplementation(
+      async (_rawText: string, _llm: unknown, multimodalOpts?: { textWithImageMarkers?: string }) => {
+        capturedMultimodalOpts = multimodalOpts;
+        return {
+          report: {
+            project_name: "x",
+            global_warnings: [],
+            requirement_groups: [],
+            meta: {
+              total_issues: 0,
+              severity_counts: { high: 0, mid: 0, low: 0 },
+              elapsed_ms: 0,
+              llm_calls: 1,
+              detector_versions: {},
+            },
+          },
+          holisticReport: null,
+        };
+      }
+    );
+
+    const bucket = makeNoopBucket();
+    const client = makeMockClient();
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(client),
+      tokenBucket: bucket,
+    });
+
+    // textWithImageMarkers 也被脱敏
+    expect(capturedMultimodalOpts).toBeDefined();
+    expect(capturedMultimodalOpts!.textWithImageMarkers).toBe(
+      "附图说明 150****8888 联系人 [图片1]"
+    );
+    expect(capturedMultimodalOpts!.textWithImageMarkers).not.toContain("15099998888");
+  });
+});
+
 describe("projectCase 归档 client_name 预填", () => {
   it("detection_report.project_name 有效时写入 client_name", async () => {
     // 有效 project_name，high=0 → fallback upsert 触发

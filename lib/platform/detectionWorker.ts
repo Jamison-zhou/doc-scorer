@@ -59,6 +59,7 @@ import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 import { runVerificationPipeline } from "@/lib/domain/verificationPipeline";
+import { sanitizeText, totalRedacted } from "./textSanitizer";
 
 export interface ProcessDetectionJobOptions {
   /**
@@ -147,6 +148,22 @@ export async function processDetectionJob(
     // Step 4:parseDocument(P1)
     // P1 parseDocument 接受 filename(按扩展名分派),不是 mime type
     const parsed = await parseDocument(buf, file.filename);
+
+    // Step 4b: 文本脱敏 (送 LLM 前 mask 手机号/邮箱/身份证/座机)
+    // 防止用户文档中的客户/员工敏感信息被发送到外部 LLM 服务造成泄露。
+    // extracted_text 字段也存脱敏后版本(DB 不留敏感数据,原文仅在 storage docx)。
+    const sanitized = sanitizeText(parsed.text);
+    if (totalRedacted(sanitized) > 0) {
+      const c = sanitized.redactedCount;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[detectionWorker] text sanitized run=${job.runId}: phone=${c.phone} landline=${c.landline} idCard=${c.idCard} email=${c.email}`,
+      );
+    }
+    parsed.text = sanitized.text;
+    if (parsed.textWithImageMarkers) {
+      parsed.textWithImageMarkers = sanitizeText(parsed.textWithImageMarkers).text;
+    }
 
     // Step 5:LLM client + token bucket + trace 包装
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();
