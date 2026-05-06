@@ -472,3 +472,259 @@ describe("T16: LLM 漏报", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// T17: 单链 v1(baseline) → v2(verification)
+//   向后兼容: baselineIdx 等于 chain 末端，新逻辑等价于旧逻辑
+// ---------------------------------------------------------------------------
+
+describe("T17: 单链 v1→v2，baselineIdx 等于末端（兼容旧逻辑）", () => {
+  it("prevChain=[v1]，baselineIdx=0，正确用 v1 作 baseline", async () => {
+    const v1 = makeRunRow({
+      id: "run-v1",
+      prev_run_id: null,
+      holistic_report: makeV1HolisticReport([
+        { title: "交付日期为空", severity: "high" },
+      ]),
+      high_count: 1,
+      mid_count: 0,
+      low_count: 0,
+    });
+
+    // findUnique 顺序:
+    //   1. 查 run-v2 的 prev_run_id → { prev_run_id: "run-v1" }
+    //   2. walkChain("run-v1") → v1（v1.prev_run_id=null，停止）
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "run-v1" })
+      .mockResolvedValueOnce(v1);
+
+    const llm = makeLLMWithVerificationResponse({
+      issues: [
+        { issueRef: "0_0", issueTitle: "交付日期为空", status: "resolved", severity: "high" },
+      ],
+      summary: "1/1 已解决",
+      resolvedCount: 1,
+      remainingCount: 0,
+    });
+
+    const result = await runVerificationPipeline("run-v2", "文档全文", llm);
+
+    // 应进入 verification 模式，并正确用 v1 作 baseline
+    expect(result.mode).toBe("verification");
+    if (result.mode !== "verification") return;
+    expect(result.verificationReport.resolvedCount).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T18: re-baseline 链 v1→v2→v3(force_full,有 holistic)→v4(verification)
+//   walkChain 找到 v3 作 baseline，不是 v1
+// ---------------------------------------------------------------------------
+
+describe("T18: re-baseline 链，walkChain 找到最近的 baseline（v3），不是 v1", () => {
+  it("prevChain=[v3,v2,v1]，v3 有 holistic_report → baselineIdx=0，用 v3 作 baseline", async () => {
+    // v1: 原始 baseline，有 holistic_report（3 条 issues）
+    const v1 = makeRunRow({
+      id: "run-v1",
+      prev_run_id: null,
+      holistic_report: makeV1HolisticReport([
+        { title: "issue-A", severity: "high" },
+        { title: "issue-B", severity: "mid" },
+        { title: "issue-C", severity: "low" },
+      ]),
+      high_count: 1,
+      mid_count: 1,
+      low_count: 1,
+    });
+
+    // v2: verification of v1，resolved issue-A
+    const v2 = makeRunRow({
+      id: "run-v2",
+      prev_run_id: "run-v1",
+      holistic_report: null,
+      verification_report: {
+        issues: [
+          { issueRef: "0_0", issueTitle: "issue-A", status: "resolved", severity: "high" },
+          { issueRef: "0_1", issueTitle: "issue-B", status: "persists", severity: "mid" },
+          { issueRef: "0_2", issueTitle: "issue-C", status: "persists", severity: "low" },
+        ],
+        summary: "1/3",
+        resolvedCount: 1,
+        remainingCount: 2,
+      } satisfies VerificationReport,
+      score_breakdown: v1.score_breakdown,
+    });
+
+    // v3: force_full_review=true，有 holistic_report（2 条 issues，全新起点）
+    const v3HolisticReport = makeV1HolisticReport([
+      { title: "new-issue-X", severity: "high" },
+      { title: "new-issue-Y", severity: "mid" },
+    ]);
+    const v3 = makeRunRow({
+      id: "run-v3",
+      prev_run_id: "run-v2",
+      holistic_report: v3HolisticReport,
+      verification_report: null,
+      high_count: 1,
+      mid_count: 1,
+      low_count: 0,
+      score_breakdown: {
+        finalScore: 60,
+        grade: "C",
+        breakdown: {
+          WDD: 12,
+          penalty: 40,
+          N: 5,
+          qualityRaw: 65,
+          qualityFloor: 80,
+          quality: 65,
+          completenessPenalty: 0,
+          adjust: 0,
+          densityDisabled: false,
+        },
+      },
+    });
+
+    // v4: verification of v3
+    // findUnique 顺序:
+    //   1. 查 run-v4 的 prev_run_id → { prev_run_id: "run-v3" }
+    //   2. walkChain: run-v3 → v3
+    //   3. walkChain: run-v2 → v2
+    //   4. walkChain: run-v1 → v1（停止）
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "run-v3" })
+      .mockResolvedValueOnce(v3)
+      .mockResolvedValueOnce(v2)
+      .mockResolvedValueOnce(v1);
+
+    const llm = makeLLMWithVerificationResponse({
+      issues: [
+        { issueRef: "0_0", issueTitle: "new-issue-X", status: "resolved", severity: "high" },
+        { issueRef: "0_1", issueTitle: "new-issue-Y", status: "persists", severity: "mid" },
+      ],
+      summary: "1/2",
+      resolvedCount: 1,
+      remainingCount: 1,
+    });
+    const callSpy = vi.spyOn(llm, "call");
+
+    const result = await runVerificationPipeline("run-v4", "当前文档全文", llm);
+
+    expect(result.mode).toBe("verification");
+    if (result.mode !== "verification") return;
+
+    // LLM 应收到 v3 的 2 条 pending（0_0, 0_1），而不是 v1 的 3 条
+    const userPrompt = callSpy.mock.calls[0][0].user;
+    expect(userPrompt).toContain("new-issue-X");
+    expect(userPrompt).toContain("new-issue-Y");
+    // v1 的 issues 不应出现
+    expect(userPrompt).not.toContain("issue-A");
+    expect(userPrompt).not.toContain("issue-B");
+
+    expect(result.verificationReport.resolvedCount).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T19: cumulativeResolved 不跨越 re-baseline
+//   v3 之后的 verifications 不会去合并 v2 针对 v1 的 resolved 集合
+// ---------------------------------------------------------------------------
+
+describe("T19: cumulativeResolved 范围不跨越 re-baseline", () => {
+  it("v4 验证 v3 时，v2 针对 v1 的 resolved 不会混入 cumulativeResolved", async () => {
+    // v1: baseline，有 issue-A(0_0)、issue-B(0_1)
+    const v1 = makeRunRow({
+      id: "run-v1",
+      prev_run_id: null,
+      holistic_report: makeV1HolisticReport([
+        { title: "issue-A", severity: "high" },
+        { title: "issue-B", severity: "mid" },
+      ]),
+      high_count: 1,
+      mid_count: 1,
+      low_count: 0,
+    });
+
+    // v2: resolved issue-A (0_0) 针对 v1
+    const v2 = makeRunRow({
+      id: "run-v2",
+      prev_run_id: "run-v1",
+      holistic_report: null,
+      verification_report: {
+        issues: [
+          { issueRef: "0_0", issueTitle: "issue-A", status: "resolved", severity: "high" },
+          { issueRef: "0_1", issueTitle: "issue-B", status: "persists", severity: "mid" },
+        ],
+        summary: "1/2",
+        resolvedCount: 1,
+        remainingCount: 1,
+      } satisfies VerificationReport,
+      score_breakdown: v1.score_breakdown,
+    });
+
+    // v3: force_full_review → 新 baseline，只有 new-issue-X(0_0)、new-issue-Y(0_1)
+    // 注意：v3 的 issueRef 命名也是 "0_0"/"0_1"，但属于 v3 baseline，与 v1 的 "0_0" 是不同语义
+    const v3HolisticReport = makeV1HolisticReport([
+      { title: "new-issue-X", severity: "high" },
+      { title: "new-issue-Y", severity: "mid" },
+    ]);
+    const v3 = makeRunRow({
+      id: "run-v3",
+      prev_run_id: "run-v2",
+      holistic_report: v3HolisticReport,
+      verification_report: null,
+      high_count: 1,
+      mid_count: 1,
+      low_count: 0,
+      score_breakdown: {
+        finalScore: 55,
+        grade: "D",
+        breakdown: {
+          WDD: 10,
+          penalty: 45,
+          N: 4,
+          qualityRaw: 60,
+          qualityFloor: 80,
+          quality: 60,
+          completenessPenalty: 0,
+          adjust: 0,
+          densityDisabled: false,
+        },
+      },
+    });
+
+    // v4 验证 v3: prevChain = [v3, v2, v1]，baselineIdx = 0（v3 有 holistic_report）
+    // cumulativeResolved 范围 = prevChain[0..baselineIdx-1] = 空集
+    // 因此 v4 看到的 pending = v3 的全部 2 条（不受 v2 resolved 0_0 影响）
+    mockFindUnique
+      .mockResolvedValueOnce({ prev_run_id: "run-v3" })
+      .mockResolvedValueOnce(v3)
+      .mockResolvedValueOnce(v2)
+      .mockResolvedValueOnce(v1);
+
+    const llm = makeLLMWithVerificationResponse({
+      issues: [
+        { issueRef: "0_0", issueTitle: "new-issue-X", status: "persists", severity: "high" },
+        { issueRef: "0_1", issueTitle: "new-issue-Y", status: "persists", severity: "mid" },
+      ],
+      summary: "0/2 未解决",
+      resolvedCount: 0,
+      remainingCount: 2,
+    });
+    const callSpy = vi.spyOn(llm, "call");
+
+    const result = await runVerificationPipeline("run-v4", "当前文档全文", llm);
+
+    expect(result.mode).toBe("verification");
+    if (result.mode !== "verification") return;
+
+    // LLM 应收到 v3 的全部 2 条 pending（v2 针对 v1 的 resolved 不应影响这里）
+    const userPrompt = callSpy.mock.calls[0][0].user;
+    expect(userPrompt).toContain("new-issue-X");
+    expect(userPrompt).toContain("new-issue-Y");
+
+    // resolvedCount=0（v3 的两条都未解决）
+    expect(result.verificationReport.resolvedCount).toBe(0);
+    expect(result.verificationReport.remainingCount).toBe(2);
+  });
+});

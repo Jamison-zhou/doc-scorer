@@ -184,41 +184,54 @@ export async function runVerificationPipeline(
     return { mode: "fallback", reason: `prevRun.status=${prevRun.status}` };
   }
 
-  // v1 = 链的末端
-  const v1Run = prevChain[prevChain.length - 1];
-
-  // S3: v1 没有 holistic_report
-  if (!v1Run.holistic_report) {
+  // A3: walkChain 语义升级 —— 找链上"最近一个有 holistic_report 的 run"作 effective baseline。
+  //
+  // 为什么不直接取末端（v1）？
+  //   - 普通 v1:              holistic_report ≠ null  ✓  baseline
+  //   - v2 verification:      holistic_report = null   ✗  跳过
+  //   - v3 force_full_review: holistic_report ≠ null  ✓  新 baseline（比 v1 更近）
+  //   - v4 verification of v3:应当用 v3 而非 v1 作 baseline
+  //
+  // 向后兼容保证：
+  //   没有 force_full_review 的链条上，prevChain[length-1] 就是真 v1，
+  //   baselineIdx === length-1，新逻辑等价于旧逻辑。
+  const baselineIdx = prevChain.findIndex((r) => r.holistic_report != null);
+  if (baselineIdx === -1) {
     console.warn(
-      `[detectionWorker] verification mode unavailable for run=${currentRunId} reason=v1 holistic_report is null, falling back to baseline`,
+      `[detectionWorker] verification mode unavailable for run=${currentRunId} reason=no baseline run with holistic_report in chain, falling back to baseline`,
     );
-    return { mode: "fallback", reason: "v1 holistic_report is null" };
+    return { mode: "fallback", reason: "no baseline run with holistic_report in chain" };
   }
+  const baselineRun = prevChain[baselineIdx];
 
-  // S3: prevRun 本身（作为直接前序）也需要 holistic_report 或 verification_report，
-  //     但更关键的是 v1 有 holistic_report（已检）
-
-  // ---- Step 3: 展开 v1 issues ----
-  const v1HolisticReport = v1Run.holistic_report as unknown as HolisticReviewReport;
-  const v1AllIssues = flattenHolisticIssues(v1HolisticReport);
+  // ---- Step 3: 展开 baseline issues ----
+  const baselineHolisticReport = baselineRun.holistic_report as unknown as HolisticReviewReport;
+  const baselineAllIssues = flattenHolisticIssues(baselineHolisticReport);
 
   // S3: pendingIssues 为空
-  if (v1AllIssues.length === 0) {
+  if (baselineAllIssues.length === 0) {
     console.warn(
       `[detectionWorker] verification mode unavailable for run=${currentRunId} reason=v1 has 0 issues, falling back to baseline`,
     );
     return { mode: "fallback", reason: "v1 has 0 issues" };
   }
 
-  // ---- Step 4: 累积 cumulativeResolved（中间版本已 resolved 的 issueRef） ----
-  // prevChain[0] = 直接前序 run，prevChain[1..end] = 更早的版本
-  // 注意：v1 本身不计入（它没有 verification_report），其他中间 run 都计入
+  // ---- Step 4: 累积 cumulativeResolved（baseline 之前的 verification 版本已 resolved 的 issueRef） ----
+  //
+  // A3: 范围缩窄 —— 只累加 prevChain[0..baselineIdx-1] 的 verification_report.resolved。
+  //   理由：baselineIdx 之后的 run 是针对更早 baseline 的 verification，与当前 baseline 无关。
+  //
+  //   示例：v1(baseline) → v2(verif) → v3(force_full=新baseline) → v4(verif of v3)
+  //     prevChain for v4 = [v3, v2, v1]，baselineIdx = 0（v3 有 holistic_report）
+  //     cumulativeResolved 范围 = prevChain[0..(-1)] = 空（v3 本身就是 baseline，没有"之前的 verif"）
+  //     v4 只用 v3 的 issues 做 pending，不会混入 v2 针对 v1 的 resolved 集合 ✓
+  //
+  //   向后兼容：没有 force_full_review 时 baselineIdx = chain.length-1，
+  //     范围 = prevChain[0..length-2]，等价于旧的 for i < length-1 逻辑 ✓
   const cumulativeResolved = new Set<string>();
 
-  // prevChain[0] 是直接前序（可能是 v2、v3 等），需要把它到 v2 之间所有 verification_report 里
-  // resolved 的 issueRef 都加进去，但不包括 v1（chain 末端）
-  for (let i = 0; i < prevChain.length - 1; i++) {
-    // prevChain[i] 是中间版本（v(N-1)...v2），不是 v1
+  for (let i = 0; i < baselineIdx; i++) {
+    // prevChain[i] 是 baseline 之前的中间版本（verification run）
     const midRun = prevChain[i];
     if (midRun.verification_report) {
       const vr = midRun.verification_report as unknown as VerificationReport;
@@ -233,7 +246,7 @@ export async function runVerificationPipeline(
   }
 
   // ---- Step 5: 计算 pendingIssues ----
-  const pendingIssues: PendingIssue[] = v1AllIssues.filter(
+  const pendingIssues: PendingIssue[] = baselineAllIssues.filter(
     (i) => !cumulativeResolved.has(i.issueRef),
   );
 
@@ -258,23 +271,23 @@ export async function runVerificationPipeline(
   }
 
   // ---- Step 7: 评分计算 ----
-  // 从 v1 run 读取 score_breakdown + issue counts
-  const v1Breakdown = v1Run.score_breakdown as unknown as ScoreBreakdown | null;
+  // 从 baselineRun 读取 score_breakdown + issue counts
+  const baselineBreakdown = baselineRun.score_breakdown as unknown as ScoreBreakdown | null;
 
-  if (!v1Breakdown) {
-    // v1 没有评分（非常旧的数据），无法做相对评分，降级
+  if (!baselineBreakdown) {
+    // baseline 没有评分（非常旧的数据），无法做相对评分，降级
     console.warn(
       `[detectionWorker] verification mode unavailable for run=${currentRunId} reason=v1 has no score_breakdown, falling back to baseline`,
     );
     return { mode: "fallback", reason: "v1 has no score_breakdown" };
   }
 
-  // 解析 v1 issue counts
-  // 优先用 v1Run 的 high_count/mid_count/low_count 列（扁平 meta 字段）
+  // 解析 baseline issue counts
+  // 优先用 baselineRun 的 high_count/mid_count/low_count 列（扁平 meta 字段）
   // 这些在 worker Step 8 落库时已写，更可靠
-  const v1HighCount = v1Run.high_count ?? 0;
-  const v1MidCount = v1Run.mid_count ?? 0;
-  const v1LowCount = v1Run.low_count ?? 0;
+  const baselineHighCount = baselineRun.high_count ?? 0;
+  const baselineMidCount = baselineRun.mid_count ?? 0;
+  const baselineLowCount = baselineRun.low_count ?? 0;
 
   const resolvedHigh = verificationReport.issues.filter(
     (i) => i.status === "resolved" && i.severity === "high",
@@ -287,10 +300,10 @@ export async function runVerificationPipeline(
   ).length;
 
   const scoreBreakdown = computeVerificationScore({
-    v1Breakdown,
-    v1HighCount,
-    v1MidCount,
-    v1LowCount,
+    v1Breakdown: baselineBreakdown,
+    v1HighCount: baselineHighCount,
+    v1MidCount: baselineMidCount,
+    v1LowCount: baselineLowCount,
     resolvedHigh,
     resolvedMid,
     resolvedLow,
