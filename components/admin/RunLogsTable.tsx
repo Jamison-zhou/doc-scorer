@@ -34,6 +34,11 @@ interface RunRow {
   tokens_input: number | null;
   tokens_output: number | null;
   error_message: string | null;
+  // 版本号 / 模式 / 评分 — 同步主页历史列表角标
+  version_number?: number | null;
+  verification_report?: boolean | null;
+  score?: number | null;
+  grade?: string | null;
 }
 
 interface Stats {
@@ -379,7 +384,46 @@ function RunRowView({ run }: { run: RunRow }) {
         <StatusBadge s={run.status} />
       </td>
       <td>
-        <Sev3 h={run.high_count} m={run.mid_count} l={run.low_count} />
+        <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+          <Sev3 h={run.high_count} m={run.mid_count} l={run.low_count} />
+          {/* 版本号 chip: 仅 v2+ 显示 */}
+          {run.version_number != null && run.version_number > 1 && (
+            <span
+              className="mono"
+              style={{
+                fontSize: 10,
+                padding: "1px 5px",
+                borderRadius: 3,
+                border: "1px solid var(--line)",
+                color: "var(--ink-3)",
+                letterSpacing: 0,
+                lineHeight: 1.6,
+              }}
+            >
+              v{run.version_number}
+            </span>
+          )}
+          {/* 模式 badge: 仅修订验证显示 */}
+          {run.verification_report && (
+            <span className="at-tag at-tag-ok" style={{ fontSize: 10, padding: "1px 5px" }}>
+              修订验证
+            </span>
+          )}
+          {/* 评分 chip: grade + score */}
+          {run.grade && run.score != null && (
+            <span
+              className={`at-tag ${
+                run.grade === "A" ? "at-tag-ok"
+                : run.grade === "B" ? "at-tag-accent"
+                : run.grade === "C" ? "at-tag-mid"
+                : "at-tag-fail"
+              }`}
+              style={{ fontSize: 10, padding: "1px 5px", letterSpacing: 0 }}
+            >
+              {run.grade} · {run.score}
+            </span>
+          )}
+        </div>
       </td>
       <td>
         <span className="numcell">{fmtDuration(run.started_at, run.completed_at)}</span>
@@ -430,7 +474,7 @@ function StatusBadge({ s }: { s: string }) {
 }
 
 function exportCsv(rows: RunRow[]): void {
-  const header = ["id", "started_at", "completed_at", "user", "email", "filename", "status", "high", "mid", "low", "llm_calls", "tokens_in", "tokens_out", "error"];
+  const header = ["id", "started_at", "completed_at", "user", "email", "filename", "status", "high", "mid", "low", "llm_calls", "tokens_in", "tokens_out", "error", "version", "mode", "grade", "score"];
   const lines = [header.join(",")];
   for (const r of rows) {
     lines.push([
@@ -448,6 +492,10 @@ function exportCsv(rows: RunRow[]): void {
       r.tokens_input ?? "",
       r.tokens_output ?? "",
       `"${(r.error_message ?? "").replace(/"/g, '""')}"`,
+      r.version_number ?? "",
+      r.verification_report ? "verification" : "baseline",
+      r.grade ?? "",
+      r.score ?? "",
     ].join(","));
   }
   const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });

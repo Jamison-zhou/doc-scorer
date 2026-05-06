@@ -25,6 +25,8 @@ export default async function RunLogsPage() {
       user: { select: { id: true, name: true, email: true } },
       file: { select: { id: true, filename: true } },
     },
+    // 版本号 / 模式 / 评分字段
+    // (select 不能与 include 同用 — 直接访问 r.xxx 即可)
   });
 
   // 序列化(Date → string)给 client
@@ -44,6 +46,11 @@ export default async function RunLogsPage() {
     tokens_input: r.total_tokens_input,
     tokens_output: r.total_tokens_output,
     error_message: r.error_message,
+    // 版本号 / 模式 / 评分 — 同步主页历史列表角标
+    version_number: r.version_number,
+    verification_report: r.verification_report ? true : false, // 仅传布尔，不序列化大 JSON
+    score: r.score,
+    grade: r.grade,
   }));
 
   return <RunLogsTable initial={initial} />;
