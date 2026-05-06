@@ -27,6 +27,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 
@@ -124,7 +125,6 @@ export async function POST(req: NextRequest): Promise<Response> {
 /** 8 位随机密码 (字母 + 数字),sufficient for one-time initial。 */
 function generateInitialPassword(): string {
   const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let s = "";
-  for (let i = 0; i < 8; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
+  const bytes = randomBytes(8);
+  return Array.from(bytes).map(b => chars[b % chars.length]).join("");
 }

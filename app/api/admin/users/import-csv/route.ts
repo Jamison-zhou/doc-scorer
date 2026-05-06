@@ -18,6 +18,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import { parseUserCsv, type CsvUserRow, type CsvLineError } from "@/lib/platform/csvParser";
@@ -46,6 +47,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const text = await file.text();
   const { rows, errors: parseErrors } = parseUserCsv(text);
+
+  const MAX_CSV_ROWS = 500;
+  if (rows.length > MAX_CSV_ROWS) {
+    return NextResponse.json(
+      { error: "TOO_MANY_ROWS", message: `CSV 最多支持 ${MAX_CSV_ROWS} 行` },
+      { status: 400 }
+    );
+  }
 
   const result: ImportResult = {
     created: 0,
@@ -99,6 +108,7 @@ async function upsertOne(row: CsvUserRow): Promise<boolean> {
       role: row.role,
       daily_quota: row.daily_quota ?? 100,
       password_hash,
+      password_must_change: true,
       is_active: true,
     },
   });
@@ -106,8 +116,7 @@ async function upsertOne(row: CsvUserRow): Promise<boolean> {
 }
 
 function randomPassword(): string {
-  const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let s = "";
-  for (let i = 0; i < 16; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
+  const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&*";
+  const bytes = randomBytes(16);
+  return Array.from(bytes).map(b => chars[b % chars.length]).join("");
 }

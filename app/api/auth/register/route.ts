@@ -172,8 +172,9 @@ export async function POST(req: Request): Promise<Response> {
       }
       return NextResponse.json({ error: "CONFLICT", message: "唯一性冲突" }, { status: 409 });
     }
+    console.error('[register] unexpected error:', e);
     return NextResponse.json(
-      { error: "INTERNAL_ERROR", message: e instanceof Error ? e.message : "注册失败" },
+      { error: "INTERNAL_ERROR", message: "注册失败,请稍后重试" },
       { status: 500 },
     );
   }

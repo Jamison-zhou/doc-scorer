@@ -33,7 +33,11 @@ export async function GET(req: Request): Promise<Response> {
   const cursorParam = url.searchParams.get("cursor");
 
   // cursor 是 created_at ISO 字符串 → 拉比它更早的记录
-  const cursorDate = cursorParam ? new Date(cursorParam) : null;
+  const cursorDate = (() => {
+    if (!cursorParam) return null;
+    const d = new Date(cursorParam);
+    return Number.isNaN(d.getTime()) ? null : d;
+  })();
 
   // 找属于当前用户的 run 关联的 case
   const cases = await db.projectCase.findMany({

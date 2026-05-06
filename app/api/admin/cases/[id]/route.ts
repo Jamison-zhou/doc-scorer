@@ -107,8 +107,13 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       },
     });
     return NextResponse.json({ case: updated });
-  } catch {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  } catch (e) {
+    const err = e as { code?: string };
+    if (err?.code === "P2025") {
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    }
+    console.error('[admin/cases/[id] PATCH] unexpected error:', e);
+    return NextResponse.json({ error: "DB_ERROR", message: "更新失败" }, { status: 500 });
   }
 }
 
@@ -119,7 +124,12 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
   try {
     await db.projectCase.delete({ where: { id } });
     return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  } catch (e) {
+    const err = e as { code?: string };
+    if (err?.code === "P2025") {
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    }
+    console.error('[admin/cases/[id] DELETE] unexpected error:', e);
+    return NextResponse.json({ error: "DB_ERROR", message: "删除失败" }, { status: 500 });
   }
 }

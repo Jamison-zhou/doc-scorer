@@ -37,6 +37,7 @@ type PreflightOk = {
 type PreflightError = {
   ok: false;
   error: string;
+  message?: string;
 };
 
 export async function POST(req: Request): Promise<Response> {
@@ -102,11 +103,9 @@ export async function POST(req: Request): Promise<Response> {
     const parsed = await parseDocument(buf, file.name);
     newText = parsed.text;
   } catch (e) {
+    console.error('[preflight] parseDocument failed:', e);
     return NextResponse.json<PreflightError>(
-      {
-        ok: false,
-        error: `PARSE_FAILED: ${e instanceof Error ? e.message : String(e)}`,
-      },
+      { ok: false, error: "PARSE_FAILED", message: "文件解析失败,请确认是有效的 .docx 文件" },
       { status: 400 },
     );
   }
