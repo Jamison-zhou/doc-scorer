@@ -929,7 +929,7 @@ export function ReportView({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 16 }}>
             <h2 className="at-h2"><em>综合审稿报告</em></h2>
           </div>
-          <HolisticReviewView report={holisticReport} />
+          <HolisticReviewView report={holisticReport} severityFilter={sevFilter} />
         </div>
       )}
 

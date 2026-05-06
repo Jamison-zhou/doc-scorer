@@ -28,6 +28,8 @@ interface Props {
   report: HolisticReviewReport;
   /** 触发跨 tab 跳转: 把 viewMode 切到 document + scroll 到对应 mark */
   onJumpToAnchor?: (issueId: string) => void;
+  /** 严重度过滤: null=全显示, "high"/"mid"/"low"=只显示对应条目 */
+  severityFilter?: "high" | "mid" | "low" | null;
 }
 
 const SEV_COLOR: Record<string, string> = {
@@ -46,8 +48,11 @@ const SEV_LABEL: Record<string, string> = {
   low: "轻微",
 };
 
-export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
+export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: Props) {
   const totalItems = report.themes.reduce((n, t) => n + t.items.length, 0);
+  const filteredTotal = severityFilter
+    ? report.themes.reduce((n, t) => n + t.items.filter((i) => i.severity === severityFilter).length, 0)
+    : totalItems;
   const [copied, setCopied] = React.useState(false);
 
   async function copyReview(): Promise<void> {
@@ -94,7 +99,8 @@ export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
           }}
         >
           💼 这是一份综合审稿报告(AI 通读全文,并综合了规则检测结果)。
-          共 <b>{report.themes.length}</b> 个主题、<b>{totalItems}</b> 条问题。
+          共 <b>{report.themes.length}</b> 个主题、
+          <b>{severityFilter ? `${filteredTotal}/${totalItems}` : totalItems}</b> 条问题。
         </div>
         <button
           type="button"
@@ -108,9 +114,20 @@ export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
 
       {/* 主题分组卡片 */}
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        {report.themes.map((theme, ti) => (
-          <ThemeCard key={ti} theme={theme} onJumpToAnchor={onJumpToAnchor} />
-        ))}
+        {report.themes.map((theme, ti) => {
+          const visibleItems = severityFilter
+            ? theme.items.filter((i) => i.severity === severityFilter)
+            : theme.items;
+          if (visibleItems.length === 0) return null;
+          return (
+            <ThemeCard
+              key={ti}
+              theme={theme}
+              visibleItems={visibleItems}
+              onJumpToAnchor={onJumpToAnchor}
+            />
+          );
+        })}
       </div>
 
       {/* closing 总评 */}
@@ -148,12 +165,15 @@ export function HolisticReviewView({ report, onJumpToAnchor }: Props) {
 
 function ThemeCard({
   theme,
+  visibleItems,
   onJumpToAnchor,
 }: {
   theme: ReviewTheme;
+  /** 过滤后要展示的 items（可能是 theme.items 的子集） */
+  visibleItems: ReviewTheme["items"];
   onJumpToAnchor?: (issueId: string) => void;
 }) {
-  // 该主题下最高 sev 决定卡片左条颜色
+  // 该主题下最高 sev 决定卡片左条颜色（基于全量 items，不随过滤变）
   const maxSev = theme.items.reduce<string>((max, i) => {
     const order: Record<string, number> = { high: 3, mid: 2, low: 1 };
     return (order[i.severity ?? "low"] ?? 0) > (order[max] ?? 0)
@@ -193,11 +213,13 @@ function ThemeCard({
           {theme.title}
         </h3>
         <span className="mono muted-2" style={{ fontSize: 11, marginLeft: "auto" }}>
-          {theme.items.length} 条
+          {visibleItems.length === theme.items.length
+            ? `${theme.items.length} 条`
+            : `${visibleItems.length}/${theme.items.length} 条`}
         </span>
       </header>
       <div style={{ padding: "8px 18px" }}>
-        {theme.items.map((item, ii) => (
+        {visibleItems.map((item, ii) => (
           <ReviewItemRow key={ii} item={item} onJumpToAnchor={onJumpToAnchor} />
         ))}
       </div>
