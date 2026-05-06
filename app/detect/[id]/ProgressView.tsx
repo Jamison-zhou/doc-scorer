@@ -14,12 +14,13 @@ import { Sprig } from "@/components/ui/Sprig";
 const POLL_INTERVAL_MS = 2000;
 
 const STAGE_DURATION_S: Record<string, number> = {
-  queued:      2,
-  extracting: 10,
-  d0_holistic: 20,
-  rewriting:   4,
-  completed:   0,
-  failed:      0,
+  queued:          2,
+  extracting:     10,
+  d0_holistic:    20,
+  d0_verification: 10,
+  rewriting:       4,
+  completed:       0,
+  failed:          0,
 };
 
 interface StepDef {
@@ -29,11 +30,12 @@ interface StepDef {
 }
 
 const STEPS: StepDef[] = [
-  { key: "queued",      label: "排队",     desc: "任务已提交,等待处理…" },
-  { key: "extracting",  label: "抽取需求", desc: "正在解析文档并抽取需求条目…" },
-  { key: "d0_holistic", label: "全文综述", desc: "正在做全文 D0 综述(较慢,约 20 秒)…" },
-  { key: "rewriting",   label: "改写建议", desc: "正在生成数值矛盾的改写建议…" },
-  { key: "completed",   label: "完成",     desc: "检测已完成,正在跳转…" },
+  { key: "queued",          label: "排队",     desc: "任务已提交,等待处理…" },
+  { key: "extracting",      label: "抽取需求", desc: "正在解析文档并抽取需求条目…" },
+  { key: "d0_holistic",     label: "全文综述", desc: "正在做全文 D0 综述(较慢,约 20 秒)…" },
+  { key: "d0_verification", label: "修订验证", desc: "正在核对上版问题是否已修复(较快,约 10 秒)…" },
+  { key: "rewriting",       label: "改写建议", desc: "正在生成数值矛盾的改写建议…" },
+  { key: "completed",       label: "完成",     desc: "检测已完成,正在跳转…" },
 ];
 
 function stageToIndex(stage: string | null | undefined): number {

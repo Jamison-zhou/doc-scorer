@@ -304,7 +304,7 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
                 <span className="mono" style={{ color: "var(--ink-2)" }}>{prevFilename}</span>
               </>
             )}
-            {" · "}完成后自动展开版本对比
+            {" · "}系统将核对上版问题是否已修复
           </span>
         </div>
       )}

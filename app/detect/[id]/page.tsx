@@ -20,12 +20,14 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { ReportView } from "./ReportView";
+import { VerificationReportView } from "./VerificationReportView";
 import { ProgressView } from "./ProgressView";
 import { CompareShell } from "./CompareShell";
 import { SolutionAttachSection } from "@/components/business/SolutionAttachSection";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 import type { ScoreBreakdown } from "@/lib/domain/scoring";
+import type { VerificationReport } from "@/lib/domain/verificationTypes";
 
 export const metadata = {
   title: "检测报告 · doc-scorer",
@@ -56,6 +58,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
       status: true,
       stage: true,
       detection_report: true,
+      verification_report: true,
       extracted_text: true,
       holistic_report: true,
       error_message: true,
@@ -123,6 +126,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
   }
 
   const report = run.detection_report as unknown as DetectionReport | null;
+  const verificationReport = run.verification_report as unknown as VerificationReport | null;
 
   // #C 采纳率:如果有 prev_run_id 就拉上一版的 total_issues 供展示用
   let prevTotalIssues: number | null = null;
@@ -152,6 +156,25 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
         if (run.status === "failed") {
           return <FailedView runId={run.id} errorMessage={run.error_message ?? "未知错误"} />;
         }
+
+        // 验证模式: verification_report 存在时渲染 VerificationReportView
+        if (verificationReport) {
+          return (
+            <VerificationReportView
+              runId={run.id}
+              runVersion={runVersion}
+              completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+              filename={run.file.filename}
+              verificationReport={verificationReport}
+              scoreBreakdown={(run.score_breakdown as unknown as ScoreBreakdown | null) ?? null}
+              runScore={run.score ?? null}
+              runGrade={run.grade ?? null}
+              prevRunId={run.prev_run_id ?? null}
+              adoptionRate={run.adoption_rate ?? null}
+            />
+          );
+        }
+
         if (!report) {
           return <FailedView runId={run.id} errorMessage="报告数据缺失,请联系管理员" />;
         }
@@ -174,7 +197,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               runGrade={run.grade ?? null}
               runBreakdown={(run.score_breakdown as unknown as ScoreBreakdown | null) ?? null}
             />
-            {/* 版本对比: URL compareWith 或 prev_run_id 关联到上一版时显示 */}
+            {/* 版本对比: URL compareWith 或 prev_run_id 关联到上一版时显示 (验证模式下已跳出,不执行到此) */}
             {compareReport && compareRun && (
               <CompareShell
                 currentRunId={run.id}
