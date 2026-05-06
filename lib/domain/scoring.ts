@@ -120,16 +120,22 @@ export function computeVerificationScore(input: VerificationScoreInput): ScoreBr
   const effMid  = Math.max(0, input.v1MidCount  - input.resolvedMid);
   const effLow  = Math.max(0, input.v1LowCount  - input.resolvedLow);
 
-  // S1: ScoreBreakdown.breakdown 里没有直接存 missingFields，从 completenessPenalty 反推。
-  // completenessPenalty = missingFields * 6，整数运算，Math.round 无精度损失。
-  const missingFields = Math.round(input.v1Breakdown.breakdown.completenessPenalty / 6);
+  // D2: 防御旧数据缺 completenessPenalty 字段 → 当 0 处理，避免 Math.round(undefined / 6) = NaN
+  const completenessPenalty = input.v1Breakdown?.breakdown?.completenessPenalty;
+  const missingFields = typeof completenessPenalty === "number" && !Number.isNaN(completenessPenalty)
+    ? Math.round(completenessPenalty / 6)
+    : 0;
+
+  // D2: 防御旧数据缺 N 字段 → 退化为 N=1（与 computeScore 的 densityDisabled 语义一致）
+  const N = input.v1Breakdown?.breakdown?.N;
+  const safeN = typeof N === "number" && !Number.isNaN(N) && N > 0 ? N : 1;
 
   return computeScore({
     high: effHigh,
     mid:  effMid,
     low:  effLow,
-    N:    input.v1Breakdown.breakdown.N,    // 复用 v1 的实际 N（文档结构不变）
-    missingFields,                           // 复用 v1 的完整度（验证模式不重评）
+    N:    safeN,
+    missingFields,
     llmAdjust: input.progressAdjust,
   });
 }
