@@ -24,6 +24,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { CaseCreateModal } from "./CaseCreateModal";
+import { ReviewMode } from "./ReviewMode";
 
 type Outcome = "draft" | "standard" | "custom" | "failed";
 type Source = "auto" | "manual";
@@ -43,6 +44,7 @@ export interface CaseRow {
   has_run: boolean;
   reviewer: { id: string; name: string; email: string | null } | null;
   owner: { id: string; name: string; email: string | null } | null;
+  standard_module: { id: string; name: string } | null;
 }
 
 export interface OutcomeCounts {
@@ -63,8 +65,14 @@ interface ListResp {
     solution_id: string | null; requirement_run_id: string | null;
     reviewer: { id: string; name: string; email: string | null } | null;
     owner: { id: string; name: string; email: string | null } | null;
+    standard_module: { id: string; name: string } | null;
   }>;
   page: number; pageSize: number; total: number; archivedTotal: number;
+}
+
+interface StandardModuleOption {
+  id: string;
+  name: string;
 }
 
 /** 相对时间: "3 天前" 等 */
@@ -125,13 +133,24 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
   const [hasSolution, setHasSolution] = React.useState<"all" | "yes" | "no">(initHasSolution);
   const [showArchived, setShowArchived] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [reviewModeOpen, setReviewModeOpen] = React.useState(false);
+  const [standardModuleId, setStandardModuleId] = React.useState<string | null>(null);
+  const [page, setPage] = React.useState(1);
+
+  // Standard modules list for the filter dropdown
+  const { data: modulesData } = useSWR<{ items: StandardModuleOption[] }>(
+    "/api/admin/standard-modules?active=true",
+    swrFetcher,
+    { revalidateOnFocus: false },
+  );
+  const moduleOptions: StandardModuleOption[] = modulesData?.items ?? [];
 
   React.useEffect(() => {
     const t = setTimeout(() => setSearchDebounced(search.trim()), 250);
     return () => clearTimeout(t);
   }, [search]);
 
-  // #13 筛选变化时同步 URL (replace 不入 history)
+  // #13 筛选变化时同步 URL (replace 不入 history) + 重置 page
   React.useEffect(() => {
     const qs = new URLSearchParams();
     if (outcomeFilter !== "all") qs.set("outcome", outcomeFilter);
@@ -140,8 +159,14 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
     if (showArchived) qs.set("archived", "1");
     const qstr = qs.toString();
     router.replace(qstr ? `?${qstr}` : "?", { scroll: false });
+    setPage(1);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outcomeFilter, searchDebounced, hasSolution, showArchived]);
+
+  // Reset page when standardModuleId changes
+  React.useEffect(() => {
+    setPage(1);
+  }, [standardModuleId]);
 
   // 拼 query
   const qs = new URLSearchParams();
@@ -149,9 +174,17 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
   if (searchDebounced) qs.set("search", searchDebounced);
   if (hasSolution !== "all") qs.set("hasSolution", hasSolution === "yes" ? "true" : "false");
   if (showArchived) qs.set("showArchived", "true");
-  qs.set("pageSize", "100");
+  if (standardModuleId) qs.set("standardModuleId", standardModuleId);
+  qs.set("pageSize", "20");
+  qs.set("page", String(page));
 
-  const isInitial = outcomeFilter === "all" && !searchDebounced && hasSolution === "all" && !showArchived;
+  const isInitial =
+    outcomeFilter === "all" &&
+    !searchDebounced &&
+    hasSolution === "all" &&
+    !showArchived &&
+    !standardModuleId;
+
   const { data, error } = useSWR<ListResp>(
     isInitial ? null : `/api/admin/cases?${qs.toString()}`,
     swrFetcher,
@@ -175,10 +208,12 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
         has_run: r.requirement_run_id !== null,
         reviewer: r.reviewer,
         owner: r.owner,
+        standard_module: r.standard_module ?? null,
       }));
 
   const total = isInitial ? initialTotal : data?.total ?? 0;
   const archivedTotal = isInitial ? initialArchivedTotal : data?.archivedTotal ?? 0;
+  const draftCount = counts.draft;
 
   return (
     <div className="page">
@@ -224,6 +259,16 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
               {showArchived ? "隐藏已归档" : `归档 ${archivedTotal} 条`}
             </button>
           )}
+          {draftCount > 0 && (
+            <button
+              type="button"
+              className="at-btn"
+              onClick={() => setReviewModeOpen(true)}
+              style={{ padding: "8px 16px", fontSize: 13 }}
+            >
+              开始复盘（{draftCount} 条待处理）
+            </button>
+          )}
           <button
             type="button"
             className="at-btn at-btn-solid"
@@ -251,6 +296,20 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
           </button>
         ))}
         <span style={{ flex: 1 }} />
+        {/* Standard module filter */}
+        {moduleOptions.length > 0 && (
+          <select
+            className="at-input"
+            value={standardModuleId ?? ""}
+            onChange={(e) => setStandardModuleId(e.target.value || null)}
+            style={{ fontSize: 12.5, padding: "7px 10px" }}
+          >
+            <option value="">全部模块</option>
+            {moduleOptions.map((m) => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </select>
+        )}
         <div style={{ display: "flex", gap: 6 }}>
           {(["all", "yes", "no"] as const).map((v) => (
             <button
@@ -350,7 +409,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
                   fontSize: 14, lineHeight: 1.5, color: "var(--ink-2)",
                   borderLeft: "2px solid var(--line-2)", paddingLeft: 12,
                 }}>
-                  「{r.client_name ?? "—"}{r.industry_tag ? ` · ${r.industry_tag}` : ""}」
+                  「{r.client_name ?? "—"}」
                 </div>
                 <div style={{ flex: 1 }} />
                 <footer style={{
@@ -377,13 +436,55 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
                     </div>
                   </div>
                 </footer>
+                {r.standard_module && (
+                  <span
+                    className="mono"
+                    style={{
+                      fontSize: 10,
+                      color: "var(--sage)",
+                      border: "1px solid var(--sage)",
+                      borderRadius: 3,
+                      padding: "1px 5px",
+                      alignSelf: "flex-start",
+                    }}
+                  >
+                    {r.standard_module.name}
+                  </span>
+                )}
               </article>
             );
           })}
         </section>
       )}
 
-      {!isInitial && data && (
+      {/* Pagination */}
+      {!isInitial && data && data.total > 20 && (
+        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 16 }}>
+          <button
+            type="button"
+            className="at-btn"
+            disabled={page === 1}
+            onClick={() => setPage((p) => p - 1)}
+            style={{ padding: "6px 14px", fontSize: 12 }}
+          >
+            ← 上一页
+          </button>
+          <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)", alignSelf: "center" }}>
+            第 {page} 页 / 共 {Math.ceil(data.total / 20)} 页
+          </span>
+          <button
+            type="button"
+            className="at-btn"
+            disabled={page * 20 >= data.total}
+            onClick={() => setPage((p) => p + 1)}
+            style={{ padding: "6px 14px", fontSize: 12 }}
+          >
+            下一页 →
+          </button>
+        </div>
+      )}
+
+      {!isInitial && data && data.total <= 20 && (
         <div className="mono" style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
           匹配 {data.total} 条,显示前 {items.length} 条
         </div>
@@ -400,6 +501,16 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
           onCreated={(caseId) => {
             setCreateOpen(false);
             window.location.href = `/admin/cases/${caseId}`;
+          }}
+        />
+      )}
+      {reviewModeOpen && (
+        <ReviewMode
+          onClose={(didSave) => {
+            setReviewModeOpen(false);
+            if (didSave) {
+              router.refresh();
+            }
           }}
         />
       )}

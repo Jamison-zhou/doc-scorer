@@ -41,6 +41,7 @@ export default async function AdminCasesPage() {
         requirement_run_id: true,
         reviewer: { select: { id: true, name: true, email: true } },
         owner: { select: { id: true, name: true, email: true } },
+        standard_module: { select: { id: true, name: true } },
       },
     }),
     db.projectCase.groupBy({ by: ["outcome"], where: { archived_at: null }, _count: { _all: true } }),
@@ -66,6 +67,7 @@ export default async function AdminCasesPage() {
     has_run: r.requirement_run_id !== null,
     reviewer: r.reviewer,
     owner: r.owner,
+    standard_module: r.standard_module ?? null,
   }));
 
   return <CaseList initial={initial} initialTotal={total} counts={counts} initialArchivedTotal={archivedTotal} />;
