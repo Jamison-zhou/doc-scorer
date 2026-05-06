@@ -363,6 +363,8 @@ model ProjectCase {
   owner_id           String?   // 案例的负责人 (默认 = creator, 可改)
   last_accessed_at   DateTime? // 最后访问时间 (admin 翻看更新)
   archived_at        DateTime? // 归档时间 (6 个月未访问自动归档,可手动恢复)
+  standard_module_id  String?
+  standard_module     StandardModule? @relation(name: "CaseStandardModule", fields: [standard_module_id], references: [id], onDelete: SetNull)
   source             CaseSource  @default(auto)
   // P5: B 级需求清单 (PM 拆完丢云效用),手动按钮触发,内置 v3.0 提示词跑 LLM
   requirements_breakdown    Json?
@@ -447,6 +449,7 @@ model StandardModule {
   usage_count  Int       @default(0)  // 引用次数 (跨 case 聚合, 后续 worker 维护)
   last_used_at DateTime? // 最后被引用的时间
   archived_at  DateTime?
+  cases  ProjectCase[] @relation(name: "CaseStandardModule")
 
   candidate PatternCandidate? // 反向 1:1
   owner     User?             @relation(name: "OwnedModules", fields: [owner_id], references: [id])
