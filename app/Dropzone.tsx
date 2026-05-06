@@ -9,10 +9,14 @@
  *  3. 每 2s GET /api/detect/{id} 轮询
  *  4. completed → router.push(/detect/{id});failed → 显示 + 重试
  *
+ * 注:报告页 SSR 自动从 run.prev_run_id 兜底展开版本对比,
+ *    所以这里跳转不再需要带 ?compareWith=… 参数。
+ *
  * 视觉:Atelier .at-btn / .at-card token,嵌在首页上传卡片内。
  */
 
 import * as React from "react";
+import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -62,7 +66,7 @@ interface DropzoneProps {
   prevFilename?: string;
 }
 
-export function Dropzone({ prevRunId, prevFilename }: DropzoneProps = {}) {
+function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   // URL ?prev=<id> 兜底 (Server 端没传 prevRunId 时, client 自己读 query)
@@ -109,14 +113,18 @@ export function Dropzone({ prevRunId, prevFilename }: DropzoneProps = {}) {
     if (effectivePrev) formData.append("prev_run_id", effectivePrev);
     try {
       const res = await fetch("/api/detect", { method: "POST", body: formData });
-      const json = await res.json();
+      const json = await res.json() as {
+        runId?: string;
+        error?: string;
+        message?: string;
+      };
       if (!res.ok) {
         const msg = mapApiError(json);
         setPhase({ kind: "selected", file });
         setErrorHint(msg);
         return;
       }
-      setPhase({ kind: "queued", runId: json.runId, filename: file.name });
+      setPhase({ kind: "queued", runId: json.runId as string, filename: file.name });
     } catch (err) {
       setPhase({ kind: "selected", file });
       setErrorHint(err instanceof Error ? err.message : "网络异常,请重试");
@@ -136,11 +144,8 @@ export function Dropzone({ prevRunId, prevFilename }: DropzoneProps = {}) {
         const json = await res.json();
         if (json.status === "completed") {
           stopped = true;
-          // 修订版上传 → 跳报告页时带 ?compareWith=<上一稿>, ReportView 自动展开 CompareShell
-          const target = effectivePrev
-            ? `/detect/${runId}?compareWith=${encodeURIComponent(effectivePrev)}`
-            : `/detect/${runId}`;
-          router.push(target);
+          // 直接跳报告页;若是修订版,SSR 自动从 run.prev_run_id 兜底展开版本对比
+          router.push(`/detect/${runId}`);
           return;
         }
         if (json.status === "failed") {
@@ -405,6 +410,20 @@ export function Dropzone({ prevRunId, prevFilename }: DropzoneProps = {}) {
         </div>
       )}
     </div>
+  );
+}
+
+export function Dropzone(props: DropzoneProps = {}) {
+  return (
+    <Suspense
+      fallback={
+        <p className="mono" style={{ margin: 0, fontSize: 12, color: "var(--ink-3)" }}>
+          加载上传…
+        </p>
+      }
+    >
+      <DropzoneInner {...props} />
+    </Suspense>
   );
 }
 
