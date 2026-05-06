@@ -228,6 +228,8 @@ model DetectionRun {
   score             Int?    // 0-100, null 表示尚未算分
   grade             String? // "A"|"B"|"C"|"D", null 表示 D0 失败
   score_breakdown   Json?   // ScoreBreakdown JSON, 见 lib/domain/scoring.ts
+  verification_report Json? // VerificationReport JSON；只有 verification 模式的 run 才写
+  force_full_review Boolean @default(false) // true = 强制 baseline 模式（UI "重新评审"按钮后续用）
 
   user       User            @relation(fields: [user_id], references: [id])
   file       UploadedFile    @relation(fields: [file_id], references: [id])
