@@ -60,12 +60,16 @@ function round1(w: number): number {
  *
  * w ≤ 2  → 100 - w*3          (0→100, 2→94)
  * w ≤ 8  → 94 - (w-2)*4       (8→70)
- * w > 8  → max(0, 70-(w-8)*5) (15→35, 22→0)
+ * w > 8  → max(0, 70-(w-8)*3) (15→49, 22→28, 30→4, 36→0 边缘)
+ *
+ * 后段斜率 5→3 (2026-05-06): 真实 docx 跑出 WDD=36 → 0/D 触底,
+ * UX 失去梯度。改成 3 后灾难文档保留差异 (WDD=36 给 ~0, WDD=22 给 28),
+ * 仍然 D 级 (<60) 但用户能看到"很差"和"极差"的区别。
  */
 export function mapWDD(w: number): number {
   if (w <= 2) return 100 - w * 3;
   if (w <= 8) return 94 - (w - 2) * 4;
-  return Math.max(0, 70 - (w - 8) * 5);
+  return Math.max(0, 70 - (w - 8) * 3);
 }
 
 /**

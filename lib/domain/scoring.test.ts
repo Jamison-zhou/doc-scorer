@@ -94,8 +94,16 @@ describe("mapWDD — 分段线性映射边界", () => {
     expect(mapWDD(8)).toBe(70);
   });
 
-  it("mapWDD(22) === 0", () => {
-    expect(mapWDD(22)).toBe(0);
+  it("mapWDD(15) === 49 (后段 ×3 斜率, 灾难仍保留梯度)", () => {
+    expect(mapWDD(15)).toBe(49);
+  });
+
+  it("mapWDD(22) === 28 (新斜率下不再归零)", () => {
+    expect(mapWDD(22)).toBe(28);
+  });
+
+  it("mapWDD(32) === 0 (新零边界 ≈ 31.33)", () => {
+    expect(mapWDD(32)).toBe(0);
   });
 
   it("mapWDD(100) === 0 (超大值不出负数)", () => {
