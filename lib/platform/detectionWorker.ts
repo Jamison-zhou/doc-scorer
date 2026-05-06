@@ -169,42 +169,44 @@ export async function processDetectionJob(
       _sum: { tokens_input: true, tokens_output: true },
     });
 
-    // Step 8a:#C 采纳率 — 优先用 client 显式 prev_run_id (API 创建 run 时已写入),
-    //                    fallback 同 user + 同 filename 自动匹配
-    const explicitPrev = await db.detectionRun.findUnique({
+    // Step 8a:修订链路解析 — 单一真相源 prev_run_id。
+    //   优先级:client 显式 prev_run_id (API 创建 run 时已写入) > 同 user + 同 filename 兜底。
+    //   关键:链路解析 与 采纳率计算 完全解耦 — 即使采纳率算失败,prev_run_id /
+    //        version_number 也照常落库,保证修订链不断。
+    const currentRow = await db.detectionRun.findUnique({
       where: { id: job.runId },
       select: { prev_run_id: true },
     });
-    let prevRunResult:
-      | { id: string; detection_report: unknown }
+    let prevRun:
+      | { id: string; detection_report: unknown; version_number: number }
       | null = null;
 
-    if (explicitPrev?.prev_run_id) {
-      // 显式 prev — 直接拉对应 run 的 detection_report
+    if (currentRow?.prev_run_id) {
+      // 显式 prev — 拉 detection_report (用于采纳率) + version_number (用于本 run 链增 1)
       const ep = await db.detectionRun.findUnique({
-        where: { id: explicitPrev.prev_run_id },
-        select: { id: true, detection_report: true },
+        where: { id: currentRow.prev_run_id },
+        select: { id: true, detection_report: true, version_number: true },
       });
-      if (ep?.detection_report) prevRunResult = ep;
+      if (ep) prevRun = ep;
     }
-    if (!prevRunResult) {
-      // fallback: 同 filename 匹配 (兼容老链路, 用户从 history 直接拖文件不带 prev 参数)
-      prevRunResult = await findPrevCompletedRun(job.userId, file.filename, job.runId);
+    if (!prevRun) {
+      // fallback: 同 user + 同 filename 自动匹配 (兼容用户直接重传不点"提交新版本")
+      prevRun = await findPrevCompletedRun(job.userId, file.filename, job.runId);
     }
 
+    // 采纳率计算 (best-effort,失败不影响 prev_run_id / version_number 写入)
     let adoptionRate: number | null = null;
-    let prevRunId: string | null = null;
-
-    if (prevRunResult && prevRunResult.detection_report) {
+    if (prevRun?.detection_report) {
       try {
-        const prevReport = prevRunResult.detection_report as unknown as DetectionReport;
+        const prevReport = prevRun.detection_report as unknown as DetectionReport;
         adoptionRate = computeAdoptionRate(prevReport, report);
-        prevRunId = prevRunResult.id;
       } catch (e) {
-        // 采纳率计算失败不阻断主流程
         console.warn(`[detectionWorker] adoption_rate compute failed for run=${job.runId}:`, e);
       }
     }
+
+    // 修订链版本号:首版 1,后续 = prev.version_number + 1
+    const versionNumber = prevRun ? prevRun.version_number + 1 : 1;
 
     // Step 8:running → completed,写扁平 meta 字段
     // D0 综述是主舞台,优先用 D0 的 severity 统计覆盖 D1 的规则计数
@@ -319,8 +321,9 @@ export async function processDetectionJob(
         ...(holisticReport
           ? { holistic_report: holisticReport as unknown as object }
           : {}),
-        // #C 采纳率追踪
-        ...(prevRunId !== null ? { prev_run_id: prevRunId } : {}),
+        // 修订链路:prev_run_id + version_number 与采纳率解耦,即使采纳率算失败也写
+        ...(prevRun ? { prev_run_id: prevRun.id } : {}),
+        version_number: versionNumber,
         ...(adoptionRate !== null ? { adoption_rate: adoptionRate } : {}),
         // Step 8b: 评分结果写入三新列
         // D0 失败时不写 grade（没 LLM 综述，等级无意义），仅写 score + score_breakdown
@@ -438,14 +441,16 @@ export async function processDetectionJob(
 }
 
 /**
- * #C 查找同 user + 同 filename 的最近一次 completed run (排除当前 run)。
- * 用于计算采纳率。
+ * 查找同 user + 同 filename 的最近一次 completed run (排除当前 run)。
+ * 用于:
+ *   1. 采纳率计算 (detection_report)
+ *   2. 修订链版本号递增 (version_number)
  */
 async function findPrevCompletedRun(
   userId: string,
   filename: string,
   currentRunId: string,
-): Promise<{ id: string; detection_report: unknown } | null> {
+): Promise<{ id: string; detection_report: unknown; version_number: number } | null> {
   const prev = await db.detectionRun.findFirst({
     where: {
       user_id: userId,
@@ -454,7 +459,7 @@ async function findPrevCompletedRun(
       file: { filename },
     },
     orderBy: { completed_at: "desc" },
-    select: { id: true, detection_report: true },
+    select: { id: true, detection_report: true, version_number: true },
   });
   return prev ?? null;
 }
