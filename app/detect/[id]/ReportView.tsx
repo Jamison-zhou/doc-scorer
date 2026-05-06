@@ -870,15 +870,18 @@ export function ReportView({
                   className={`at-tag at-tag-${sev}`}
                   style={{
                     cursor: "pointer",
-                    opacity: !noFilter && !active ? 0.35 : 1,
-                    outline: active ? `2px solid currentColor` : "none",
-                    outlineOffset: 2,
-                    transition: "opacity 150ms, outline 150ms",
+                    opacity: !noFilter && !active ? 0.28 : 1,
+                    boxShadow: active
+                      ? "inset 0 0 0 2px rgba(0,0,0,0.45)"
+                      : "none",
+                    fontWeight: active ? 700 : undefined,
+                    letterSpacing: active ? "-0.01em" : undefined,
+                    transition: "opacity 150ms, box-shadow 150ms, font-weight 100ms",
                     border: "none",
                   }}
                   title={active ? `取消「${SEV_LABEL[sev]}」` : `添加「${SEV_LABEL[sev]}」到过滤`}
                 >
-                  {SEV_LABEL[sev]} {count}
+                  {active ? "✓ " : ""}{SEV_LABEL[sev]} {count}
                 </button>
               );
             })}
