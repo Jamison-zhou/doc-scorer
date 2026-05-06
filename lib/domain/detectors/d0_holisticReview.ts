@@ -61,6 +61,16 @@ export interface HolisticReviewReport {
   /** adjustment 的一句话理由 (< 30 字) */
   adjustment_reason?: string;
   /**
+   * 文档中识别到的独立需求条目数 (≥ 0)。
+   * 这是评分公式 WDD = penalty / N 的分母。LLM 必须显式输出, 不要让前端从 theme 标题
+   * 用正则猜 — 历史回归证明 7/12 case 正则匹配失败导致 N=1 把分数全压成 D。
+   *
+   * 计数规则: 只数"具体业务功能 / 报表 / 流程"这类需求, 不要算
+   * "基础信息缺失" / "技术与交付风险" / "跨需求全局问题" 这种元主题。
+   * 例: 一份"打卡时间统计 / 考勤班次 / 餐次报表 / 转卡 / 组织赋值"的 docx → 5。
+   */
+  requirement_count?: number;
+  /**
    * @deprecated 旧字段, 保留向后兼容。新评分由 lib/domain/scoring.ts computeScore() 计算。
    * LLM 如果输出了 score 字段 (0-100),由 scoreToGrade 转换成等级
    */
@@ -108,7 +118,8 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
   "closing": "主要失分项: A、B、C。建议依次解决: 1. xxx 2. xxx 3. xxx",
   "completeness_gaps": [],
   "adjustment": 0,
-  "adjustment_reason": ""
+  "adjustment_reason": "",
+  "requirement_count": 5
 }
 
 # 主题分组规则 (重要 — 严格遵守)
@@ -166,13 +177,24 @@ const D0_SYSTEM_PROMPT = `你是一名挑剔的产品经理 + 售前老司机, �
 - 不要硬塞主题, 该 4 类就 4 类
 - 不要 markdown 输出 — 输出**严格 JSON** (顶层 themes/closing), 包在 \`\`\`json 块外
 
-此外, 必须额外输出三个 JSON 字段:
+此外, 必须额外输出**四个**结构化 JSON 字段 (评分系统强依赖, 缺一不可):
+
+- requirement_count: 整数, **必填且 ≥ 1** (除非文档完全没有任何业务需求)
+  这是文档中识别到的"独立业务需求"数量, 用来算评分公式的分母。
+  **计数规则** (严格遵守):
+  - 只数 "具体业务功能 / 报表 / 流程 / 模块" 这类真实需求
+  - **不要**算这些元主题: "基础信息缺失" / "技术与交付风险" / "跨需求/全局问题" / "商业风险"
+  - 例 1: 一份 docx 写了 "打卡时间统计 / 考勤班次 / 餐次报表 / 转卡 / 组织赋值" 5 个功能 → requirement_count = 5
+  - 例 2: 一份 docx 只写了 "用户登录" 一个功能 → requirement_count = 1
+  - 例 3: 一份完全没有具体功能描述、只有公司介绍的 docx → requirement_count = 0
+  **重要**: 即便你的 themes 标题没用 "需求 N:" 前缀, 也必须按上述规则数清楚。
+  历史回归发现: theme 标题不规范导致前端正则匹配失败, 评分被压成 D — 这个字段就是修这个 bug 的。
 
 - completeness_gaps: 数组, 列出文档**完全缺失**的字段名
   必须从 ["项目背景", "干系人", "需求清单"] 中选, 凑不上的不要硬塞别的字段名
   - 项目背景: 客户为什么要这个项目 / 业务问题描述
   - 干系人: 客户方对接人 + 我方对接人 (PM/销售/技术)
-  - 需求清单: 至少有 1 条 "需求 N: ..." 主题
+  - 需求清单: 至少有 1 条具体业务需求 (即 requirement_count ≥ 1)
 
 - adjustment: 整数, 范围 -5 到 +5
   对公式给出的基础分做小幅调整。-5 表示"虽然 issue 不多但通篇空洞,我直觉应该扣更多",
@@ -242,7 +264,8 @@ const D0_FEW_SHOT = `
   "closing": "主要失分项: 术语含义反转、报表数量矛盾、工作量空白。建议依次解决: 1. 统一「AB减」定义并改写全部引用 2. 明确报表数量及联动关系 3. 补填工作量上限和费用区间",
   "completeness_gaps": ["干系人"],
   "adjustment": -2,
-  "adjustment_reason": "全文结构松散, 多处章节只有标题没有实质内容"
+  "adjustment_reason": "全文结构松散, 多处章节只有标题没有实质内容",
+  "requirement_count": 9
 }
 
 (以上是输出示例, 不要照抄措辞。请基于真实输入文档独立分析, 但保持锐利风格 + JSON 严格结构。)`;

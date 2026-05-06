@@ -246,10 +246,39 @@ export async function processDetectionJob(
     // 评分计算失败时 fail-safe: console.warn 后跳过, score/grade/score_breakdown 留 null
     let scoreResult: ScoreBreakdown | null = null;
     try {
+      // N 检测多级 fallback (历史回归发现 7/12 case 单纯靠正则匹配失败 → N=0):
+      //   1. 优先用 LLM 显式输出的 requirement_count (≥1)
+      //   2. fallback 1: theme 标题正则匹配 "需求 N:" (老链路兼容, 偶尔命中)
+      //   3. fallback 2: themes.length - 2 (假设其中 ~2 个是 "基础信息" + "全局风险" 元主题)
+      //   4. 最后: 0 (走 scoring.ts 的 densityDisabled 逻辑, 即 N=1, 标 banner)
       const REQ_THEME_RE = /需求\s*(\d+)\s*[：:]\s*(.+)/;
-      const N = holisticReport
-        ? holisticReport.themes.filter((t) => REQ_THEME_RE.test(t.title)).length
-        : 0;
+
+      let N = 0;
+      let nSource: "llm" | "regex" | "estimate" | "fallback" = "fallback";
+
+      if (holisticReport) {
+        const explicitCount = holisticReport.requirement_count;
+        if (typeof explicitCount === "number" && Number.isFinite(explicitCount) && explicitCount >= 1) {
+          N = Math.floor(explicitCount);
+          nSource = "llm";
+        } else {
+          const regexCount = holisticReport.themes.filter((t) => REQ_THEME_RE.test(t.title)).length;
+          if (regexCount >= 1) {
+            N = regexCount;
+            nSource = "regex";
+          } else {
+            const estimate = holisticReport.themes.length - 2;
+            if (estimate >= 1) {
+              N = estimate;
+              nSource = "estimate";
+            }
+          }
+        }
+      }
+
+      // eslint-disable-next-line no-console
+      console.log(`[detectionWorker] run=${job.runId} N=${N} (source=${nSource}, themes=${holisticReport?.themes.length ?? 0}, requirement_count=${holisticReport?.requirement_count ?? "n/a"})`);
+
       const VALID_FIELDS = new Set(["项目背景", "干系人", "需求清单"]);
       const missingFields = holisticReport?.completeness_gaps
         ? holisticReport.completeness_gaps.filter((f) => VALID_FIELDS.has(f)).length

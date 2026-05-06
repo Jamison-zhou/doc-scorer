@@ -43,21 +43,37 @@ interface RunData {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+// 跟 detectionWorker.ts 同步: 4 级 fallback (LLM > regex > themes-2 > 0)
 function extractN(holistic: unknown): number {
   if (!holistic || typeof holistic !== "object") return 0;
   const h = holistic as Record<string, unknown>;
+
+  // Level 1: LLM 显式输出的 requirement_count
+  const explicit = h["requirement_count"];
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit >= 1) {
+    return Math.floor(explicit);
+  }
+
   const themes = h["themes"];
   if (!Array.isArray(themes)) return 0;
+
+  // Level 2: theme 标题正则 "需求 N:"
   const re = /需求\s*\d+\s*[：:]/;
-  let count = 0;
+  let regexCount = 0;
   for (const theme of themes) {
     const title: string =
       typeof theme === "object" && theme !== null && "title" in theme
         ? String((theme as Record<string, unknown>)["title"])
         : "";
-    if (re.test(title)) count++;
+    if (re.test(title)) regexCount++;
   }
-  return count;
+  if (regexCount >= 1) return regexCount;
+
+  // Level 3: themes.length - 2 (减去 "基础信息" + "全局风险" 元主题)
+  const estimate = themes.length - 2;
+  if (estimate >= 1) return estimate;
+
+  return 0;
 }
 
 function extractLLMGrade(holistic: unknown): string | null {
