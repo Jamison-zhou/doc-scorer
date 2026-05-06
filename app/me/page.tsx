@@ -498,8 +498,8 @@ function PatternPanel({ patterns }: { patterns: PatternRow[] }) {
         className="muted"
         style={{ fontSize: 11.5, marginTop: 12, marginBottom: 0, lineHeight: 1.6 }}
       >
-        改进建议: 查看「标准模块」中相同主题的标准方案 →
-        <a href="/standards" style={{ marginLeft: 4, color: "var(--accent)" }}>标准模块库</a>
+        改进建议: 查看历史检测记录，对比同类文档的评分情况 →
+        <a href="/history" style={{ marginLeft: 4, color: "var(--accent)" }} title="查看检测历史">历史检测记录</a>
       </p>
     </div>
   );

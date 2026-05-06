@@ -954,7 +954,7 @@ export function VerificationReportView({
           )}
         </section>
 
-        {/* ── 底部链接区（查看上版 + 重新评审按钮） ── */}
+        {/* ── 底部链接区（提交新版本 + 查看上版 + 重新评审按钮） ── */}
         <div
           style={{
             marginTop: 32,
@@ -966,6 +966,15 @@ export function VerificationReportView({
             flexWrap: "wrap",
           }}
         >
+          {/* 主操作：提交新版本 */}
+          <a
+            href={`/?prev=${encodeURIComponent(runId)}`}
+            className="at-btn at-btn-solid"
+            style={{ padding: "14px 24px", whiteSpace: "nowrap" }}
+          >
+            提交新版本 <span className="at-btn-arrow">→</span>
+          </a>
+
           {prevRunId && (
             <>
               <span style={{ fontSize: 13, color: "var(--ink-3)" }}>上版完整报告：</span>

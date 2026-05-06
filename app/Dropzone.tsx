@@ -269,35 +269,14 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
           </p>
           <p
             style={{
-              margin: "0 0 6px",
+              margin: "0 0 14px",
               fontSize: 13,
               color: "var(--ink-2)",
               lineHeight: 1.6,
             }}
           >
-            系统对比发现本次变更较大:
-          </p>
-          <ul
-            style={{
-              margin: "0 0 12px 16px",
-              padding: 0,
-              fontSize: 13,
-              color: "var(--ink)",
-              lineHeight: 1.7,
-            }}
-          >
-            <li>{magnitude.reason}</li>
-          </ul>
-          <p
-            style={{
-              margin: "0 0 18px",
-              fontSize: 13,
-              color: "var(--ink-2)",
-              lineHeight: 1.6,
-            }}
-          >
-            如果是小修订建议走「修订验证」(只验证上版问题,约 10 秒),
-            如果是大改写建议「重新评审」(完整审查,约 30~60 秒)。
+            系统判断本次修改幅度较大（{magnitude.reason}），建议「重新评审」获得完整评估。
+            如果你认为只是小幅修订，也可以选择「修订验证」（仅核查上版问题是否修复）。
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button

@@ -84,7 +84,7 @@ export function ProgressView({ runId, initialStatus, initialStage }: Props) {
         }
         if (json.status === "completed" || json.status === "failed") {
           stopped = true;
-          router.refresh();
+          router.push(`/detect/${runId}`);
           return;
         }
         if (json.status === "running" && status !== "running") {
