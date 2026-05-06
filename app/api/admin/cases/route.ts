@@ -6,9 +6,9 @@
  *
  * GET query:
  *   outcome=draft&outcome=standard      多值,数组语义为"或"
- *   industry=education
  *   hasSolution=true|false              是否已挂方案
- *   search=关键字                        匹配 title / client_name / industry_tag
+ *   standardModuleId=<id>              按标准模块过滤
+ *   search=关键字                        匹配 title / client_name / requirement_theme
  *   page=1 pageSize=20
  *
  * POST body (caseCreateSchema):
@@ -40,10 +40,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   const url = new URL(req.url);
   const raw = {
     outcome: url.searchParams.getAll("outcome"),
-    industry: url.searchParams.get("industry") ?? undefined,
     hasSolution: url.searchParams.get("hasSolution") ?? undefined,
     search: url.searchParams.get("search") ?? undefined,
     showArchived: url.searchParams.get("showArchived") ?? undefined,
+    standardModuleId: url.searchParams.get("standardModuleId") ?? undefined,
     page: url.searchParams.get("page") ?? undefined,
     pageSize: url.searchParams.get("pageSize") ?? undefined,
   };
@@ -65,19 +65,19 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (q.outcome && q.outcome.length > 0) {
     where.outcome = { in: q.outcome };
   }
-  if (q.industry) {
-    where.industry_tag = { contains: q.industry, mode: "insensitive" };
-  }
   if (q.hasSolution === "true") {
     where.solution_id = { not: null };
   } else if (q.hasSolution === "false") {
     where.solution_id = null;
   }
+  if (q.standardModuleId) {
+    where.standard_module_id = q.standardModuleId;
+  }
   if (q.search) {
     where.OR = [
       { title: { contains: q.search, mode: "insensitive" } },
       { client_name: { contains: q.search, mode: "insensitive" } },
-      { industry_tag: { contains: q.search, mode: "insensitive" } },
+      { requirement_theme: { contains: q.search, mode: "insensitive" } },
     ];
   }
   // 默认隐藏归档 (archived_at IS NULL), showArchived=true 则全部显示
@@ -110,6 +110,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         requirement_run_id: true,
         reviewer: { select: { id: true, name: true, email: true } },
         owner: { select: { id: true, name: true, email: true } },
+        standard_module: { select: { id: true, name: true } },
       },
     }),
   ]);
