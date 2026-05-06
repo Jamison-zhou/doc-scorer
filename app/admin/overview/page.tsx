@@ -6,6 +6,7 @@
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import { Prisma } from "@/lib/generated/prisma";
 import { TimeRangePicker } from "./_stubs";
 import { TrendLineChartClient } from "./TrendLineChartClient";
 
@@ -56,6 +57,12 @@ interface TopUser {
   name: string;
   email: string;
   count: number;
+  avgAdoptionRate: number | null;
+}
+
+interface IssueTheme {
+  title: string;
+  count: number;
 }
 
 interface OverviewStats {
@@ -73,6 +80,8 @@ interface OverviewStats {
   totalLow: number;
   // 用户贡献榜
   topUsers: TopUser[];
+  // 高频问题类型 Top 10
+  topThemes: IssueTheme[];
 }
 
 async function loadStats(range: TimeRange): Promise<OverviewStats> {
@@ -209,9 +218,14 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     };
   });
 
-  // ── 用户贡献榜 TOP 10 ────────────────────────────────────────────────────────
-  const topRows = await db.$queryRaw<Array<{ name: string | null; email: string | null; cnt: bigint }>>`
-    SELECT u.name, u.email, COUNT(dr.id)::bigint AS cnt
+  // ── 用户贡献榜 TOP 10 (含平均采纳率) ────────────────────────────────────────
+  const topRows = await db.$queryRaw<Array<{
+    name: string | null;
+    email: string | null;
+    cnt: bigint;
+    avg_adoption: number | null;
+  }>>`
+    SELECT u.name, u.email, COUNT(dr.id)::bigint AS cnt, AVG(dr.adoption_rate) AS avg_adoption
     FROM "DetectionRun" dr
     JOIN "User" u ON u.id = dr.user_id
     WHERE dr.status = 'completed'
@@ -225,7 +239,32 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     name: r.name ?? r.email ?? "—",
     email: r.email ?? "",
     count: Number(r.cnt),
+    avgAdoptionRate: r.avg_adoption != null ? Number(r.avg_adoption) : null,
   }));
+
+  // ── 高频问题类型 Top 10 (近 200 条 completed runs，应用层聚合) ───────────────
+  const recentRuns = await db.detectionRun.findMany({
+    where: { status: "completed", holistic_report: { not: Prisma.JsonNull } },
+    select: { holistic_report: true },
+    orderBy: { completed_at: "desc" },
+    take: 200,
+  });
+
+  const themeCount = new Map<string, number>();
+  for (const run of recentRuns) {
+    const report = run.holistic_report as unknown as {
+      themes?: Array<{ title?: string; items?: unknown[] }>;
+    };
+    for (const theme of report?.themes ?? []) {
+      const title = theme.title?.trim();
+      if (!title || (theme.items?.length ?? 0) === 0) continue;
+      themeCount.set(title, (themeCount.get(title) ?? 0) + 1);
+    }
+  }
+  const topThemes: IssueTheme[] = Array.from(themeCount.entries())
+    .map(([title, count]) => ({ title, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
 
   return {
     passRate,
@@ -238,6 +277,7 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     totalMid,
     totalLow,
     topUsers,
+    topThemes,
   };
 }
 
@@ -252,6 +292,13 @@ function fmtPct(n: number | null, digits = 1) {
 }
 function fmtNum(n: number) {
   return n.toLocaleString("zh-CN");
+}
+
+function adoptionColor(rate: number | null): string {
+  if (rate === null) return "var(--ink-4)";
+  if (rate >= 0.8) return "var(--ok)";
+  if (rate >= 0.6) return "var(--ink-2)";
+  return "var(--high)";
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -281,6 +328,7 @@ export default async function AdminOverviewPage({
   const sevTotal = s.totalHigh + s.totalMid + s.totalLow;
 
   const topMax = s.topUsers[0]?.count ?? 1;
+  const themeMax = s.topThemes[0]?.count ?? 1;
 
   return (
     <div className="page">
@@ -413,7 +461,7 @@ export default async function AdminOverviewPage({
       </div>
 
       {/* ── 用户贡献榜 ──────────────────────────────────────────────────────────── */}
-      <div className="at-card" style={{ padding: "20px 24px" }}>
+      <div className="at-card" style={{ padding: "20px 24px", marginBottom: 20 }}>
         <div className="at-card-eyebrow" style={{ marginBottom: 4 }}>用户贡献榜</div>
         <div style={{ fontFamily: "var(--font-display)", fontSize: 18, marginBottom: 18 }}>
           TOP {s.topUsers.length} 提交用户
@@ -422,6 +470,14 @@ export default async function AdminOverviewPage({
           <div style={{ color: "var(--ink-3)", fontSize: 13 }}>当前无数据</div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {/* 表头 */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, paddingBottom: 6, borderBottom: "1px solid var(--line-soft, var(--line))" }}>
+              <div style={{ width: 20, flexShrink: 0 }} />
+              <div style={{ width: 140, fontSize: 10.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)", flexShrink: 0 }}>用户</div>
+              <div style={{ flex: 1 }} />
+              <div style={{ width: 52, textAlign: "right", fontSize: 10.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)", flexShrink: 0 }}>提交次数</div>
+              <div style={{ width: 64, textAlign: "right", fontSize: 10.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)", flexShrink: 0 }}>平均采纳率</div>
+            </div>
             {s.topUsers.map((u, i) => {
               const pct = topMax > 0 ? Math.round((u.count / topMax) * 100) : 0;
               return (
@@ -437,6 +493,83 @@ export default async function AdminOverviewPage({
                   </div>
                   <div style={{ width: 52, textAlign: "right", fontSize: 13, fontFamily: "var(--font-mono)", color: "var(--ink)", flexShrink: 0 }}>
                     {fmtNum(u.count)} 次
+                  </div>
+                  <div style={{ width: 64, textAlign: "right", fontSize: 13, fontFamily: "var(--font-mono)", color: adoptionColor(u.avgAdoptionRate), flexShrink: 0 }}>
+                    {u.avgAdoptionRate != null ? `${Math.round(u.avgAdoptionRate * 100)}%` : "—"}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── 高频问题类型 Top 10 ─────────────────────────────────────────────────── */}
+      <div className="at-card" style={{ padding: "20px 24px" }}>
+        <div className="at-card-eyebrow" style={{ marginBottom: 4 }}>高频问题类型</div>
+        <div style={{ fontFamily: "var(--font-display)", fontSize: 18, marginBottom: 4 }}>
+          Top 10 问题主题
+        </div>
+        <div style={{ fontSize: 11, color: "var(--ink-4)", fontFamily: "var(--font-mono)", marginBottom: 18 }}>
+          近 200 条 completed runs · 应用层聚合 holistic_report.themes
+        </div>
+        {s.topThemes.length === 0 ? (
+          <div style={{ color: "var(--ink-3)", fontSize: 13 }}>当前无数据（需要已完成且含 holistic_report 的检测记录）</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {s.topThemes.map((t, idx) => {
+              const barPct = themeMax > 0 ? (t.count / themeMax) * 100 : 0;
+              return (
+                <div key={idx} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  {/* 序号 */}
+                  <div style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 4,
+                    background: idx < 3 ? "var(--terra)" : "var(--paper-3)",
+                    color: idx < 3 ? "#fff" : "var(--ink-3)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 11,
+                    fontFamily: "var(--font-mono)",
+                    fontWeight: 600,
+                    flexShrink: 0,
+                  }}>
+                    {idx + 1}
+                  </div>
+                  {/* 标题 */}
+                  <div style={{
+                    width: 220,
+                    fontSize: 12.5,
+                    color: "var(--ink)",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }} title={t.title}>
+                    {t.title}
+                  </div>
+                  {/* bar */}
+                  <div style={{ flex: 1, background: "var(--paper-3)", borderRadius: 99, height: 8, overflow: "hidden" }}>
+                    <div style={{
+                      width: `${barPct}%`,
+                      height: "100%",
+                      background: `linear-gradient(90deg, var(--terra) 0%, var(--accent-soft, var(--terra)) 100%)`,
+                      borderRadius: 99,
+                      opacity: 0.7 + 0.3 * (barPct / 100),
+                    }} />
+                  </div>
+                  {/* 次数 */}
+                  <div style={{
+                    width: 52,
+                    textAlign: "right",
+                    fontSize: 12.5,
+                    fontFamily: "var(--font-mono)",
+                    color: "var(--ink-2)",
+                    flexShrink: 0,
+                  }}>
+                    {t.count} 次
                   </div>
                 </div>
               );

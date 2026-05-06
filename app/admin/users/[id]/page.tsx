@@ -43,7 +43,7 @@ export default async function UserDetailPage({ params }: PageProps) {
 
   const since = new Date(Date.now() - SINCE_30D_MS);
 
-  const [runs30d, completedRuns, recentRuns, files] = await Promise.all([
+  const [runs30d, completedRuns, recentRuns, files, recentScores] = await Promise.all([
     db.detectionRun.count({ where: { user_id: id, started_at: { gte: since } } }),
     db.detectionRun.findMany({
       where: { user_id: id, status: "completed", started_at: { gte: since }, completed_at: { not: null } },
@@ -65,7 +65,16 @@ export default async function UserDetailPage({ params }: PageProps) {
       orderBy: { uploaded_at: "desc" },
       take: 10,
     }),
+    db.detectionRun.findMany({
+      where: { user_id: id, status: "completed", score: { not: null } },
+      select: { score: true, grade: true, completed_at: true, file: { select: { filename: true } } },
+      orderBy: { completed_at: "desc" },
+      take: 10,
+    }),
   ]);
+
+  // 得分趋势：倒序取回后再反转，变成从旧到新排列（左旧右新）
+  const scoreTrend = [...recentScores].reverse();
 
   const totalTokensIn = completedRuns.reduce((s, r) => s + (r.total_tokens_input ?? 0), 0);
   const totalTokensOut = completedRuns.reduce((s, r) => s + (r.total_tokens_output ?? 0), 0);
@@ -105,6 +114,65 @@ export default async function UserDetailPage({ params }: PageProps) {
           </div>
         ))}
       </div>
+
+      {/* ── 近 10 次得分趋势 ──────────────────────────────────────────────────── */}
+      {scoreTrend.length > 0 && (
+        <div className="at-card" style={{ padding: "18px 22px", marginTop: 16 }}>
+          <div className="at-card-eyebrow" style={{ marginBottom: 4 }}>近 10 次评分轨迹</div>
+          <div style={{ fontSize: 11, color: "var(--ink-4)", fontFamily: "var(--font-mono)", marginBottom: 14 }}>
+            从旧到新 · 每格 = 一次已完成检测（有得分）
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            {scoreTrend.map((r, idx) => {
+              const grade = r.grade ?? "?";
+              const score = r.score ?? 0;
+              const chipColor =
+                grade === "A" ? "var(--ok)"
+                : grade === "B" ? "#3b82f6"
+                : grade === "C" ? "var(--warn)"
+                : "var(--high)";
+              const dateStr = r.completed_at
+                ? `${r.completed_at.getMonth() + 1}/${r.completed_at.getDate()}`
+                : "";
+              return (
+                <div
+                  key={idx}
+                  title={`${r.file?.filename ?? ""}\n${grade} ${score}分 · ${r.completed_at?.toLocaleDateString("zh-CN") ?? ""}`}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: 3,
+                    cursor: "default",
+                  }}
+                >
+                  <div style={{
+                    padding: "5px 10px",
+                    borderRadius: 6,
+                    background: chipColor,
+                    color: "#fff",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    letterSpacing: "0.02em",
+                    minWidth: 52,
+                    textAlign: "center",
+                    boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
+                  }}>
+                    {grade} {score}
+                  </div>
+                  <div style={{ fontSize: 9.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)" }}>
+                    {dateStr}
+                  </div>
+                </div>
+              );
+            })}
+            {recentScores.length === 0 && (
+              <div style={{ color: "var(--ink-3)", fontSize: 12 }}>暂无带评分的完成记录</div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 2-col body:左 = 最近检测 / 右 = 上传文件 */}
       <div className="detail-grid">
