@@ -17,6 +17,7 @@ import { TopNav } from "@/components/business/TopNav";
 import { Sprig } from "@/components/ui/Sprig";
 import { Dropzone } from "./Dropzone";
 import { HistoryList, type HistoryRun } from "./HistoryList";
+import { historyRunSelect, mapRunToHistoryRun } from "@/lib/platform/historyMapper";
 
 export const metadata = {
   title: "doc-scorer · 售前文档预审",
@@ -29,40 +30,9 @@ async function loadRecentRuns(userId: string): Promise<HistoryRun[]> {
     where: { user_id: userId, file: { deleted_at: null } },
     orderBy: { file: { uploaded_at: "desc" } },
     take: 10,
-    select: {
-      id: true,
-      status: true,
-      detection_report: true,
-      high_count: true,
-      mid_count: true,
-      low_count: true,
-      total_issues: true,
-      file: { select: { filename: true, uploaded_at: true } },
-    },
+    select: historyRunSelect,
   });
-  return runs.map((r): HistoryRun => {
-    const reportName =
-      r.detection_report &&
-      typeof r.detection_report === "object" &&
-      !Array.isArray(r.detection_report)
-        ? (r.detection_report as Record<string, unknown>).project_name
-        : null;
-    const item: HistoryRun = {
-      runId: r.id,
-      projectName: typeof reportName === "string" ? reportName : r.file.filename,
-      status: r.status,
-      uploadedAt: r.file.uploaded_at.toISOString(),
-    };
-    if (r.status === "completed") {
-      item.severity = {
-        high: r.high_count ?? 0,
-        mid: r.mid_count ?? 0,
-        low: r.low_count ?? 0,
-      };
-      item.totalIssues = r.total_issues ?? 0;
-    }
-    return item;
-  });
+  return runs.map(mapRunToHistoryRun);
 }
 
 interface HomePageProps {
