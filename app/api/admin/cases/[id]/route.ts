@@ -121,7 +121,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
           updated_at: true,
           standard_module_id: true,
           reviewer: { select: { id: true, name: true, email: true } },
-          standard_module: { select: { id: true, name: true } },
+          standard_module: { select: { id: true, name: true, version: true } },
         },
       });
 
@@ -143,8 +143,14 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       return c;
     });
     return NextResponse.json({ case: updated });
-  } catch {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  } catch (error) {
+    // P2025 = record not found
+    const err = error as { code?: string };
+    if (err?.code === "P2025") {
+      return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    }
+    console.error("[PATCH cases/[id]] transaction error:", error);
+    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 });
   }
 }
 
