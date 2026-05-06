@@ -424,6 +424,14 @@ export async function processDetectionJob(
     // D0 按需求分组输出主题，格式为 "X、需求 N: <需求名>"
     // 对每个需求 theme：若无 high 级别 item → 该需求质量过关 → 独立归档一条 case
     // 若 D0 未跑（holisticReport=null），fallback 到整文档判断（D1 high_count===0）
+
+    // 从 detection_report 提取项目名（哨兵值 "未识别项目" 视为无效）
+    const ARCHIVE_SENTINEL = "未识别项目";
+    const rawProjectName =
+      typeof report.project_name === "string" ? report.project_name.trim() : "";
+    const archiveProjectName =
+      rawProjectName && rawProjectName !== ARCHIVE_SENTINEL ? rawProjectName : null;
+
     if (holisticReport) {
       // 匹配 "需求 N:" 格式的 theme，提取序号和需求名
       const REQ_THEME_RE = /需求\s*(\d+)\s*[：:]\s*(.+)/;
@@ -451,13 +459,15 @@ export async function processDetectionJob(
               requirement_run_id: job.runId,
               requirement_seq: seq,
               requirement_theme: theme.title,
-              title: reqName,
+              title: archiveProjectName ? `${archiveProjectName} · ${reqName}` : reqName,
+              client_name: archiveProjectName ?? undefined,
               source: "auto",
               outcome: "draft",
             },
             update: {
               requirement_theme: theme.title,
-              title: reqName,
+              title: archiveProjectName ? `${archiveProjectName} · ${reqName}` : reqName,
+              // client_name 不覆盖，PM 可能已手动修改
             },
           })
           .catch((e: Error) => {
@@ -481,7 +491,10 @@ export async function processDetectionJob(
             create: {
               requirement_run_id: job.runId,
               requirement_seq: 0,
-              title: file.filename.replace(/\.docx?$/i, ""),
+              title: archiveProjectName
+                ? `${archiveProjectName} · ${file.filename.replace(/\.docx?$/i, "")}`
+                : file.filename.replace(/\.docx?$/i, ""),
+              client_name: archiveProjectName ?? undefined,
               source: "auto",
               outcome: "draft",
             },

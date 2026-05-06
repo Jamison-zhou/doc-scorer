@@ -566,7 +566,8 @@ describe("processDetectionJob — Phase A 知识库自动归档", () => {
     expect(caseArg.create).toEqual({
       requirement_run_id: JOB.runId,
       requirement_seq: 0,
-      title: "国电南瑞需求2026-04", // 去掉 .docx 后缀
+      title: "国电南瑞 · 国电南瑞需求2026-04", // 项目名 · 文件名（去 .docx）
+      client_name: "国电南瑞",
       source: "auto",
       outcome: "draft",
     });
@@ -743,5 +744,125 @@ describe("processDetectionJob — verification 分支 (Step 5b)", () => {
     expect(mockVerificationPipeline).not.toHaveBeenCalled();
     // baseline pipeline 被调用
     expect(mockPipeline).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// projectCase 归档 client_name 预填 (Task 5)
+// ---------------------------------------------------------------------------
+
+describe("projectCase 归档 client_name 预填", () => {
+  it("detection_report.project_name 有效时写入 client_name", async () => {
+    // 有效 project_name，high=0 → fallback upsert 触发
+    mockPipeline.mockResolvedValue({
+      report: {
+        project_name: "某某项目",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 1,
+          severity_counts: { high: 0, mid: 1, low: 0 },
+          elapsed_ms: 100,
+          llm_calls: 1,
+          detector_versions: {},
+        },
+      },
+      holisticReport: null,
+    });
+    mockFileFind.mockResolvedValue({
+      id: JOB.fileId,
+      user_id: JOB.userId,
+      filename: "某某项目需求.docx",
+      storage_path: "user-1/file-1.docx",
+      size: 1234,
+      mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(makeMockClient()),
+      tokenBucket: makeNoopBucket(),
+    });
+
+    expect(mockCaseUpsert).toHaveBeenCalledTimes(1);
+    const caseArg = mockCaseUpsert.mock.calls[0][0];
+    expect(caseArg.create.client_name).toBe("某某项目");
+    expect(caseArg.create.title).toBe("某某项目 · 某某项目需求");
+  });
+
+  it("project_name 为哨兵值 '未识别项目' 时 client_name 不填", async () => {
+    // 哨兵值 project_name，high=0 → fallback upsert 触发，但 client_name 应为 undefined
+    mockPipeline.mockResolvedValue({
+      report: {
+        project_name: "未识别项目",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 1,
+          severity_counts: { high: 0, mid: 1, low: 0 },
+          elapsed_ms: 100,
+          llm_calls: 1,
+          detector_versions: {},
+        },
+      },
+      holisticReport: null,
+    });
+    mockFileFind.mockResolvedValue({
+      id: JOB.fileId,
+      user_id: JOB.userId,
+      filename: "未知项目需求.docx",
+      storage_path: "user-1/file-1.docx",
+      size: 1234,
+      mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(makeMockClient()),
+      tokenBucket: makeNoopBucket(),
+    });
+
+    expect(mockCaseUpsert).toHaveBeenCalledTimes(1);
+    const caseArg = mockCaseUpsert.mock.calls[0][0];
+    expect(caseArg.create.client_name).toBeUndefined();
+    expect(caseArg.create.title).toBe("未知项目需求"); // 仅文件名（去后缀），无项目名前缀
+  });
+
+  it("holisticReport 有效需求 theme + 有效 project_name → per-requirement create 含 client_name 和组合 title", async () => {
+    mockPipeline.mockResolvedValue({
+      report: {
+        project_name: "智慧园区",
+        global_warnings: [],
+        requirement_groups: [],
+        meta: {
+          total_issues: 0,
+          severity_counts: { high: 0, mid: 0, low: 0 },
+          elapsed_ms: 100,
+          llm_calls: 1,
+          detector_versions: {},
+        },
+      },
+      holisticReport: {
+        requirement_count: 1,
+        completeness_gaps: [],
+        adjustment: 0,
+        themes: [
+          {
+            title: "需求 1: 门禁管理",
+            items: [], // 无 high item → 归档
+          },
+        ],
+      },
+    });
+
+    await processDetectionJob(JOB, {
+      llmFactory: makeLlmFactory(makeMockClient()),
+      tokenBucket: makeNoopBucket(),
+    });
+
+    expect(mockCaseUpsert).toHaveBeenCalledTimes(1);
+    const caseArg = mockCaseUpsert.mock.calls[0][0];
+    expect(caseArg.create.client_name).toBe("智慧园区");
+    expect(caseArg.create.title).toBe("智慧园区 · 门禁管理");
+    // update 分支不写 client_name（PM 可能已手动修改）
+    expect(caseArg.update).not.toHaveProperty("client_name");
   });
 });
