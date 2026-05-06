@@ -645,7 +645,7 @@ export function ReportView({
   const mid  = useCountUp(_d0ItemsEarly.length > 0 ? _d0MidEarly  : report.meta.severity_counts.mid);
   const low  = useCountUp(_d0ItemsEarly.length > 0 ? _d0LowEarly  : report.meta.severity_counts.low);
 
-  const [sevFilter, setSevFilter] = React.useState<Severity | null>(null);
+  const [sevFilter, setSevFilter] = React.useState<Set<Severity>>(new Set());
   const [midLowOpen, setMidLowOpen] = React.useState(false);
 
   const issues = React.useMemo(() => allIssues(report), [report]);
@@ -691,9 +691,10 @@ export function ReportView({
   // 圆环等级跟「总评」用同一个数据源 — 从 holistic.closing 抽出 X 级,前后端两处一致
   const gradeFromHolistic = extractGradeFromHolistic(holisticReport?.closing);
 
-  const visibleHighIssues = sevFilter === null || sevFilter === "high" ? highIssues : [];
-  const visibleMidIssues = sevFilter === null || sevFilter === "mid" ? midIssues : [];
-  const visibleLowIssues = sevFilter === null || sevFilter === "low" ? lowIssues : [];
+  const noFilter = sevFilter.size === 0;
+  const visibleHighIssues = noFilter || sevFilter.has("high") ? highIssues : [];
+  const visibleMidIssues  = noFilter || sevFilter.has("mid")  ? midIssues  : [];
+  const visibleLowIssues  = noFilter || sevFilter.has("low")  ? lowIssues  : [];
 
   const maxCount = Math.max(
     dedupSeverityCounts.high,
@@ -852,32 +853,39 @@ export function ReportView({
               {llmCalls} 次 AI 调用
             </span>
           </div>
-          {/* severity filter chips */}
+          {/* severity filter chips — 支持多选 */}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
             {(["high", "mid", "low"] as Severity[]).map((sev) => {
               const count = sev === "high" ? high : sev === "mid" ? mid : low;
+              const active = sevFilter.has(sev);
               return (
                 <button
                   key={sev}
                   type="button"
-                  onClick={() => setSevFilter((p) => p === sev ? null : sev)}
+                  onClick={() => setSevFilter((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(sev)) next.delete(sev); else next.add(sev);
+                    return next;
+                  })}
                   className={`at-tag at-tag-${sev}`}
                   style={{
                     cursor: "pointer",
-                    opacity: sevFilter !== null && sevFilter !== sev ? 0.4 : 1,
-                    transition: "opacity 150ms",
+                    opacity: !noFilter && !active ? 0.35 : 1,
+                    outline: active ? `2px solid currentColor` : "none",
+                    outlineOffset: 2,
+                    transition: "opacity 150ms, outline 150ms",
                     border: "none",
                   }}
-                  title={sevFilter === sev ? "清除过滤" : `只看「${SEV_LABEL[sev]}」`}
+                  title={active ? `取消「${SEV_LABEL[sev]}」` : `添加「${SEV_LABEL[sev]}」到过滤`}
                 >
                   {SEV_LABEL[sev]} {count}
                 </button>
               );
             })}
-            {sevFilter && (
+            {!noFilter && (
               <button
                 type="button"
-                onClick={() => setSevFilter(null)}
+                onClick={() => setSevFilter(new Set())}
                 style={{
                   fontSize: 11, color: "var(--ink-3)", background: "transparent",
                   border: "1px dashed var(--line)", borderRadius: 99,
@@ -934,12 +942,16 @@ export function ReportView({
       )}
 
       {/* filter hint */}
-      {sevFilter && (
+      {!noFilter && (
         <p style={{ marginBottom: 12, fontSize: 12, color: "var(--ink-3)" }}>
-          当前仅显示「{SEV_LABEL[sevFilter]}」
+          当前显示:
+          {(["high", "mid", "low"] as Severity[])
+            .filter((s) => sevFilter.has(s))
+            .map((s) => `「${SEV_LABEL[s]}」`)
+            .join(" + ")}
           <button
             type="button"
-            onClick={() => setSevFilter(null)}
+            onClick={() => setSevFilter(new Set())}
             style={{
               marginLeft: 8, fontSize: 11, color: "var(--terra)",
               background: "transparent", border: 0, cursor: "pointer",
@@ -953,11 +965,11 @@ export function ReportView({
 
       {/* Issue 列表 */}
       <div>
-        {(sevFilter === null || sevFilter === "high") && visibleHighIssues.length > 0 && (
+        {visibleHighIssues.length > 0 && (
           <IssueSection id="section-high" label="需修正" cls="high" issues={visibleHighIssues} runId={runId} />
         )}
 
-        {sevFilter === null && (midIssues.length > 0 || lowIssues.length > 0) && (
+        {noFilter && (midIssues.length > 0 || lowIssues.length > 0) && (
           <div style={{ marginTop: 12 }}>
             {!midLowOpen ? (
               <button
@@ -1009,10 +1021,10 @@ export function ReportView({
           </div>
         )}
 
-        {sevFilter === "mid" && visibleMidIssues.length > 0 && (
+        {!noFilter && visibleMidIssues.length > 0 && (
           <IssueSection id="section-mid" label="建议修改" cls="mid" issues={visibleMidIssues} runId={runId} />
         )}
-        {sevFilter === "low" && visibleLowIssues.length > 0 && (
+        {!noFilter && visibleLowIssues.length > 0 && (
           <IssueSection id="section-low" label="可优化" cls="low" issues={visibleLowIssues} runId={runId} />
         )}
       </div>

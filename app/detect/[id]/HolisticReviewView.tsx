@@ -28,8 +28,8 @@ interface Props {
   report: HolisticReviewReport;
   /** 触发跨 tab 跳转: 把 viewMode 切到 document + scroll 到对应 mark */
   onJumpToAnchor?: (issueId: string) => void;
-  /** 严重度过滤: null=全显示, "high"/"mid"/"low"=只显示对应条目 */
-  severityFilter?: "high" | "mid" | "low" | null;
+  /** 严重度过滤: 空 Set / undefined=全显示, 有值=只显示匹配条目 (支持多选) */
+  severityFilter?: Set<"high" | "mid" | "low">;
 }
 
 const SEV_COLOR: Record<string, string> = {
@@ -49,9 +49,10 @@ const SEV_LABEL: Record<string, string> = {
 };
 
 export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: Props) {
+  const hasFilter = !!severityFilter && severityFilter.size > 0;
   const totalItems = report.themes.reduce((n, t) => n + t.items.length, 0);
-  const filteredTotal = severityFilter
-    ? report.themes.reduce((n, t) => n + t.items.filter((i) => i.severity === severityFilter).length, 0)
+  const filteredTotal = hasFilter
+    ? report.themes.reduce((n, t) => n + t.items.filter((i) => i.severity && severityFilter!.has(i.severity)).length, 0)
     : totalItems;
   const [copied, setCopied] = React.useState(false);
 
@@ -100,7 +101,7 @@ export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: P
         >
           💼 这是一份综合审稿报告(AI 通读全文,并综合了规则检测结果)。
           共 <b>{report.themes.length}</b> 个主题、
-          <b>{severityFilter ? `${filteredTotal}/${totalItems}` : totalItems}</b> 条问题。
+          <b>{hasFilter ? `${filteredTotal}/${totalItems}` : totalItems}</b> 条问题。
         </div>
         <button
           type="button"
@@ -115,8 +116,8 @@ export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: P
       {/* 主题分组卡片 */}
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {report.themes.map((theme, ti) => {
-          const visibleItems = severityFilter
-            ? theme.items.filter((i) => i.severity === severityFilter)
+          const visibleItems = hasFilter
+            ? theme.items.filter((i) => i.severity && severityFilter!.has(i.severity))
             : theme.items;
           if (visibleItems.length === 0) return null;
           return (
