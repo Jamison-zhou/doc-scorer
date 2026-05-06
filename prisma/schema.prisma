@@ -384,6 +384,7 @@ model ProjectCase {
   @@index([created_at])
   @@index([owner_id])
   @@index([archived_at])
+  @@index([standard_module_id])
 }
 
 /// PatternCandidate —— "标准方案模式"候选种子
