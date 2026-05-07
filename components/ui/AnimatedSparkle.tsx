@@ -13,11 +13,12 @@
  *   动画 (W3C 规范层避免无数标签同时跑动画耗性能)。但 SVG 在 <img>/inline 里
  *   的动画浏览器都正常支持。所以同样的设计在标签页是静态、在应用内是动效。
  *
- * 节奏:
- *   - 0-0.3s     ✦ 1.25x → 1x (印章瞬间落下,白光闪一下)
- *   - 0-1.2s     单道墨迹环从 r=4 扩散到 r=14, 同时变细变透明
- *   - 1.2-3.5s   静默 (墨迹已干, 等下一次落章)
- *   - 周期 3.5s 不停循环
+ * 节奏 (v2 — 调整后更柔和、更紧凑):
+ *   - 0-0.2s     ✦ 1.15x → 1x (印章落下,白光淡闪)
+ *   - 0-0.2s     涟漪从 0 透明度淡入到 0.4 (避免硬启动突兀)
+ *   - 0.2-1.2s   涟漪扩散 + 同步淡出 + 变细
+ *   - 1.2-2.4s   静默 (墨迹已干, 等下一次)
+ *   - 周期 2.4s 循环
  *
  * 用法:
  *   <AnimatedSparkle />                       // 默认 24px, terra 色
@@ -64,25 +65,26 @@ export function AnimatedSparkle({
           </>
         ) : (
           <>
+            {/* 涟漪: 0→0.2s 淡入 (避免硬启动突兀), 0.2→1.2s 扩散+淡出, 1.2→2.4s 静默 */}
             <animate
               attributeName="r"
-              values="4;14;14"
-              keyTimes="0;0.343;1"
-              dur="3.5s"
+              values="4;6;14;14"
+              keyTimes="0;0.083;0.5;1"
+              dur="2.4s"
               repeatCount="indefinite"
             />
             <animate
               attributeName="opacity"
-              values="0.7;0;0"
-              keyTimes="0;0.343;1"
-              dur="3.5s"
+              values="0;0.4;0;0"
+              keyTimes="0;0.083;0.5;1"
+              dur="2.4s"
               repeatCount="indefinite"
             />
             <animate
               attributeName="stroke-width"
-              values="1.2;0.2;0.2"
-              keyTimes="0;0.343;1"
-              dur="3.5s"
+              values="0.4;0.8;0.2;0.2"
+              keyTimes="0;0.083;0.5;1"
+              dur="2.4s"
               repeatCount="indefinite"
             />
           </>
@@ -99,21 +101,21 @@ export function AnimatedSparkle({
             <animateTransform
               attributeName="transform"
               type="scale"
-              values="1.25;1;1"
-              keyTimes="0;0.086;1"
-              dur="3.5s"
+              values="1.15;1;1"
+              keyTimes="0;0.083;1"
+              dur="2.4s"
               repeatCount="indefinite"
             />
           )}
         </path>
-        {/* 落章瞬间的白光高光 (0-0.3s 闪一下) */}
+        {/* 落章瞬间的白光高光 (淡闪, 0-0.2s 起→落) */}
         {!reducedMotion && (
           <circle cx="0" cy="0" r="1.2" fill="white" opacity="0">
             <animate
               attributeName="opacity"
-              values="0.85;0;0"
-              keyTimes="0;0.086;1"
-              dur="3.5s"
+              values="0;0.5;0;0"
+              keyTimes="0;0.04;0.12;1"
+              dur="2.4s"
               repeatCount="indefinite"
             />
           </circle>
