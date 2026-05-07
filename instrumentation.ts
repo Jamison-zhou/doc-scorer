@@ -39,7 +39,38 @@
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
+  // ------------------------------------------------------------------
+  // 进程稳定钩子 (审查报告 🔴 #6)
+  // ------------------------------------------------------------------
+  // worker 与 Next.js 同进程跑，任何异步 throw 不被 catch 都可能让进程崩溃。
+  // 这里挂两个兜底 handler：至少 console.error 记录，不强制退出进程。
+  // 真正的业务错误应由 detectionWorker / queue 内部 catch 处理；这两个 handler
+  // 是最后一道防线，防止不明来源的异步异常静默崩溃。
+  process.on("unhandledRejection", (reason: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error("[process] unhandledRejection — 未被捕获的 Promise rejection:", reason);
+    // 不 process.exit — 让 Next.js 继续响应其他请求
+  });
+
+  process.on("uncaughtException", (err: Error) => {
+    // eslint-disable-next-line no-console
+    console.error("[process] uncaughtException — 未被捕获的同步异常:", err);
+    // 不 process.exit — 与上面保持一致，运维可通过 docker logs 看到并介入
+  });
+
   // 动态 import:edge runtime 即便误匹配也不会 parse prisma 等 nodejs-only 依赖
   const { bootstrapDetectionQueue } = await import("@/lib/platform/queueBootstrap");
   await bootstrapDetectionQueue();
+
+  // ------------------------------------------------------------------
+  // 飞书通知 sink（阶段 1 上线后按需启用）
+  // ------------------------------------------------------------------
+  // 如需接飞书 webhook，在此处取消注释并设置 FEISHU_WEBHOOK_URL 环境变量：
+  //
+  // const { _setNotifierSinkForFeishu } = await import("@/lib/platform/notifier");
+  // const feishuUrl = process.env.FEISHU_WEBHOOK_URL;
+  // if (feishuUrl) {
+  //   _setNotifierSinkForFeishu(feishuUrl);
+  //   console.log("[instrumentation] 飞书通知 sink 已启用");
+  // }
 }

@@ -72,10 +72,11 @@ export async function bootstrapDetectionQueue(): Promise<DetectionQueue> {
 
   // Graceful shutdown:仅在 Node 进程环境挂(测试 / edge runtime 跳过)
   if (typeof process !== "undefined" && typeof process.on === "function") {
-    process.on("SIGTERM", () => {
-      // void:fire-and-forget,SIGTERM handler 同步返回,Node 等 active handle 自然 drain
+    // 复用同一个 drain 逻辑，避免重复
+    const gracefulShutdown = (signal: string) => {
+      // void:fire-and-forget,signal handler 同步返回,Node 等 active handle 自然 drain
       // eslint-disable-next-line no-console
-      console.log("[queueBootstrap] SIGTERM received, draining queue...");
+      console.log(`[queueBootstrap] ${signal} received, draining queue...`);
       queue
         .drain()
         .then(() => {
@@ -88,7 +89,12 @@ export async function bootstrapDetectionQueue(): Promise<DetectionQueue> {
           console.error("[queueBootstrap] drain failed:", err);
           process.exit(1);
         });
-    });
+    };
+
+    // docker stop 发 SIGTERM；本地 Ctrl+C / kill -INT 发 SIGINT
+    // 审查报告 🟡 #15
+    process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+    process.on("SIGINT", () => gracefulShutdown("SIGINT"));
   }
 
   return queue;
