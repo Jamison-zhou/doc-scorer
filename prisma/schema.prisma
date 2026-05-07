@@ -234,6 +234,7 @@ model DetectionRun {
   score_breakdown   Json?   // ScoreBreakdown JSON, 见 lib/domain/scoring.ts
   verification_report Json? // VerificationReport JSON；只有 verification 模式的 run 才写
   force_full_review Boolean @default(false) // true = 强制 baseline 模式（UI "重新评审"按钮后续用）
+  created_at  DateTime @default(now()) // migration 20260505160000: 配额计数用，用 run 自身创建时间替代 file.uploaded_at
 
   user       User            @relation(fields: [user_id], references: [id])
   file       UploadedFile    @relation(fields: [file_id], references: [id])
@@ -242,6 +243,7 @@ model DetectionRun {
   cases      ProjectCase[]
 
   @@index([user_id, completed_at])
+  @@index([user_id, created_at]) // migration 20260505160000: DetectionRun_user_id_created_at_idx
   // 注意: migration 20260506240000 用 SQL 直接建了 DetectionRun_status_completed_at_idx
   // (WHERE status='completed' partial index)。Prisma schema 不支持 partial 索引语法，
   // 此索引以 SQL 形式保留在 DB 中，不在此处声明（否则 migrate dev 会产生 drift 修正）。
