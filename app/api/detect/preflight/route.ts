@@ -112,6 +112,25 @@ export async function POST(req: Request): Promise<Response> {
 
   // 5. 比对变更幅度
   const oldText = prevRun.extracted_text ?? "";
+
+  // 🟡 #6 空文本兜底:
+  //   旧版 extracted_text 可能为 null (历史数据 / D0 失败) 或极短 (解析失败).
+  //   detectChangeMagnitude 用 Math.max(oldLen, 1) 防 0 除, 但 oldLen=0/极小时 sizeDelta = newLen
+  //   几乎必然 > 0.30 → isLarge=true → 强推 baseline. 用户体验是"明明没改多少却被劝重审".
+  //   显式判定 < 50 字符 = 无可比对, 直接 recommended baseline + reason 说清楚.
+  if (oldText.trim().length < 50) {
+    return NextResponse.json<PreflightOk>({
+      ok: true,
+      changeMagnitude: {
+        sizeDelta: 0,
+        sectionDelta: 0,
+        isLarge: true,
+        reason: "上版无可比对文本（原文档可能解析失败或检测未完成）",
+      },
+      recommended: "baseline",
+    });
+  }
+
   const changeMagnitude = detectChangeMagnitude(oldText, newText);
 
   // 6. 推荐模式
