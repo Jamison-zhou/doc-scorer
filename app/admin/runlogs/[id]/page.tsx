@@ -45,6 +45,9 @@ export default async function RunDetailPage({ params }: PageProps) {
   });
   if (!run) notFound();
 
+  // Y4: trace 列表 take=50。RunDetailTraces 组件当前直接渲染 user_prompt（body 区）
+  // 并在展开时显示 response，因此必须拉 prompt body 字段。
+  // 按需拉优化留作后续 backlog（需把 RunDetailTraces 改为点击后按 trace.id 异步拉详情）。
   const traces = await db.lLMCallTrace.findMany({
     where: { run_id: id },
     orderBy: { called_at: "asc" },
