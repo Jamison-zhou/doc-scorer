@@ -9,6 +9,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import { purgeOldTraces } from "@/lib/platform/maintenance/purgeOldTraces";
 
 const schema = z.object({
   action: z.enum(["gc_files", "purge_traces", "purge_login_attempts", "gc_orphan_solutions"]),
@@ -67,11 +68,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return NextResponse.json({ ok: true, affected: ids.length });
   }
   if (action === "purge_traces") {
-    // 清 days 天前的 LLMCallTrace (大表,占空间)
-    const r = await db.lLMCallTrace.deleteMany({
-      where: { called_at: { lt: cutoff } },
-    });
-    return NextResponse.json({ ok: true, affected: r.count });
+    // 清 days 天前的 LLMCallTrace (大表,占空间); 委托给 purgeOldTraces 纯函数
+    const count = await purgeOldTraces(days);
+    return NextResponse.json({ ok: true, affected: count });
   }
   if (action === "purge_login_attempts") {
     const r = await db.loginAttempt.deleteMany({

@@ -63,6 +63,26 @@ export async function register(): Promise<void> {
   await bootstrapDetectionQueue();
 
   // ------------------------------------------------------------------
+  // R2: LLMCallTrace 90 天自动清理（仅 production）
+  // ------------------------------------------------------------------
+  // LLMCallTrace 预测 12 个月 ~100 GB（审查报告 R2）。
+  // 每 24h 自动清理 90 天前的行，将磁盘占用控制在可接受范围。
+  // dev 环境不跑（避免丢失调试 trace）。
+  if (process.env.NODE_ENV === "production") {
+    const { purgeOldTraces } = await import("@/lib/platform/maintenance/purgeOldTraces");
+    setInterval(async () => {
+      try {
+        const n = await purgeOldTraces(90);
+        // eslint-disable-next-line no-console
+        console.log(`[cron] purgeOldTraces: 清理 ${n} 行 LLMCallTrace`);
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error("[cron] purgeOldTraces 失败:", e);
+      }
+    }, 24 * 3600 * 1000);
+  }
+
+  // ------------------------------------------------------------------
   // 飞书通知 sink（阶段 1 上线后按需启用）
   // ------------------------------------------------------------------
   // 如需接飞书 webhook，在此处取消注释并设置 FEISHU_WEBHOOK_URL 环境变量：
