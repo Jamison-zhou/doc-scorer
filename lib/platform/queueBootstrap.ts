@@ -108,15 +108,28 @@ export async function bootstrapDetectionQueue(): Promise<DetectionQueue> {
  *   崩溃前 status="running" 的 run,如果直接 re-enqueue 而保留 running,
  *   会迷惑日志/前端"这个 run 一直在 running 但其实没有 worker 在跑"。
  *   所以 restore 时把 running 全部重置为 queued (保持单调流转 queued → running → completed/failed)。
+ *
+ * 🟡 #4 时间窗判定 (代码审查 2026-05-07):
+ *   只重置"启动超过 10 分钟仍 running"的 run, 推断真死了。
+ *   < 10 分钟的 running 视为"内存中 worker 仍在跑"不动它, 避免:
+ *     - 进程 hot-reload (Next.js dev) 中, worker 还在跑 + DB 又 enqueue 一份 → 并发覆盖
+ *     - 容器优雅 SIGTERM 未真完成时同样的并发风险
+ *   如果真死了, 下次 restart 时 cutoff 已过会被处理。
  */
+const STALE_RUNNING_THRESHOLD_MS = 10 * 60 * 1000; // 10 分钟
+
 export async function restoreFromDb(queue: DetectionQueue): Promise<number> {
-  // 先把"running"重置回"queued",避免脏状态
+  // 先把"启动 > 10 分钟仍 running"的 run 重置回"queued",避免脏状态 + 并发覆盖
+  const cutoff = new Date(Date.now() - STALE_RUNNING_THRESHOLD_MS);
   const reset = await db.detectionRun.updateMany({
-    where: { status: "running" },
+    where: {
+      status: "running",
+      started_at: { lt: cutoff },
+    },
     data: { status: "queued" },
   });
   if (reset.count > 0) {
-    console.warn(`[queueBootstrap] reset ${reset.count} stale "running" runs back to "queued" (likely from a crash)`);
+    console.warn(`[queueBootstrap] reset ${reset.count} stale "running" runs (started_at < ${cutoff.toISOString()}) back to "queued"`);
   }
   const stale = await db.detectionRun.findMany({
     where: { status: "queued" },
