@@ -121,7 +121,12 @@ export async function restoreFromDb(queue: DetectionQueue): Promise<number> {
   const stale = await db.detectionRun.findMany({
     where: { status: "queued" },
     select: { id: true, user_id: true, file_id: true },
+    take: 500, // Y5: 防 OOM；正常情况下 queued 不超个位数，≥500 说明 worker 卡死
+    orderBy: { started_at: "asc" },
   });
+  if (stale.length === 500) {
+    console.warn(`[queueBootstrap] 启动时发现 ≥500 queued runs，可能 worker 卡死，请人工排查`);
+  }
   for (const row of stale) {
     await queue.enqueue({
       runId: row.id,
