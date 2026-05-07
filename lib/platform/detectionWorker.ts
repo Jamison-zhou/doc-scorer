@@ -212,6 +212,33 @@ export async function processDetectionJob(
         });
         const versionNumber = prevVersionRow ? prevVersionRow.version_number + 1 : 2;
 
+        // 计算 verification 模式的 severity 扁平列
+        // baselineRun 的各 severity 计数已在 verificationPipeline 内读取并用于评分；
+        // 这里需要从 prev run（即直接前序）补全，以便 GET /api/detect 列表轮询能正确展示。
+        // verResult 本身不直接返回 baseline counts，需从 prev_run_id row 取。
+        const prevRunForCounts = await db.detectionRun.findUnique({
+          where: { id: modeRow!.prev_run_id! },
+          select: { high_count: true, mid_count: true, low_count: true },
+        });
+        // verification report 里 resolved issues 各 severity 计数
+        const vr = verResult.verificationReport;
+        const resolvedHighV = vr.issues.filter(
+          (i: { status: string; severity?: string }) => i.status === "resolved" && i.severity === "high",
+        ).length;
+        const resolvedMidV = vr.issues.filter(
+          (i: { status: string; severity?: string }) => i.status === "resolved" && i.severity === "mid",
+        ).length;
+        const resolvedLowV = vr.issues.filter(
+          (i: { status: string; severity?: string }) => i.status === "resolved" && i.severity === "low",
+        ).length;
+        const baseHigh = prevRunForCounts?.high_count ?? 0;
+        const baseMid = prevRunForCounts?.mid_count ?? 0;
+        const baseLow = prevRunForCounts?.low_count ?? 0;
+        const remainingHigh = Math.max(0, baseHigh - resolvedHighV);
+        const remainingMid = Math.max(0, baseMid - resolvedMidV);
+        const remainingLow = Math.max(0, baseLow - resolvedLowV);
+        const remainingCount = remainingHigh + remainingMid + remainingLow;
+
         await db.detectionRun.update({
           where: { id: job.runId },
           data: {
@@ -229,6 +256,11 @@ export async function processDetectionJob(
             version_number: versionNumber,
             total_tokens_input: tokenAgg._sum.tokens_input ?? 0,
             total_tokens_output: tokenAgg._sum.tokens_output ?? 0,
+            // 🟡 #1: 写 severity 扁平列，与 baseline 模式口径对齐，避免列表轮询显示 0/0/0
+            total_issues: remainingCount,
+            high_count: remainingHigh,
+            mid_count: remainingMid,
+            low_count: remainingLow,
             // Q5: adoption_rate = resolvedCount / pendingIssues.length（语义判断，比 hash diff 更准）
             ...(verResult.adoptionRate !== null
               ? { adoption_rate: verResult.adoptionRate }
@@ -241,8 +273,14 @@ export async function processDetectionJob(
       }
 
       // mode === "fallback": S3/S4 降级，继续执行 baseline 模式
+      // 🟡 #2: 调 notifyAdmin 留痕，运维不用盲查日志
       console.log(
         `[detectionWorker] run=${job.runId} verification fallback reason="${verResult.reason}", proceeding with baseline`,
+      );
+      await notifyAdmin(
+        "warn",
+        `run=${job.runId} verification fallback: ${verResult.reason}`,
+        { runId: job.runId, userId: job.userId, reason: verResult.reason },
       );
     }
 
