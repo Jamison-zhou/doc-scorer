@@ -92,6 +92,13 @@ export interface MoonshotConfig {
   defaultModel: string;
   defaultTemperature?: number;
   defaultTimeoutMs?: number;
+  /**
+   * 实际 provider 名称(如 "xiaomi" / "moonshot" / "openai" / "deepseek")
+   * 用于错误消息显示。MoonshotLLMClient 是 OpenAI-compatible client 的复用,
+   * 类名是历史遗留,实际不限于 Moonshot — 此字段让错误信息能正确指向真实 provider。
+   * 不设时显示 "LLM"。
+   */
+  providerName?: string;
 }
 
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -176,7 +183,7 @@ export function tryRepairJson(text: string): string | null {
 
 export function encryptApiKey(plaintext: string, base64Key: string): string {
   const key = Buffer.from(base64Key, "base64");
-  if (key.length !== 32) throw new Error(`Encryption key must be 32 bytes (got ${key.length})`);
+  if (key.length !== 32) throw new Error(`加密 key 必须是 32 字节 (实际 ${key.length} 字节,请检查 LLM_KEY_ENCRYPTION_KEY)`);
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
@@ -186,7 +193,7 @@ export function encryptApiKey(plaintext: string, base64Key: string): string {
 
 export function decryptApiKey(encoded: string, base64Key: string): string {
   const key = Buffer.from(base64Key, "base64");
-  if (key.length !== 32) throw new Error(`Encryption key must be 32 bytes`);
+  if (key.length !== 32) throw new Error(`加密 key 必须是 32 字节 (请检查 LLM_KEY_ENCRYPTION_KEY)`);
   const buf = Buffer.from(encoded, "base64");
   const iv = buf.subarray(0, 12);
   const authTag = buf.subarray(12, 28);
@@ -202,10 +209,18 @@ export function decryptApiKey(encoded: string, base64Key: string): string {
 export class MoonshotLLMClient implements LLMClient {
   constructor(private cfg: MoonshotConfig) {}
 
+  /** 错误消息里展示的 provider 标签,如 "Xiaomi" / "Moonshot" / "OpenAI"。默认 "LLM"。 */
+  private get providerLabel(): string {
+    const name = this.cfg.providerName?.trim();
+    if (!name) return "LLM";
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+
   async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
     const start = Date.now();
     const retries = opts.retries ?? 2;
     const timeoutMs = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
+    const provider = this.providerLabel;
 
     let lastErr: Error | null = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -248,17 +263,17 @@ export class MoonshotLLMClient implements LLMClient {
         if (!res.ok) {
           const body = await res.text();
           if (RETRYABLE_STATUS.has(res.status)) {
-            // 可重试：记录 lastErr，让外层 for-loop 决定是否继续
-            lastErr = new Error(`Moonshot ${res.status}: ${body}`);
+            // 可重试:记录 lastErr,让外层 for-loop 决定是否继续
+            lastErr = new Error(`${provider} 调用失败 (HTTP ${res.status},可重试): ${body}`);
             if (attempt < retries) {
               await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
               continue;
             }
-            // 已达到 retries 上限，跳出循环 throw lastErr
+            // 已达到 retries 上限,跳出循环 throw lastErr
             break;
           }
-          // 不可重试（400/401/403 等）：抛 NonRetryableHTTPError 让 catch 识别后 re-throw
-          throw new NonRetryableHTTPError(`Moonshot ${res.status}: ${body}`);
+          // 不可重试(400/401/403 等):抛 NonRetryableHTTPError 让 catch 识别后 re-throw
+          throw new NonRetryableHTTPError(`${provider} 调用失败 (HTTP ${res.status}): ${body}`);
         }
 
         const data = (await res.json()) as {
@@ -277,16 +292,16 @@ export class MoonshotLLMClient implements LLMClient {
               try {
                 json = JSON.parse(repaired) as T;
                 console.warn(
-                  `[llm] jsonSchema 输出 parse 失败，启发式修复成功 (stage=${opts.traceContext?.stage ?? "?"})`
+                  `[llm] ${provider} 返回的 JSON 解析失败,启发式修复成功 (stage=${opts.traceContext?.stage ?? "?"})`
                 );
               } catch {
                 throw new NonRetryableHTTPError(
-                  `LLM returned non-JSON despite jsonSchema (repair attempted): ${text.slice(0, 200)}`
+                  `${provider} 返回了非 JSON 内容 (尽管要求了 jsonSchema,启发式修复也失败): ${text.slice(0, 200)}`
                 );
               }
             } else {
               throw new NonRetryableHTTPError(
-                `LLM returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`
+                `${provider} 返回了非 JSON 内容 (尽管要求了 jsonSchema): ${text.slice(0, 200)}`
               );
             }
           }
@@ -307,20 +322,20 @@ export class MoonshotLLMClient implements LLMClient {
         }
         const err = e as Error;
         if (err.name === "AbortError") {
-          lastErr = new Error(`Moonshot timeout after ${timeoutMs}ms`);
+          lastErr = new Error(`${provider} 请求超时 (${timeoutMs}ms)`);
         } else {
           lastErr = err;
         }
-        // 网络错误（fetch 抛错 / abort）：重试
+        // 网络错误(fetch 抛错 / abort):重试
         if (attempt < retries) {
           await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
           continue;
         }
-        // 已达上限，跳出循环
+        // 已达上限,跳出循环
         break;
       }
     }
-    throw lastErr ?? new Error("Moonshot: unknown failure");
+    throw lastErr ?? new Error(`${provider} 调用失败 (未知错误)`);
   }
 }
 
@@ -334,22 +349,24 @@ export class MoonshotLLMClient implements LLMClient {
 export function createLLMFromEnv(): LLMClient {
   const cfg = getConfig();
   if (cfg.defaultProvider === "xiaomi") {
-    if (!cfg.xiaomi) throw new Error("XIAOMI_API_KEY not set");
+    if (!cfg.xiaomi) throw new Error("未配置 XIAOMI_API_KEY (请检查 .env.local)");
     return new MoonshotLLMClient({
       apiKey: cfg.xiaomi.apiKey,
       baseUrl: cfg.xiaomi.baseUrl,
       defaultModel: cfg.xiaomi.defaultModel,
+      providerName: "xiaomi",
     });
   }
   if (cfg.defaultProvider === "moonshot") {
-    if (!cfg.moonshot) throw new Error("MOONSHOT_API_KEY not set");
+    if (!cfg.moonshot) throw new Error("未配置 MOONSHOT_API_KEY (请检查 .env.local)");
     return new MoonshotLLMClient({
       apiKey: cfg.moonshot.apiKey,
       baseUrl: cfg.moonshot.baseUrl,
       defaultModel: cfg.moonshot.defaultModel,
+      providerName: "moonshot",
     });
   }
-  throw new Error(`Unknown provider: ${cfg.defaultProvider}`);
+  throw new Error(`未知的 LLM provider: ${cfg.defaultProvider} (期望 xiaomi 或 moonshot)`);
 }
 
 // ===== Anthropic Messages API 实现 =====
@@ -360,6 +377,8 @@ export interface AnthropicConfig {
   defaultModel: string;
   defaultTemperature?: number;
   defaultTimeoutMs?: number;
+  /** 实际 provider 名(显示用),不设默认 "Anthropic"。 */
+  providerName?: string;
 }
 
 /**
@@ -379,10 +398,18 @@ export interface AnthropicConfig {
 export class AnthropicLLMClient implements LLMClient {
   constructor(private cfg: AnthropicConfig) {}
 
+  /** 错误消息里展示的 provider 标签,默认 "Anthropic"。 */
+  private get providerLabel(): string {
+    const name = this.cfg.providerName?.trim();
+    if (!name) return "Anthropic";
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+
   async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
     const start = Date.now();
     const retries = opts.retries ?? 2;
     const timeoutMs = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
+    const provider = this.providerLabel;
 
     let lastErr: Error | null = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -437,14 +464,14 @@ export class AnthropicLLMClient implements LLMClient {
         if (!res.ok) {
           const body = await res.text();
           if (RETRYABLE_STATUS.has(res.status)) {
-            lastErr = new Error(`Anthropic ${res.status}: ${body}`);
+            lastErr = new Error(`${provider} 调用失败 (HTTP ${res.status},可重试): ${body}`);
             if (attempt < retries) {
               await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
               continue;
             }
             break;
           }
-          throw new NonRetryableHTTPError(`Anthropic ${res.status}: ${body}`);
+          throw new NonRetryableHTTPError(`${provider} 调用失败 (HTTP ${res.status}): ${body}`);
         }
 
         // Anthropic response: { content: [...], usage: { input_tokens, output_tokens,
@@ -486,16 +513,16 @@ export class AnthropicLLMClient implements LLMClient {
               try {
                 json = JSON.parse(repaired) as T;
                 console.warn(
-                  `[llm/anthropic] jsonSchema 输出 parse 失败,启发式修复成功 (stage=${opts.traceContext?.stage ?? "?"})`
+                  `[llm/anthropic] ${provider} 返回的 JSON 解析失败,启发式修复成功 (stage=${opts.traceContext?.stage ?? "?"})`
                 );
               } catch {
                 throw new NonRetryableHTTPError(
-                  `Anthropic returned non-JSON despite jsonSchema (repair attempted): ${text.slice(0, 200)}`
+                  `${provider} 返回了非 JSON 内容 (尽管要求了 jsonSchema,启发式修复也失败): ${text.slice(0, 200)}`
                 );
               }
             } else {
               throw new NonRetryableHTTPError(
-                `Anthropic returned non-JSON despite jsonSchema: ${text.slice(0, 200)}`
+                `${provider} 返回了非 JSON 内容 (尽管要求了 jsonSchema): ${text.slice(0, 200)}`
               );
             }
           }
@@ -515,7 +542,7 @@ export class AnthropicLLMClient implements LLMClient {
         clearTimeout(timer);
         if (e instanceof NonRetryableHTTPError) throw e;
         const err = e as Error;
-        lastErr = err.name === "AbortError" ? new Error(`Anthropic timeout after ${timeoutMs}ms`) : err;
+        lastErr = err.name === "AbortError" ? new Error(`${provider} 请求超时 (${timeoutMs}ms)`) : err;
         if (attempt < retries) {
           await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
           continue;
@@ -523,7 +550,7 @@ export class AnthropicLLMClient implements LLMClient {
         break;
       }
     }
-    throw lastErr ?? new Error("Anthropic: unknown failure");
+    throw lastErr ?? new Error(`${provider} 调用失败 (未知错误)`);
   }
 }
 
@@ -534,7 +561,7 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
   const cfg = getConfig();
   const active = await db.lLMConfig.findFirst({ where: { is_active: true } });
   if (!active) {
-    throw new Error("No active LLMConfig in DB. Run `npm run db:seed` first.");
+    throw new Error("数据库中没有激活的 LLM 配置 (请先运行 npm run db:seed,或在 /admin/llm 页面配置)");
   }
   const apiKey = decryptApiKey(active.api_key_encrypted, cfg.llmEncryption.key);
 
@@ -546,6 +573,7 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
       defaultModel: active.model,
       defaultTemperature: active.temperature,
       defaultTimeoutMs: active.timeout_ms,
+      providerName: active.provider,
     });
   }
 
@@ -560,7 +588,7 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
         : null);
   if (!baseUrl) {
     throw new Error(
-      `LLMConfig ${active.name}: provider=${active.provider} 未指定 base_url,无法路由 OpenAI 兼容协议`,
+      `LLM 配置 "${active.name}" (provider=${active.provider}) 未指定 base_url,无法路由 OpenAI 兼容协议 (请在 /admin/llm 页面补全)`,
     );
   }
   return new MoonshotLLMClient({
@@ -569,5 +597,6 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
     defaultModel: active.model,
     defaultTemperature: active.temperature,
     defaultTimeoutMs: active.timeout_ms,
+    providerName: active.provider,
   });
 }
