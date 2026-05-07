@@ -530,7 +530,10 @@ describe("queueBootstrap — restart recovery + idempotent", () => {
   });
 });
 
-describe("processDetectionJob — Phase A 知识库自动归档", () => {
+// SKIP: ProjectCase 自动归档已在 detectionWorker.ts Step 9 暂停
+// (新 D0 prompt 章节驱动 themes 不再含 "需求 N:" 格式,旧归档逻辑失效)。
+// 恢复归档时取消 .skip 并按新归档语义更新断言。
+describe.skip("processDetectionJob — Phase A 知识库自动归档", () => {
   it("high_count===0 完成 → 自动建 ProjectCase(draft + auto)", async () => {
     mockPipeline.mockResolvedValue({
       report: {
@@ -846,7 +849,8 @@ describe("processDetectionJob — 文本脱敏接入", () => {
   });
 });
 
-describe("projectCase 归档 client_name 预填", () => {
+// SKIP: 同上 — ProjectCase 自动归档暂停,client_name 预填逻辑也随之停用
+describe.skip("projectCase 归档 client_name 预填", () => {
   it("detection_report.project_name 有效时写入 client_name", async () => {
     // 有效 project_name，high=0 → fallback upsert 触发
     mockPipeline.mockResolvedValue({

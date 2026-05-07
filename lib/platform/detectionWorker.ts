@@ -437,93 +437,24 @@ export async function processDetectionJob(
     // Step 8b:#A 个人化反馈 — 增量更新 UserPattern
     await updateUserPatterns(job.userId, holisticReport);
 
-    // Step 9: 按需求维度归档为 ProjectCase(draft)
-    // D0 按需求分组输出主题，格式为 "X、需求 N: <需求名>"
-    // 对每个需求 theme：若无 high 级别 item → 该需求质量过关 → 独立归档一条 case
-    // 若 D0 未跑（holisticReport=null），fallback 到整文档判断（D1 high_count===0）
-
-    // 从 detection_report 提取项目名（哨兵值 "未识别项目" 视为无效）
-    const ARCHIVE_SENTINEL = "未识别项目";
-    const rawProjectName =
-      typeof report.project_name === "string" ? report.project_name.trim() : "";
-    const archiveProjectName =
-      rawProjectName && rawProjectName !== ARCHIVE_SENTINEL ? rawProjectName : null;
-
-    if (holisticReport) {
-      // 匹配 "需求 N:" 格式的 theme，提取序号和需求名
-      const REQ_THEME_RE = /需求\s*(\d+)\s*[：:]\s*(.+)/;
-      const reqThemes = holisticReport.themes.filter((t) =>
-        REQ_THEME_RE.test(t.title)
-      );
-
-      for (const theme of reqThemes) {
-        const match = theme.title.match(REQ_THEME_RE);
-        if (!match) continue;
-        const seq = parseInt(match[1], 10);
-        const reqName = match[2].trim();
-        const hasHighItem = theme.items.some((i) => i.severity === "high");
-        if (hasHighItem) continue; // 有需修正问题，跳过
-
-        await db.projectCase
-          .upsert({
-            where: {
-              requirement_run_id_requirement_seq: {
-                requirement_run_id: job.runId,
-                requirement_seq: seq,
-              },
-            },
-            create: {
-              requirement_run_id: job.runId,
-              requirement_seq: seq,
-              requirement_theme: theme.title,
-              title: archiveProjectName ? `${archiveProjectName} · ${reqName}` : reqName,
-              client_name: archiveProjectName ?? undefined,
-              source: "auto",
-              outcome: "draft",
-            },
-            update: {
-              requirement_theme: theme.title,
-              title: archiveProjectName ? `${archiveProjectName} · ${reqName}` : reqName,
-              // client_name 不覆盖，PM 可能已手动修改
-            },
-          })
-          .catch((e: Error) => {
-            console.warn(
-              `[case-archive] failed for run=${job.runId} seq=${seq}: ${e.message}`
-            );
-          });
-      }
-    } else {
-      // D0 未跑：fallback 整文档判断
-      const fallbackPass = (report.meta.severity_counts.high ?? 0) === 0;
-      if (fallbackPass) {
-        await db.projectCase
-          .upsert({
-            where: {
-              requirement_run_id_requirement_seq: {
-                requirement_run_id: job.runId,
-                requirement_seq: 0,
-              },
-            },
-            create: {
-              requirement_run_id: job.runId,
-              requirement_seq: 0,
-              title: archiveProjectName
-                ? `${archiveProjectName} · ${file.filename.replace(/\.docx?$/i, "")}`
-                : file.filename.replace(/\.docx?$/i, ""),
-              client_name: archiveProjectName ?? undefined,
-              source: "auto",
-              outcome: "draft",
-            },
-            update: {},
-          })
-          .catch((e: Error) => {
-            console.warn(
-              `[case-archive] fallback failed for run=${job.runId}: ${e.message}`
-            );
-          });
-      }
-    }
+    // Step 9: ProjectCase 自动归档 — 暂停
+    // ───────────────────────────────────────────────────────────────────
+    // 历史背景:
+    //   旧 D0 prompt 的 themes 标题是 "X、需求 N: <需求名>",每个需求一个 theme,
+    //   归档逻辑用 regex 抽 seq + 名字,按需求维度逐条归档过关的需求到 ProjectCase。
+    //
+    // 新 D0 prompt (commit 81fa642 章节驱动 + 字段驱动) 的 themes 标题是固定 6 个值
+    // ("一、基础信息" / "五、详细需求" 等),所有需求挤在一个 "五、详细需求" 的
+    // items[] 数组里,不再每个需求一个 theme。原归档逻辑的 regex 完全不命中。
+    //
+    // TODO: 等案例库重设计 (docs/superpowers/specs/2026-05-06-case-library-redesign.md)
+    //       拍板归档语义后再恢复。可能选项:
+    //         A. 整文档级归档 (整份无 high → 归档一条)
+    //         B. 让 D0 在 item 里加 requirement_index 字段 + 按 index 聚合
+    //         C. 从 item.title regex 抽 "**需求 N**" 序号 (依赖格式稳定)
+    //
+    // 当前: 暂停自动归档。PM 仍可在 /admin/cases 手动新建 case。
+    // ───────────────────────────────────────────────────────────────────
   } catch (err) {
     const msg = (err as Error)?.message ?? String(err);
     // 区分阶段便于运维排查 — parse 错误来自 docParser
