@@ -85,7 +85,8 @@ const PREV_RUN_COMPLETED = {
   id: "prev-run-1",
   user_id: "user-1",
   status: "completed",
-  extracted_text: "原始文档内容，约1000字...",
+  // 50+ 字符避免触发 A13 空文本兜底; 真实 docx extracted_text 通常 ≥1000 字符
+  extracted_text: "原始文档内容：第一章 项目背景。本项目旨在为客户提供一站式数字化解决方案，覆盖供应链、销售管理、客户服务等模块。整体规划分三期实施。",
 };
 
 function setupAuth(uid = "user-1") {
@@ -228,24 +229,23 @@ describe("POST /api/detect/preflight — 变更幅度判断与推荐模式", () 
     expect(body.changeMagnitude.isLarge).toBe(false);
   });
 
-  it("prev.extracted_text=null → oldText='' → 不抛 NaN，正常返回推荐结果", async () => {
+  it("prev.extracted_text=null/极短 → 直接推 baseline (A13 空文本兜底)", async () => {
     setupAuth();
-    // prev run extracted_text 为 null（旧数据）
+    // prev run extracted_text 为 null（旧数据 / D0 失败）
     asMock(db.detectionRun.findUnique).mockResolvedValue({
       ...PREV_RUN_COMPLETED,
       extracted_text: null,
     });
     setupHappyParser("全新文档内容");
-    setupHappyChangeDetector(true); // 空 oldText 导致大变更
 
     const res = await POST(makePreflightReq());
 
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.ok).toBe(true);
-    // detectChangeMagnitude 被调用，且 oldText 参数为空字符串（非 null/undefined）
-    const callArgs = asMock(detectChangeMagnitude).mock.calls[0];
-    expect(callArgs[0]).toBe(""); // oldText = '' (null coalesced)
-    expect(callArgs[1]).toBe("全新文档内容");
+    // A13 修复: 直接推 baseline + reason 说清原因, 不再调 detectChangeMagnitude
+    expect(body.recommended).toBe("baseline");
+    expect(body.changeMagnitude.reason).toContain("上版无可比对文本");
+    expect(asMock(detectChangeMagnitude)).not.toHaveBeenCalled();
   });
 });

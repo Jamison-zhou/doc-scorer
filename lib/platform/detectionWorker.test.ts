@@ -633,11 +633,16 @@ describe.skip("processDetectionJob — Phase A 知识库自动归档", () => {
 
 describe("processDetectionJob — verification 分支 (Step 5b)", () => {
   it("prev_run_id 存在 + force_full_review=false → 走 verification 分支,写 verification_report + score + version_number", async () => {
-    // Step 5b: findUnique for modeRow returns prev_run_id + force_full_review=false
-    // Then findUnique for prevVersionRow returns version_number=2
+    // Step 5b: findUnique 链 (worker A12 修复后, 多了 prev.status 提早校验):
+    //   [0] modeRow (prev_run_id + force_full_review)
+    //   [1] prev (status + user_id 提早校验, 不满足 completed/user_id 匹配会降级 baseline)
+    //   [2] prevVersionRow (version_number)
+    //   [3] prevRunForCounts (high_count/mid_count/low_count, A8 severity 扁平列用)
     mockFindUnique
       .mockResolvedValueOnce({ prev_run_id: "prev-run", force_full_review: false }) // modeRow
-      .mockResolvedValueOnce({ version_number: 2 }); // prevVersionRow (prev run's version)
+      .mockResolvedValueOnce({ status: "completed", user_id: "user-1" }) // prev (A12 提早校验)
+      .mockResolvedValueOnce({ version_number: 2 }) // prevVersionRow
+      .mockResolvedValueOnce({ high_count: 1, mid_count: 0, low_count: 0 }); // prevRunForCounts (A8)
 
     const fakeVerificationReport = {
       issues: [
