@@ -73,9 +73,12 @@ export interface AuthorizedUser {
   role: Role;
 }
 
-/** bcrypt 包装。cost factor 10：seed / admin 改密 / 测试通用。 */
+/** bcrypt cost factor。2026 年企业内网推荐 12（≈250ms/次，可接受）。 */
+export const BCRYPT_ROUNDS = 12;
+
+/** bcrypt 包装。cost factor BCRYPT_ROUNDS：seed / admin 改密 / 测试通用。 */
 export async function hashPassword(plain: string): Promise<string> {
-  return bcrypt.hash(plain, 10);
+  return bcrypt.hash(plain, BCRYPT_ROUNDS);
 }
 
 const PHONE_RE = /^1[3-9]\d{9}$/;

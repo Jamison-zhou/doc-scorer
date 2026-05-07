@@ -27,6 +27,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/platform/db";
+import { BCRYPT_ROUNDS } from "@/lib/platform/auth";
 import { checkRateLimit } from "@/lib/platform/rateLimitMiddleware";
 
 // 中国大陆手机号正则(简化版,11 位 1 开头)
@@ -124,7 +125,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // 3. bcrypt
-  const password_hash = await bcrypt.hash(password, 10);
+  const password_hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
   // 4. 事务:创建 User + 绑定花名册 (TOCTOU 修复)
   // 把 account 唯一性 + roster 状态二次校验都放进事务,read-committed 隔离下

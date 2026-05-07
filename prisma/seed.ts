@@ -39,12 +39,13 @@ async function main(): Promise<void> {
   const bcrypt = (await import("bcryptjs")).default;
   const { encryptApiKey } = await import("../lib/platform/llm");
   const { getConfig } = await import("../lib/platform/config");
+  const { BCRYPT_ROUNDS } = await import("../lib/platform/auth");
 
   // ---- 1. seed admin ----
   const email = (process.env.SEED_ADMIN_EMAIL ?? "admin@example.com").toLowerCase();
   const password = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMeOnFirstLogin";
   const name = process.env.SEED_ADMIN_NAME ?? "超级管理员";
-  const password_hash = await bcrypt.hash(password, 10);
+  const password_hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
   const admin = await db.user.upsert({
     where: { email },

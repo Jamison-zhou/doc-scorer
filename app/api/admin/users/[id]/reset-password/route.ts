@@ -13,6 +13,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import { requirePermission } from "@/lib/platform/permissions";
+import { BCRYPT_ROUNDS } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 
 const DEFAULT_PASSWORD = "Csai@123";
@@ -34,7 +35,7 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const target = await db.user.findUnique({ where: { id }, select: { id: true } });
   if (!target) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
 
-  const password_hash = await bcrypt.hash(DEFAULT_PASSWORD, 10);
+  const password_hash = await bcrypt.hash(DEFAULT_PASSWORD, BCRYPT_ROUNDS);
   await db.user.update({
     where: { id },
     data: { password_hash, password_must_change: true },

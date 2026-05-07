@@ -18,7 +18,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { requireUser } from "@/lib/platform/auth";
+import { requireUser, BCRYPT_ROUNDS } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 
 const schema = z.object({
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     return NextResponse.json({ error: "BAD_OLD", message: "旧密码不正确" }, { status: 401 });
   }
 
-  const newHash = await bcrypt.hash(newPassword, 10);
+  const newHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
   // 同时清掉强制改密 flag (首次登录场景)
   await db.user.update({
     where: { id: userId },
