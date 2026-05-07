@@ -180,8 +180,26 @@ export async function processDetectionJob(
       select: { prev_run_id: true, force_full_review: true },
     });
 
-    const isVerificationMode =
+    let isVerificationMode =
       !!(modeRow?.prev_run_id) && !modeRow?.force_full_review;
+
+    // 🟡 #5: 提早查 prev.status, 避免 stage 跳变
+    // 旧逻辑只看 prev_run_id 是否存在, 进 walkChain 后才发现 prev 没 completed 降级,
+    // 此时 stage 已切到 d0_verification, fallback 后又切回 d0_holistic, 客户端 stage 显示会跳一下。
+    // 现在提前在切换 stage 之前校验 prev.status === "completed" 且 user_id 一致, 不满足直接走 baseline。
+    if (isVerificationMode && modeRow?.prev_run_id) {
+      const prev = await db.detectionRun.findUnique({
+        where: { id: modeRow.prev_run_id },
+        select: { status: true, user_id: true },
+      });
+      if (prev?.status !== "completed" || prev.user_id !== job.userId) {
+        isVerificationMode = false;
+        // eslint-disable-next-line no-console
+        console.log(
+          `[detectionWorker] run=${job.runId} verification 提早降级: prev.status=${prev?.status ?? "null"}, user_match=${prev?.user_id === job.userId}, 走 baseline`,
+        );
+      }
+    }
 
     if (isVerificationMode) {
       // ---- 验证模式分支 ----
