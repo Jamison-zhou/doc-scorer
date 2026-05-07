@@ -36,7 +36,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
 const registerSchema = z
   .object({
     account: z.string().min(1, "账号不能为空"),
-    password: z.string().min(6, "密码至少 6 位"),
+    password: z
+      .string()
+      .min(8, "密码至少 8 位且含字母+数字")
+      .regex(/(?=.*[A-Za-z])(?=.*\d)/, "密码至少 8 位且含字母+数字"),
     department: z.string().min(1, "请选择部门"),
     name: z.string().min(1, "请输入姓名").max(20, "姓名过长"),
   })

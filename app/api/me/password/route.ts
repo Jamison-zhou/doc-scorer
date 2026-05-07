@@ -23,7 +23,11 @@ import { db } from "@/lib/platform/db";
 
 const schema = z.object({
   oldPassword: z.string().min(1, "请输入旧密码"),
-  newPassword: z.string().min(6, "新密码至少 6 位").max(128, "新密码过长"),
+  newPassword: z
+    .string()
+    .min(8, "密码至少 8 位且含字母+数字")
+    .max(128, "新密码过长")
+    .regex(/(?=.*[A-Za-z])(?=.*\d)/, "密码至少 8 位且含字母+数字"),
 });
 
 export async function POST(req: NextRequest): Promise<Response> {
