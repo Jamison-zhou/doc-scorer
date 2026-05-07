@@ -319,7 +319,7 @@ describe("P4 Task 14 — admin users API (真 DB)", () => {
       });
     });
 
-    it("returns temp_password (8 chars) and updates password_hash", async () => {
+    it("resets password to default Csai@123 and sets password_must_change=true", async () => {
       const u = await db.user.create({
         data: {
           email: `${PREFIX}reset@example.com`,
@@ -330,12 +330,15 @@ describe("P4 Task 14 — admin users API (真 DB)", () => {
       });
       const r = await resetPOST(new Request("http://x") as never, ctx(u.id));
       expect(r.status).toBe(200);
-      const json = (await r.json()) as { temp_password: string };
-      expect(json.temp_password).toMatch(/^[a-zA-Z0-9]{8}$/);
-      // 验证 hash 真的换了
+      const json = (await r.json()) as { ok: boolean };
+      expect(json.ok).toBe(true);
+      // 验证密码已重置为默认密码 Csai@123
       const fresh = await db.user.findUnique({ where: { id: u.id } });
+      expect(await bcrypt.compare("Csai@123", fresh!.password_hash)).toBe(true);
+      // 旧密码不再有效
       expect(await bcrypt.compare("old_pw_value", fresh!.password_hash)).toBe(false);
-      expect(await bcrypt.compare(json.temp_password, fresh!.password_hash)).toBe(true);
+      // 强制改密 flag 应置为 true
+      expect(fresh!.password_must_change).toBe(true);
     });
 
     it("self → 400 SELF_GUARD", async () => {
