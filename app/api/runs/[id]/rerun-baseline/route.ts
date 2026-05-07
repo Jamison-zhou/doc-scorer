@@ -101,12 +101,12 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
       fileId: source.file_id,
     });
   } catch (e) {
+    console.error("[rerun-baseline] enqueue failed", { runId: newRun.id, error: e });
     return NextResponse.json(
       {
-        error: "ENQUEUE_FAILED",
-        message: "DB 已记录新 run，但入队失败，系统将自动重试",
+        error: "INTERNAL_ERROR",
+        message: "服务异常，请稍后重试",
         runId: newRun.id,
-        detail: e instanceof Error ? e.message : String(e),
       },
       { status: 500 },
     );
