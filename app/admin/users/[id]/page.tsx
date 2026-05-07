@@ -59,7 +59,21 @@ export default async function UserDetailPage({ params }: PageProps) {
       where: { user_id: id },
       orderBy: { started_at: "desc" },
       take: 20,
-      include: { file: { select: { id: true, filename: true } } },
+      // R3: 显式 select 排除 detection_report / extracted_text / holistic_report /
+      // verification_report 这 4 个大列，避免单页 ~10 MB 传输
+      select: {
+        id: true,
+        status: true,
+        started_at: true,
+        completed_at: true,
+        total_issues: true,
+        high_count: true,
+        mid_count: true,
+        low_count: true,
+        score: true,
+        grade: true,
+        file: { select: { id: true, filename: true } },
+      },
     }),
     db.uploadedFile.findMany({
       where: { user_id: id },
