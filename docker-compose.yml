@@ -1,0 +1,98 @@
+# ============================================================
+# docker-compose.yml — doc-scorer 生产环境
+# ============================================================
+# 用途：单机阿里云/腾讯云 ECS（Ubuntu 22.04 + Docker + docker-compose v2）
+# 部署路径：渐进式 D 路径（IP+非标端口 8443）→ A 路径（备案域名）
+#
+# 快速启动：
+#   # 首次（含 seed）
+#   RUN_SEED_ON_START=1 docker compose up -d --build
+#   # 后续更新
+#   docker compose pull && docker compose up -d --build
+#
+# 与开发环境区分：开发用 docker-compose.dev.yml（只跑 postgres）
+# 审查报告: .review-log/20260507_audit_deployment_readiness.md 🔴 #1 #3 #4 / 🟡 #12
+# ============================================================
+
+services:
+  # ── Postgres 15 ──────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: doc-scorer-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-docscorer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-docscorer}
+    volumes:
+      # postgres 数据持久化（审查报告 🔴 #3）
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docscorer} -d ${POSTGRES_DB:-docscorer}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    # 不对外暴露端口——app 通过 docker network 内网访问
+    # 如需 DBA 调试，临时 uncomment：
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # ── Next.js App（worker 同进程）─────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: doc-scorer-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # 生产环境变量从外部文件读入，不 hardcode 敏感信息
+    # 文件路径示例：/etc/doc-scorer/prod.env（chmod 600）
+    # 或项目根目录的 .env.production（不进 git）
+    env_file:
+      - path: /etc/doc-scorer/prod.env
+        required: false    # 允许不存在（CI / 本地测试时回退到 environment 块）
+      - path: .env.production
+        required: false
+    environment:
+      # 以下变量在 env_file 里覆盖即可；此处设置 fallback / 强制值
+      NODE_ENV: production
+      UPLOAD_DIR: /app/uploads
+      # RUN_SEED_ON_START=1 只首次部署时设（entrypoint.sh 里触发 seed）
+      RUN_SEED_ON_START: ${RUN_SEED_ON_START:-0}
+    ports:
+      # D 路径：nginx 监听 8443 → 转发到容器 3000
+      # 若不用 nginx 直接裸跑，可改为 "8443:3000"
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      # 用户上传的 .docx 文件持久化（审查报告 🔴 #3）
+      # 容器重启/重建不丢文件
+      - ./data/uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    # docker logs 日志轮转（审查报告 🟡 #12）
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+# ── 持久化 Volumes ──────────────────────────────────────────
+volumes:
+  postgres_data:
+    driver: local
+
+# ── 内网（app → postgres 通过服务名访问）──────────────────────
+# docker-compose 默认创建同名 network，服务间用 service name 互访：
+# DATABASE_URL=postgresql://docscorer:<password>@postgres:5432/docscorer
