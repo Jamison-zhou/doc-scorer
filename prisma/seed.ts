@@ -22,6 +22,14 @@
 export {};
 
 async function main(): Promise<void> {
+  // 生产环境守卫：防止误跑 seed 回滚 admin 密码
+  if (process.env.NODE_ENV === "production" && !process.env.ALLOW_PROD_SEED) {
+    throw new Error(
+      "生产环境跑 seed 需 ALLOW_PROD_SEED=1。" +
+        "请确认已了解 seed 会重置 admin 账号元信息后，再设置该环境变量。"
+    );
+  }
+
   const dotenv = await import("dotenv");
   dotenv.config({ path: ".env.local" });
 
@@ -40,7 +48,8 @@ async function main(): Promise<void> {
 
   const admin = await db.user.upsert({
     where: { email },
-    update: { name, role: "admin", is_active: true, password_hash },
+    // update 不写 password_hash：防止误跑 seed 把已改过的 admin 密码静默回退
+    update: { name, role: "admin", is_active: true },
     create: {
       email,
       name,
@@ -48,6 +57,7 @@ async function main(): Promise<void> {
       is_active: true,
       password_hash,
       daily_quota: 100,
+      password_must_change: true, // 首次部署后强制管理员改密
     },
     select: { id: true, email: true, name: true, role: true },
   });
