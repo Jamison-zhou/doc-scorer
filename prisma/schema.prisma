@@ -71,6 +71,7 @@ model User {
   onboarded_at   DateTime? // R4 新人完成导览的时间(用于"我的学习进度")
   org_id         String?
   emailVerified DateTime?
+  force_logout_at DateTime? // admin 重置密码或停用账号时写；middleware 校验 JWT.iat < force_logout_at 时强制重登 (migration 20260505160100)
 
   uploaded_files  UploadedFile[]
   detection_runs  DetectionRun[]
@@ -200,6 +201,9 @@ model UploadedFile {
   user           User           @relation(fields: [user_id], references: [id])
   detection_runs DetectionRun[]
   solutions      Solution[]
+
+  @@index([user_id, uploaded_at(sort: Desc)]) // migration 20260506240000: UploadedFile_user_id_uploaded_at_idx
+  @@index([user_id, filename])                // migration 20260506240000: UploadedFile_user_id_filename_idx
 }
 
 model DetectionRun {
@@ -238,6 +242,9 @@ model DetectionRun {
   cases      ProjectCase[]
 
   @@index([user_id, completed_at])
+  // 注意: migration 20260506240000 用 SQL 直接建了 DetectionRun_status_completed_at_idx
+  // (WHERE status='completed' partial index)。Prisma schema 不支持 partial 索引语法，
+  // 此索引以 SQL 形式保留在 DB 中，不在此处声明（否则 migrate dev 会产生 drift 修正）。
 }
 
 model LLMCallTrace {
@@ -258,6 +265,7 @@ model LLMCallTrace {
 
   // 用量页 / 概览页按时间范围聚合 (called_at >= since), 必须有索引
   @@index([called_at])
+  @@index([run_id, called_at]) // migration 20260506240000: LLMCallTrace_run_id_called_at_idx
 }
 
 // Dictionary + DictionaryHistory 已于 P5 简化(2026-05-04)删除。
