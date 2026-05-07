@@ -62,26 +62,35 @@ async function makeMinimalDocx(documentXml: string, opts: { withImage?: boolean 
 }
 
 describe("platform/docParser — 复选框 + 图片抽取 (P5 Phase A 多模态)", () => {
-  it("Wingdings 2 0xA3 → ☑;Wingdings 2 0xA2 → □", async () => {
+  it("Wingdings 2 — 0xA3/0xA2 = □ (空方框) | 0xC4 = ☑ (X 标记)", async () => {
+    // 历史 bug: 原映射认为 0xA3 = ☑ (已勾),实测南瑞电力 docx 用 0xA3 表示未勾,
+    // 与 mammoth 解析、用户原文截图均一致。修复后 0xA0-0xA5 区都映射为 □。
     const xml = `<?xml version="1.0"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">
   <w:body>
     <w:p>
-      <w:r><w:t>已勾选:</w:t></w:r>
+      <w:r><w:t>未勾A:</w:t></w:r>
       <w:r><w:sym w:font="Wingdings 2" w:char="00A3"/></w:r>
     </w:p>
     <w:p>
-      <w:r><w:t>未勾选:</w:t></w:r>
+      <w:r><w:t>未勾B:</w:t></w:r>
       <w:r><w:sym w:font="Wingdings 2" w:char="00A2"/></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:t>已勾:</w:t></w:r>
+      <w:r><w:sym w:font="Wingdings 2" w:char="00C4"/></w:r>
     </w:p>
   </w:body>
 </w:document>`;
     const buf = await makeMinimalDocx(xml);
     const result = await parseDocument(buf, "test.docx");
     expect(result.format).toBe("docx");
-    expect(result.text).toContain("☑");
-    expect(result.text).toContain("□");
+    // 0xA3 + 0xA2 都应该解析为未勾 □
+    expect(result.text).toMatch(/未勾A:\s*□/);
+    expect(result.text).toMatch(/未勾B:\s*□/);
+    // 0xC4 应该解析为已勾 ☑
+    expect(result.text).toMatch(/已勾:\s*☑/);
   });
 
   it("Wingdings 0xFE → ☑", async () => {
@@ -199,7 +208,7 @@ describe("platform/docParser — 复选框 + 图片抽取 (P5 Phase A 多模态)
     </w:p>
     <w:p>
       <w:r><w:t>已选项:</w:t></w:r>
-      <w:r><w:sym w:font="Wingdings 2" w:char="00A3"/></w:r>
+      <w:r><w:sym w:font="Wingdings 2" w:char="00C4"/></w:r>
       <w:r><w:t>web</w:t></w:r>
       <w:r><w:sym w:font="Wingdings 2" w:char="00A2"/></w:r>
       <w:r><w:t>mobile</w:t></w:r>
