@@ -11,12 +11,19 @@
  *   - revalidate 30s (操作敏感度低)
  */
 
+import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
+import { redirect } from "next/navigation";
 import { RunLogsTable } from "@/components/admin/RunLogsTable";
+import type { Session } from "next-auth";
 
 export const revalidate = 30;
 
 export default async function RunLogsPage() {
+  const session = (await auth()) as Session | null;
+  if (!session?.user) redirect("/login");
+  if (!hasPermission(session, "module:runlogs")) redirect("/");
   // 拉最近 50 条 + 关联 user + file (够 1 屏 + 滚动)
   const runs = await db.detectionRun.findMany({
     orderBy: { started_at: "desc" },

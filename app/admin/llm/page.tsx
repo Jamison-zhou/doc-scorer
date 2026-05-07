@@ -5,10 +5,14 @@
  * 完整 CRUD 由 LLMConfigView (Client) 处理 (4 个 API + activate/test)。
  */
 
+import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { decryptApiKey } from "@/lib/platform/llm";
 import { getConfig } from "@/lib/platform/config";
 import { LLMConfigView, type LLMConfigItem } from "@/components/admin/LLMConfigView";
+import { redirect } from "next/navigation";
+import type { Session } from "next-auth";
 
 export const revalidate = 30;
 
@@ -19,6 +23,9 @@ function maskKey(key: string): string {
 }
 
 export default async function LLMConfigPage() {
+  const session = (await auth()) as Session | null;
+  if (!session?.user) redirect("/login");
+  if (!hasPermission(session, "module:llm")) redirect("/");
   let cfg: ReturnType<typeof getConfig> | null = null;
   let configError: string | null = null;
   try {

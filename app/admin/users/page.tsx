@@ -7,6 +7,8 @@
 
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
+import { redirect } from "next/navigation";
 import { UserTable } from "@/components/admin/UserTable";
 import type { Session } from "next-auth";
 
@@ -15,6 +17,8 @@ export const revalidate = 10;
 
 export default async function AdminUsersPage() {
   const session = (await auth()) as Session | null;
+  if (!session?.user) redirect("/login");
+  if (!hasPermission(session, "module:users")) redirect("/");
   const currentUserId = session?.user?.id ?? "";
 
   const since = new Date(Date.now() - 30 * 86_400_000);

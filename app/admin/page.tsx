@@ -12,6 +12,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { resolveDateRange, type RangePreset } from "@/lib/platform/dateRange";
 import { OverviewFilters } from "@/components/admin/OverviewFilters";
 import { ThroughputChartClient } from "./ThroughputChartClient";
@@ -189,6 +190,14 @@ export default async function AdminHome({
   // 永远跳走, UX 反直觉. 改成不分发, 各 role 通过 sidebar 自己进子页面.)
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
+  // 兜底：有任意 module:* 权限即可访问概览；全无权限（如纯 presales）跳回首页
+  const MODULE_KEYS = [
+    "module:overview", "module:standards", "module:cases", "module:runlogs",
+    "module:samples", "module:roster", "module:users", "module:llm",
+    "module:snapshots", "module:usage", "module:maintenance", "module:settings",
+  ] as const;
+  const hasAnyModule = MODULE_KEYS.some((k) => hasPermission(session, k));
+  if (!hasAnyModule) redirect("/");
 
   const data = await fetchOverview(searchParams);
   const max = Math.max(...data.days.map((d) => d.count), 1);

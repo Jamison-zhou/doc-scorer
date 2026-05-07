@@ -6,8 +6,12 @@
  * 本轮:列表浏览 + 添加占位 + "跑回归" disabled。
  */
 
+import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
+import { redirect } from "next/navigation";
 import { SamplesPanel, type SampleRow } from "@/components/admin/SamplesPanel";
+import type { Session } from "next-auth";
 
 export const revalidate = 60;
 
@@ -22,6 +26,10 @@ function expectedCount(v: unknown): number {
 }
 
 export default async function SamplesPage() {
+  const session = (await auth()) as Session | null;
+  if (!session?.user) redirect("/login");
+  if (!hasPermission(session, "module:samples")) redirect("/");
+
   const samples = await db.sample.findMany({
     orderBy: { uploaded_at: "desc" },
     take: 100,
