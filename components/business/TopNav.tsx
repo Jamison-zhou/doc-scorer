@@ -15,6 +15,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
+import { AnimatedSparkle } from "@/components/ui/AnimatedSparkle";
 
 interface QuotaInfo {
   used: number;
@@ -108,17 +109,7 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
             letterSpacing: "-0.02em",
           }}
         >
-          <span
-            aria-hidden="true"
-            style={{
-              fontStyle: "italic",
-              color: "var(--terra)",
-              fontSize: 20,
-              fontWeight: 400,
-            }}
-          >
-            ✦
-          </span>
+          <AnimatedSparkle size={20} color="var(--terra)" />
           doc-scorer
         </Link>
         <span

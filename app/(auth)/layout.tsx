@@ -21,6 +21,7 @@ import { AuthShellProvider, useAuthShell } from "./AuthShellContext";
 import AnimatedCharacters from "@/components/business/AnimatedCharacters";
 import DocCritique from "@/components/business/DocCritique";
 import { Sprig } from "@/components/ui/Sprig";
+import { AnimatedSparkle } from "@/components/ui/AnimatedSparkle";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -149,7 +150,7 @@ function DecorativePane({ isRegister }: { isRegister: boolean }) {
             gap: 8,
           }}
         >
-          <em style={{ color: "var(--terra, oklch(0.55 0.16 35))", fontSize: 28, fontStyle: "italic" }}>✦</em>
+          <AnimatedSparkle size={28} color="var(--terra, oklch(0.55 0.16 35))" />
           <Link href="/" style={{ color: "var(--ink, oklch(0.20 0.030 280))", textDecoration: "none" }}>
             doc-scorer
           </Link>

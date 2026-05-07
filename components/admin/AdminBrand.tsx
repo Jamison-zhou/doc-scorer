@@ -5,6 +5,7 @@
  */
 
 import * as React from "react";
+import { AnimatedSparkle } from "@/components/ui/AnimatedSparkle";
 
 export function AdminBrand() {
   return (
@@ -16,19 +17,8 @@ export function AdminBrand() {
       borderRight: "1px solid var(--line)",
       gap: 6,
     }}>
-      <span
-        aria-hidden="true"
-        style={{
-          fontFamily: "var(--font-display)",
-          fontStyle: "italic",
-          fontSize: 16,
-          color: "var(--terra)",
-          lineHeight: 1,
-          flexShrink: 0,
-        }}
-      >
-        ✦
-      </span>
+      <AnimatedSparkle size={16} color="var(--terra)" />
+
       <span style={{ fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 500, letterSpacing: "-0.02em" }}>
         doc-scorer
       </span>
