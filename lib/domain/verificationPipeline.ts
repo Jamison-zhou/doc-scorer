@@ -332,9 +332,18 @@ export async function runVerificationPipeline(
   });
 
   // ---- Step 8: adoption_rate（Q5：要填，不要 null）----
-  // 公式: resolvedCount / pendingIssues.length（如果 pendingIssues 为空则 null，但上面已排除）
-  const adoptionRate = pendingIssues.length > 0
-    ? verificationReport.resolvedCount / pendingIssues.length
+  // 🟡 #3: 与 baseline 模式 computeAdoptionRate(prev, new) 口径对齐
+  //   语义: "链头 baseline 总 issue 中, 截至本版累计已解决的比例"
+  //   公式: (cumulativeResolved.size + verificationReport.resolvedCount) / baselineAllIssues.length
+  //   ─────────────────────────────────────────────────────────────────────
+  //   旧公式: resolvedCount / pendingIssues.length
+  //     问题: v3+ 时分母被 cumulativeResolved 缩小, 数值偏高且不单调
+  //     例: baseline 10 issue, v2 解 5 (rate 50%), v3 又解 2
+  //         旧: 2 / (10-5) = 40%(竟比 v2 低)
+  //         新: (5+2) / 10 = 70%(单调递增, 与 baseline 模式一致)
+  const totalResolved = cumulativeResolved.size + verificationReport.resolvedCount;
+  const adoptionRate = baselineAllIssues.length > 0
+    ? totalResolved / baselineAllIssues.length
     : null;
 
   return {
