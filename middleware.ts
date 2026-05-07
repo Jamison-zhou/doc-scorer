@@ -55,7 +55,15 @@ import { authConfig } from "@/lib/platform/auth.config";
 // 在 lib/platform/auth.ts(nodejs only),由 /api/auth/[...nextauth] route handler 消费。
 const { auth } = NextAuth(authConfig);
 
-const PUBLIC_PATHS = ["/login", "/register", "/api/auth"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/register",
+  "/api/auth",
+  // Next.js App Router metadata 路由 (浏览器拿 favicon 不带 cookie,必须放行)
+  // 配合 matcher 的 .*\..* 排除规则, /icon-{hash}.png 等带后缀的也被绕开
+  "/icon",
+  "/apple-icon",
+];
 const ADMIN_PREFIXES = ["/admin", "/api/admin"];
 
 /**
