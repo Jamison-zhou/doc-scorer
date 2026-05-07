@@ -59,6 +59,9 @@ const PUBLIC_PATHS = [
   "/login",
   "/register",
   "/api/auth",
+  // 健康检查：docker healthcheck / Uptime Kuma / nginx upstream probe 无 cookie
+  // 审查报告 🟡 #9
+  "/api/health",
   // Next.js App Router metadata 路由 (浏览器拿 favicon 不带 cookie,必须放行)
   // 配合 matcher 的 .*\..* 排除规则, /icon-{hash}.png 等带后缀的也被绕开
   "/icon",
