@@ -11,7 +11,7 @@ import type { HistoryRun } from "@/app/HistoryList";
 export interface RawDetectionRun {
   id: string;
   status: string;
-  detection_report: unknown;
+  project_name: string | null; // R1: 独立列，避免拉整份 detection_report JSON
   high_count: number | null;
   mid_count: number | null;
   low_count: number | null;
@@ -30,7 +30,7 @@ export interface RawDetectionRun {
 export const historyRunSelect = {
   id: true,
   status: true,
-  detection_report: true,
+  project_name: true, // R1: 独立列，避免列表查询拉整份 detection_report JSON
   high_count: true,
   mid_count: true,
   low_count: true,
@@ -46,12 +46,7 @@ export const historyRunSelect = {
 } as const;
 
 export function mapRunToHistoryRun(r: RawDetectionRun): HistoryRun {
-  const reportName =
-    r.detection_report &&
-    typeof r.detection_report === "object" &&
-    !Array.isArray(r.detection_report)
-      ? (r.detection_report as Record<string, unknown>).project_name
-      : null;
+  // R1: project_name 直接从独立列读，不再解析 detection_report JSON
 
   // verification_report 折成轻量 verifyStats，不外传完整 JSON
   const ver =
@@ -66,7 +61,7 @@ export function mapRunToHistoryRun(r: RawDetectionRun): HistoryRun {
 
   return {
     runId: r.id,
-    projectName: typeof reportName === "string" ? reportName : r.file.filename,
+    projectName: r.project_name ?? r.file.filename,
     status: r.status as HistoryRun["status"],
     uploadedAt: r.file.uploaded_at.toISOString(),
     severity:

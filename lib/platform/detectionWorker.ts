@@ -405,6 +405,8 @@ export async function processDetectionJob(
         completed_at: new Date(),
         // Prisma Json 列接受任意 serializable 对象
         detection_report: report as unknown as object,
+        // R1: 独立列给列表查询用，避免列表拉整份 detection_report JSON
+        project_name: typeof report.project_name === "string" ? report.project_name : null,
         total_issues: effectiveCounts.total,
         high_count: effectiveCounts.high,
         mid_count: effectiveCounts.mid,

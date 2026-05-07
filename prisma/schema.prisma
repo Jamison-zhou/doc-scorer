@@ -204,6 +204,7 @@ model UploadedFile {
 
   @@index([user_id, uploaded_at(sort: Desc)]) // migration 20260506240000: UploadedFile_user_id_uploaded_at_idx
   @@index([user_id, filename])                // migration 20260506240000: UploadedFile_user_id_filename_idx
+  @@index([deleted_at])                       // R1: gc_files WHERE deleted_at IS NULL
 }
 
 model DetectionRun {
@@ -235,6 +236,7 @@ model DetectionRun {
   verification_report Json? // VerificationReport JSON；只有 verification 模式的 run 才写
   force_full_review Boolean @default(false) // true = 强制 baseline 模式（UI "重新评审"按钮后续用）
   created_at  DateTime @default(now()) // migration 20260505160000: 配额计数用，用 run 自身创建时间替代 file.uploaded_at
+  project_name String? // R1: 独立列，给列表查询用（避免拉整份 detection_report JSON）; worker 落库时从 report.project_name 同步
 
   user       User            @relation(fields: [user_id], references: [id])
   file       UploadedFile    @relation(fields: [file_id], references: [id])
@@ -243,7 +245,9 @@ model DetectionRun {
   cases      ProjectCase[]
 
   @@index([user_id, completed_at])
-  @@index([user_id, created_at]) // migration 20260505160000: DetectionRun_user_id_created_at_idx
+  @@index([user_id, created_at])  // migration 20260505160000: DetectionRun_user_id_created_at_idx
+  @@index([prev_run_id])          // R1: walkChain 链遍历
+  @@index([started_at(sort: Desc)]) // R1: admin/runlogs 主表排序
   // 注意: migration 20260506240000 用 SQL 直接建了 DetectionRun_status_completed_at_idx
   // (WHERE status='completed' partial index)。Prisma schema 不支持 partial 索引语法，
   // 此索引以 SQL 形式保留在 DB 中，不在此处声明（否则 migrate dev 会产生 drift 修正）。
@@ -442,6 +446,7 @@ model UserPattern {
 
   @@unique([user_id, category])
   @@index([user_id])
+  @@index([user_id, hit_count(sort: Desc)]) // R1: /me orderBy hit_count
 }
 
 /// StandardModule —— PM 审批通过的"标准方案模块"
