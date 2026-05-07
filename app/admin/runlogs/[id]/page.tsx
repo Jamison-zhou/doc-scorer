@@ -15,6 +15,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { db } from "@/lib/platform/db";
 import { auth } from "@/lib/platform/auth";
+import { hasPermission } from "@/lib/platform/permissions";
 import type { Session } from "next-auth";
 import type { DetectionReport, Issue } from "@/lib/domain/types";
 import { RunDetailGroups } from "@/components/admin/RunDetailGroups";
@@ -31,9 +32,9 @@ interface PageProps { params: Promise<{ id: string }> }
 export default async function RunDetailPage({ params }: PageProps) {
   const { id } = await params;
 
-  // 双重 admin 校验(layout 已守,这里防御)
+  // 双重权限校验(layout/middleware 已守,这里防御)
   const session = (await auth()) as Session | null;
-  if (session?.user?.role !== "admin") notFound();
+  if (!hasPermission(session, "module:runlogs")) notFound();
 
   const run = await db.detectionRun.findUnique({
     where: { id },

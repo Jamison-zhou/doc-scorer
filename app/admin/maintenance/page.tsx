@@ -9,6 +9,7 @@
  */
 
 import { auth } from "@/lib/platform/auth";
+import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
 import { MaintenancePanel } from "@/components/admin/MaintenancePanel";
@@ -18,6 +19,6 @@ export const dynamic = "force-dynamic";
 export default async function AdminMaintenancePage() {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  if (!hasPermission(session, "module:maintenance")) redirect("/");
   return <MaintenancePanel />;
 }

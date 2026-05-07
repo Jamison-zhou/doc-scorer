@@ -87,6 +87,7 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/admin/maintenance", permission: "module:maintenance" },
   { prefix: "/admin/overview", permission: "module:overview" },
   { prefix: "/admin/standard-modules", permission: "module:standards" },
+  { prefix: "/admin/settings", permission: "module:settings" },
   { prefix: "/admin/role-reference", permission: "module:users" },
   // API 路由按对应 module 映射
   { prefix: "/api/admin/cases", permission: "module:cases" },

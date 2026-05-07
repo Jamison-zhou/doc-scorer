@@ -8,6 +8,7 @@
 
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
 import { CaseList, type CaseRow, type OutcomeCounts } from "@/components/admin/CaseList";
@@ -18,7 +19,7 @@ export const revalidate = 10;
 export default async function AdminCasesPage() {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  if (!hasPermission(session, "module:cases")) redirect("/");
 
   // 默认只拉 archived_at IS NULL 的数据
   const [rows, byOutcome, total, archivedTotal] = await Promise.all([

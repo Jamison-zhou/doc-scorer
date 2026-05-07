@@ -15,6 +15,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { db } from "@/lib/platform/db";
 import { auth } from "@/lib/platform/auth";
+import { hasPermission } from "@/lib/platform/permissions";
 import type { Session } from "next-auth";
 import { UserDetailHeader } from "@/components/admin/UserDetailHeader";
 
@@ -29,7 +30,7 @@ export default async function UserDetailPage({ params }: PageProps) {
   const { id } = await params;
 
   const session = (await auth()) as Session | null;
-  if (session?.user?.role !== "admin") notFound();
+  if (!session?.user || !hasPermission(session, "module:users")) notFound();
   const currentUserId = session.user.id ?? "";
 
   const user = await db.user.findUnique({

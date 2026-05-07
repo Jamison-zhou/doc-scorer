@@ -7,6 +7,7 @@
 
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { redirect, notFound } from "next/navigation";
 import type { Session } from "next-auth";
 import { CaseDetail } from "@/components/admin/CaseDetail";
@@ -18,7 +19,7 @@ type RouteCtx = { params: Promise<{ id: string }> };
 export default async function AdminCaseDetailPage({ params }: RouteCtx) {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  if (!hasPermission(session, "module:cases")) redirect("/");
 
   const { id } = await params;
 

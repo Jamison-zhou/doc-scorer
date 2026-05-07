@@ -133,7 +133,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
         { id: "snap", label: "配置快照", href: "/admin/snapshots", icon: I.snap, permission: "module:snapshots" },
         { id: "usage", label: "用量与账单", href: "/admin/usage", icon: I.usage, permission: "module:usage" },
         { id: "maint", label: "数据清理与维护", href: "/admin/maintenance", icon: I.maint, permission: "module:maintenance" },
-        { id: "settings", label: "系统设置", href: "/admin/settings", icon: I.detect },
+        { id: "settings", label: "系统设置", href: "/admin/settings", icon: I.detect, permission: "module:settings" },
       ],
     },
   ];

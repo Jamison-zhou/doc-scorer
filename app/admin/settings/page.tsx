@@ -7,6 +7,7 @@
 
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
 
@@ -42,7 +43,7 @@ async function loadInfo() {
 export default async function AdminSettingsPage() {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  if (!hasPermission(session, "module:settings")) redirect("/");
 
   const info = await loadInfo();
 

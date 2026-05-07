@@ -5,6 +5,7 @@
 
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
 import { SnapshotsPanel } from "@/components/admin/SnapshotsPanel";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminSnapshotsPage() {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  if (!hasPermission(session, "module:snapshots")) redirect("/");
 
   const items = await db.snapshot.findMany({
     orderBy: { created_at: "desc" },

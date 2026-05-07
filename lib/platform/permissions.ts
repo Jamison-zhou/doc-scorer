@@ -38,6 +38,7 @@ export const MODULE_PERMISSIONS = {
   snapshots: "module:snapshots", // 配置快照
   usage: "module:usage", // 用量统计
   maintenance: "module:maintenance", // 数据维护
+  settings: "module:settings", // 系统设置 (含 .env / DB 关键配置, 仅 admin)
 } as const;
 
 /** 操作权限 — 控制能改 / 能删 / 能导出 */
@@ -135,12 +136,18 @@ export function getRolePermissions(role: Role): Promise<Set<string>> {
 /**
  * 同步检查(给 SSR / 客户端 session 用).
  * 需要先把 permissions 注入 session 里.
+ *
+ * admin role 兜底视为有所有权限 — 与 middleware / requirePermission 一致.
+ * 这样可避免:
+ *   1. 旧 session permissions 数组为空时 admin 被误拦
+ *   2. 新加 permission key 后, 未重新登录的 admin 被误拦
  */
 export function hasPermission(
   session: Session | null,
   key: PermissionKey | string,
 ): boolean {
   if (!session?.user) return false;
+  if ((session.user as { role?: Role }).role === "admin") return true;
   const perms = (session.user as { permissions?: string[] }).permissions;
   if (!perms || !Array.isArray(perms)) return false;
   return perms.includes(key);

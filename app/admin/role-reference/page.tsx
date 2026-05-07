@@ -24,6 +24,7 @@ const ROLE_LABELS: Record<ActiveRole, string> = {
 };
 
 const PERM_LABELS: Record<string, string> = {
+  "module:overview": "业务总览",
   "module:standards": "标准系统管理",
   "module:cases": "项目案例库",
   "module:runlogs": "运行日志",
@@ -34,6 +35,7 @@ const PERM_LABELS: Record<string, string> = {
   "module:snapshots": "配置快照",
   "module:usage": "用量统计",
   "module:maintenance": "数据维护",
+  "module:settings": "系统设置",
   "action:user_create": "新建用户",
   "action:user_delete": "删除用户",
   "action:user_reset_password": "重置密码",

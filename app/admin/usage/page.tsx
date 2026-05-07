@@ -6,6 +6,7 @@
 
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
 import { TokenTrendChartClient } from "./TokenTrendChartClient";
@@ -198,7 +199,7 @@ function HBar({
 export default async function AdminUsagePage() {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
-  if (session.user.role !== "admin") redirect("/");
+  if (!hasPermission(session, "module:usage")) redirect("/");
 
   const stats = await loadStats();
   const tIn = Number(stats.total30._sum.tokens_input ?? 0);
