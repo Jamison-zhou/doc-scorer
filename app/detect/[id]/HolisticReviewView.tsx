@@ -32,6 +32,20 @@ interface Props {
   severityFilter?: Set<"high" | "mid" | "low">;
 }
 
+/**
+ * 新 D0 prompt 的 6 个固定 theme 标题(spec §2.1 章节驱动原则)。
+ * 用来检测哪些章节"审过但无问题",在报告顶部给出可见提示,
+ * 避免售前看到从"二"跳到"五"误以为 AI 漏检。
+ */
+const OFFICIAL_THEME_TITLES = [
+  "一、基础信息",
+  "二、系统部署清单",
+  "三、历史修改",
+  "四、总体需求描述",
+  "五、详细需求",
+  "六、需求确认表",
+] as const;
+
 const SEV_COLOR: Record<string, string> = {
   high: "var(--high)",
   mid: "oklch(0.55 0.14 80)", // 橙
@@ -55,6 +69,16 @@ export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: P
     ? report.themes.reduce((n, t) => n + t.items.filter((i) => i.severity && severityFilter!.has(i.severity)).length, 0)
     : totalItems;
   const [copied, setCopied] = React.useState(false);
+
+  // 计算"已审过但无问题"的章节列表 (新 D0 prompt 的固定 themes 才有意义)。
+  // 如果 themes 全是老格式(自由抽主题),则不显示此提示。
+  const presentTitles = new Set(report.themes.map((t) => t.title));
+  const isOfficialFormat = report.themes.some((t) =>
+    (OFFICIAL_THEME_TITLES as readonly string[]).includes(t.title),
+  );
+  const auditedClean = isOfficialFormat
+    ? OFFICIAL_THEME_TITLES.filter((t) => !presentTitles.has(t))
+    : [];
 
   async function copyReview(): Promise<void> {
     const md = renderReviewMarkdown(report);
@@ -112,6 +136,29 @@ export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: P
           {copied ? "✓ 已复制" : "📋 复制综述(富文本)"}
         </button>
       </div>
+
+      {/* "已审过无问题"提示 (新 D0 prompt 章节驱动模式专属,避免售前看到章节跳号误以为 AI 漏检) */}
+      {auditedClean.length > 0 && (
+        <div
+          style={{
+            marginBottom: 18,
+            padding: "10px 14px",
+            background: "var(--sage-soft)",
+            border: "1px solid oklch(0.80 0.05 175)",
+            borderRadius: "var(--r)",
+            fontSize: 12,
+            color: "var(--sage)",
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 8,
+          }}
+        >
+          <span style={{ flexShrink: 0, fontWeight: 600 }}>✓ 已审过无明显问题:</span>
+          <span style={{ flex: 1, color: "var(--ink-2)" }}>
+            {auditedClean.join(" / ")}
+          </span>
+        </div>
+      )}
 
       {/* 主题分组卡片 */}
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>

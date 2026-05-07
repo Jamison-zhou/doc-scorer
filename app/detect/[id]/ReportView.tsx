@@ -683,8 +683,14 @@ export function ReportView({
     ? { high: d0High, mid: d0Mid, low: d0Low }
     : { high: highIssues.length, mid: midIssues.length, low: lowIssues.length };
 
+  // 优先用 LLM 显式输出的 requirement_count (新 D0 prompt 的 themes 是固定 6 个值,
+  // 不再有"需求 N: xxx"格式,旧的 regex 匹配会返 0)
+  // fallback 1: 老数据用 regex 匹配 theme 标题里的"需求 N:" 模式
+  // fallback 2: 没 holisticReport → D1 老链路的 requirement_groups
   const groupCount = holisticReport
-    ? holisticReport.themes.filter((t) => /需求\s*\d+/.test(t.title)).length
+    ? (typeof holisticReport.requirement_count === "number" && holisticReport.requirement_count >= 0
+        ? holisticReport.requirement_count
+        : holisticReport.themes.filter((t) => /需求\s*\d+/.test(t.title)).length)
     : report.requirement_groups.length;
   const llmCalls = report.meta.llm_calls;
 
@@ -734,7 +740,7 @@ export function ReportView({
             本份文档没发现明显问题
           </p>
           <p className="mono" style={{ fontSize: 12, marginTop: 8, color: "var(--ink-3)" }}>
-            扫描了 {groupCount} 个需求 · {llmCalls} 次 AI 调用 · 耗时 {report.meta.elapsed_ms / 1000}s
+            文档含 {groupCount} 个需求 · {llmCalls} 次 AI 调用 · 耗时 {report.meta.elapsed_ms / 1000}s
           </p>
         </div>
         {/* colophon */}
@@ -846,8 +852,9 @@ export function ReportView({
           <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "8px 0 4px" }} />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, alignItems: "baseline" }}>
             <span>
+              共发现{" "}
               <span style={{ fontFamily: "var(--font-display)", fontSize: 18 }}>{totalIssues}</span>
-              {" "}条 · {groupCount} 个需求
+              {" "}条问题 · 文档含 {groupCount} 个需求
             </span>
             <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>
               {llmCalls} 次 AI 调用
