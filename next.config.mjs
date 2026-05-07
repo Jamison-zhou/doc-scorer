@@ -1,5 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // standalone 模式: docker 镜像只需拷 .next/standalone + .next/static + public/
+  // 不需整个 node_modules,镜像体积大幅缩小。
+  // 审查报告: .review-log/20260507_audit_deployment_readiness.md 🔴 #2
+  output: "standalone",
+
   experimental: {
     // Next.js 14 启用 instrumentation.ts 自动加载
     // (Next 15+ 默认开启,届时可移除)
