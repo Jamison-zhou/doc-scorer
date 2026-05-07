@@ -41,6 +41,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { getLockoutMs, recordAttempt } from "./auth-lockout";
+import { checkRateLimit } from "./rateLimitMiddleware";
 import { authConfig } from "./auth.config";
 import type { Role } from "@/lib/generated/prisma";
 
@@ -109,6 +110,15 @@ export async function authorizeUser(
     return null; // 格式都不对,直接拒(不写 lockout 防恶意刷)
   }
   const normalizedAccount = isEmail ? trimmed.toLowerCase() : trimmed;
+
+  // 0. IP 维度 fixed-window 限流：30 次/分钟
+  //    防止攻击者切换 email 用同一 IP 撞库绕过 email 锁定
+  if (ip) {
+    const ipRl = checkRateLimit({ key: `login:${ip}`, max: 30, windowMs: 60_000 });
+    if (!ipRl.allowed) {
+      throw new Error(`LOGIN_RATE_LIMITED:${ipRl.resetMs}`);
+    }
+  }
 
   // 1. 锁定检查(用 normalizedAccount 作为 lockout key)
   const lockMs = await getLockoutMs(normalizedAccount);
