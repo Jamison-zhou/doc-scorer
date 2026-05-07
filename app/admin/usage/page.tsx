@@ -26,6 +26,10 @@ const STAGE_LABEL: Record<string, { name: string; hint: string }> = {
     name: "整篇综述打分",
     hint: "给整份文档打总分,写一段综合点评",
   },
+  d0_verification: {
+    name: "修订版核对",
+    hint: "拿上一版的问题清单,逐条核对当前版本是否已修复",
+  },
   requirements_breakdown: {
     name: "B 级需求拆分",
     hint: "把需求拆成可交付的研发任务清单",
