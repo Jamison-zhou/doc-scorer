@@ -238,7 +238,7 @@ describe("POST /api/runs/[id]/rerun-baseline — 正常路径", () => {
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body).toMatchObject({
-      error: "ENQUEUE_FAILED",
+      error: "INTERNAL_ERROR",
       runId: NEW_RUN.id,
     });
 
