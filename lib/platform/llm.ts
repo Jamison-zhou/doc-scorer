@@ -122,6 +122,71 @@ class NonRetryableHTTPError extends Error {
 }
 
 /**
+ * 把 LLM 服务返回的英文错误体翻译为中文友好信息 + 保留英文原文便于排错。
+ * 用法:`${provider} 调用失败 (HTTP ${status}): ${humanizeLLMError(status, body)}`
+ *
+ * 设计:
+ *   - 中文优先, 让运维 / 用户一眼看懂大类原因
+ *   - 关键场景做模糊匹配 (image input / auth / rate / quota), 兜底保留原文
+ *   - 原文 (body) 作为括号附加, 截断到 200 字符防长 JSON 占满 error_message 列
+ */
+function humanizeLLMError(status: number, body: string): string {
+  const lower = body.toLowerCase();
+  const tail = body.length > 200 ? body.slice(0, 200) + "..." : body;
+
+  // 401 / 403: 认证类
+  if (status === 401 || status === 403) {
+    if (lower.includes("invalid") && lower.includes("key")) {
+      return `API key 无效或已过期 (原文: ${tail})`;
+    }
+    return `认证失败, 请检查 API key 是否正确 (原文: ${tail})`;
+  }
+
+  // 404: 路径 / endpoint 类
+  if (status === 404) {
+    if (lower.includes("image input") || lower.includes("vision") || lower.includes("multimodal")) {
+      return `当前模型不支持图像输入。请在 /admin/llm 取消勾选"支持图像输入", 或切换到支持多模态的模型 (原文: ${tail})`;
+    }
+    if (lower.includes("model") && lower.includes("not")) {
+      return `模型不存在或不可用, 请检查模型名称 (原文: ${tail})`;
+    }
+    return `API 路径或资源不存在, 请检查 base_url 配置 (原文: ${tail})`;
+  }
+
+  // 429: 限流
+  if (status === 429) {
+    if (lower.includes("quota") || lower.includes("balance") || lower.includes("insufficient")) {
+      return `账户额度不足或欠费, 请充值或联系运维 (原文: ${tail})`;
+    }
+    return `调用频率超限, 请稍后重试 (原文: ${tail})`;
+  }
+
+  // 400: 请求格式 / 参数
+  if (status === 400) {
+    if (lower.includes("token") && (lower.includes("max") || lower.includes("exceed") || lower.includes("limit"))) {
+      return `请求超过模型 token 上限, 文档可能过长 (原文: ${tail})`;
+    }
+    if (lower.includes("invalid") && lower.includes("json")) {
+      return `请求 JSON 格式错误 (原文: ${tail})`;
+    }
+    return `请求参数错误 (原文: ${tail})`;
+  }
+
+  // 5xx: 服务端
+  if (status >= 500 && status < 600) {
+    return `LLM 服务暂时不可用 (HTTP ${status}), 请稍后重试 (原文: ${tail})`;
+  }
+
+  // 408: 超时
+  if (status === 408) {
+    return `LLM 调用超时, 请稍后重试 (原文: ${tail})`;
+  }
+
+  // 兜底: 原文带过去
+  return tail;
+}
+
+/**
  * 启发式修复 LLM 给的"几乎合法"JSON。专治两类常见翻车:
  *   1. 外层包了 ```json ... ``` markdown fence
  *   2. 字符串值里嵌入了未转义的 ASCII 双引号(模型抄了原文档里的引号但没 escape)
@@ -276,9 +341,10 @@ export class MoonshotLLMClient implements LLMClient {
 
         if (!res.ok) {
           const body = await res.text();
+          const humanized = humanizeLLMError(res.status, body);
           if (RETRYABLE_STATUS.has(res.status)) {
             // 可重试:记录 lastErr,让外层 for-loop 决定是否继续
-            lastErr = new Error(`${provider} 调用失败 (HTTP ${res.status},可重试): ${body}`);
+            lastErr = new Error(`${provider} 调用失败 (HTTP ${res.status},可重试): ${humanized}`);
             if (attempt < retries) {
               await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
               continue;
@@ -287,7 +353,7 @@ export class MoonshotLLMClient implements LLMClient {
             break;
           }
           // 不可重试(400/401/403 等):抛 NonRetryableHTTPError 让 catch 识别后 re-throw
-          throw new NonRetryableHTTPError(`${provider} 调用失败 (HTTP ${res.status}): ${body}`);
+          throw new NonRetryableHTTPError(`${provider} 调用失败 (HTTP ${res.status}): ${humanized}`);
         }
 
         const data = (await res.json()) as {
@@ -484,15 +550,16 @@ export class AnthropicLLMClient implements LLMClient {
 
         if (!res.ok) {
           const body = await res.text();
+          const humanized = humanizeLLMError(res.status, body);
           if (RETRYABLE_STATUS.has(res.status)) {
-            lastErr = new Error(`${provider} 调用失败 (HTTP ${res.status},可重试): ${body}`);
+            lastErr = new Error(`${provider} 调用失败 (HTTP ${res.status},可重试): ${humanized}`);
             if (attempt < retries) {
               await new Promise((r) => setTimeout(r, 100 * 4 ** attempt));
               continue;
             }
             break;
           }
-          throw new NonRetryableHTTPError(`${provider} 调用失败 (HTTP ${res.status}): ${body}`);
+          throw new NonRetryableHTTPError(`${provider} 调用失败 (HTTP ${res.status}): ${humanized}`);
         }
 
         // Anthropic response: { content: [...], usage: { input_tokens, output_tokens,
