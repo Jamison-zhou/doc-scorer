@@ -102,7 +102,7 @@ export default function AboutPage() {
         {/* 开发者 */}
         <Section title="开发者">
           <p style={{ fontSize: 15, color: "var(--ink, oklch(0.20 0.030 280))", margin: "8px 0", lineHeight: 1.7 }}>
-            周剑辉<span style={{ color: "var(--terra, oklch(0.55 0.16 35))", margin: "0 2px" }}>⚡</span>CodeNinja
+            Jamison<span style={{ color: "var(--terra, oklch(0.55 0.16 35))", margin: "0 2px" }}>⚡</span>CodeNinja
           </p>
         </Section>
 

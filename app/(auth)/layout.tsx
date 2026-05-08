@@ -121,7 +121,7 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
         }}
       >
         <span style={{ pointerEvents: "auto" }}>
-          周剑辉⚡CodeNinja · v0.1.0 ·{" "}
+          Jamison⚡CodeNinja · v0.1.0 ·{" "}
           <Link
             href="/about"
             style={{

@@ -252,7 +252,7 @@ function SystemStatus() {
           letterSpacing: "0.04em",
         }}
       >
-        周剑辉⚡CodeNinja · v0.1.0
+        Jamison⚡CodeNinja · v0.1.0
       </Link>
     </div>
   );
