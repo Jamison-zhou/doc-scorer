@@ -89,23 +89,55 @@ function bindLLMToRun(
 ): LLMClient {
   return {
     async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
+      const stage = opts.traceContext?.stage ?? "unknown";
+      const seq = opts.traceContext?.seq ?? null;
+
       // 1. 限流:LLM 调用前先消费一个 token
       // 超时(>30s 拿不到)由 bucket throw RateLimitTimeoutError —— 让外层 catch 把整个 run 标 failed
       await bucket.consume(1);
 
-      // 2. 实际调用,traceContext.runId 自动绑定
-      const result = await base.call<T>({
-        ...opts,
-        traceContext: { ...(opts.traceContext ?? { stage: "unknown" }), runId },
-      });
+      const callStartedAt = Date.now();
 
-      // 3. 写 LLMCallTrace(失败不影响主流程)
+      // 2. 实际调用,traceContext.runId 自动绑定
+      let result: LLMCallResult<T>;
+      try {
+        result = await base.call<T>({
+          ...opts,
+          traceContext: { ...(opts.traceContext ?? { stage: "unknown" }), runId },
+        });
+      } catch (e) {
+        // 调用失败也写 trace 留痕(否则 D0/D1 失败被静默吞掉, 运维盲查)
+        // 字段约定:tokens_input/output 写 0, elapsed_ms 写实际等待时间, error 写 message
+        try {
+          await db.lLMCallTrace.create({
+            data: {
+              run_id: runId,
+              stage,
+              seq,
+              system_prompt: opts.system,
+              user_prompt: opts.user,
+              response: "",
+              tokens_input: 0,
+              tokens_output: 0,
+              elapsed_ms: Date.now() - callStartedAt,
+              error: (e as Error).message?.slice(0, 500) ?? "unknown",
+            },
+          });
+        } catch (writeErr) {
+          // eslint-disable-next-line no-console
+          console.error(`[detectionWorker] LLMCallTrace error-trace write failed run=${runId}:`, writeErr);
+        }
+        // 重新 throw 让上层 catch 决定如何处理 (D0 catch return null, baseline 主流程 throw 让 run failed)
+        throw e;
+      }
+
+      // 3. 写成功 LLMCallTrace(失败不影响主流程)
       try {
         await db.lLMCallTrace.create({
           data: {
             run_id: runId,
-            stage: opts.traceContext?.stage ?? "unknown",
-            seq: opts.traceContext?.seq ?? null,
+            stage,
+            seq,
             system_prompt: opts.system,
             user_prompt: opts.user,
             response: result.text,

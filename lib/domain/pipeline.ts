@@ -72,10 +72,20 @@ export async function runDetectionPipelineFull(
   const holisticReport =
     d0Settled[0].status === "fulfilled" ? d0Settled[0].value : null;
   if (d0Settled[0].status === "rejected") {
-    console.error("[pipeline] runD0HolisticReview failed (non-fatal):", d0Settled[0].reason);
+    // D0 LLM 调用 / parse / sanitize 任意 throw 都到这里
+    // 写到 report.meta.d0_error 让 UI 显示警告 + 运维能定位
+    // 否则会出现"AI 觉得文档无问题"的假阴性误导 (issues=0 但实际是 D0 失败)
+    const reason = d0Settled[0].reason;
+    const msg =
+      reason instanceof Error ? reason.message : String(reason);
+    console.error("[pipeline] runD0HolisticReview failed:", msg);
+    (report.meta as Record<string, unknown>).d0_error = msg.slice(0, 500);
   }
   if (holisticReport) {
     report.meta.llm_calls += 1;
+  } else if (d0Settled[0].status === "fulfilled" && d0Settled[0].value === null) {
+    // 文本太短被合法跳过的情况 (文本 < 50 字符), 标记 skipped 让 UI 不显示警告
+    (report.meta as Record<string, unknown>).d0_skipped = "text-too-short";
   }
 
   return { report, holisticReport };

@@ -806,6 +806,27 @@ export function ReportView({
       {/* adoption badge */}
       <AdoptionBadge adoptionRate={adoptionRate ?? null} prevTotalIssues={prevTotalIssues ?? null} />
 
+      {/* AI 综述失败警告 banner — 防止"AI 觉得文档无问题"假阴性误导
+          当 LLM 调用 / parse / sanitize 失败时, pipeline.ts 写 meta.d0_error。
+          没这个警告用户会以为 issues=0 是 AI 觉得文档完美, 实际是 AI 没跑成功。 */}
+      {(report.meta as Record<string, unknown>).d0_error != null && (
+        <div role="alert" style={{
+          marginBottom: 16, fontSize: 13, color: "#fff",
+          background: "var(--high, oklch(0.55 0.18 25))",
+          border: "1px solid oklch(0.50 0.20 25)",
+          borderRadius: "var(--r-md)", padding: "12px 16px",
+          fontWeight: 500, lineHeight: 1.6,
+        }}>
+          ⚠️ AI 综合审稿生成失败 — 报告仅显示需求清单, 可能漏检关键问题。请点右上角「重新评审」重试。
+          <div style={{
+            marginTop: 6, fontSize: 11.5, fontFamily: "var(--font-mono)",
+            color: "oklch(1 0 0 / 0.85)", fontWeight: 400,
+          }}>
+            原因: {String((report.meta as Record<string, unknown>).d0_error).slice(0, 200)}
+          </div>
+        </div>
+      )}
+
       {/* HERO — 3 列 */}
       <section
         aria-labelledby="overview-heading"

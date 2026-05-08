@@ -111,7 +111,7 @@ describe("runD0HolisticReview", () => {
     expect(result).toBeNull();
   });
 
-  it("LLM 抛错 → 不抛,返 null", async () => {
+  it("LLM 抛错 → 冒泡, 由 pipeline.ts 的 Promise.allSettled 接住写 meta.d0_error (避免假阴性沉默失败)", async () => {
     const llm = new MockLLMClient([
       {
         match: (o) => o.traceContext?.stage === "d0_holistic",
@@ -120,8 +120,9 @@ describe("runD0HolisticReview", () => {
         },
       },
     ]);
-    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
-    expect(result).toBeNull();
+    await expect(
+      runD0HolisticReview(longText, sampleIssues, "p", llm),
+    ).rejects.toThrow("LLM 503");
   });
 
   it("sanitize: 空 title 的 theme / 空 items 数组的 theme 被过滤", async () => {

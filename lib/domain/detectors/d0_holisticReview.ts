@@ -420,10 +420,13 @@ export async function runD0HolisticReview(
   images?: LLMVisionImage[],
 ): Promise<HolisticReviewReport | null> {
   if (!fullText || fullText.trim().length < 50) {
-    // 太短的文档不值得跑 D0
+    // 太短的文档不值得跑 D0(合法降级, 不算错误)
     return null;
   }
-  try {
+  // 注意: 此函数不再用 try/catch 静默吞错。LLM 调用失败 / parse 失败由调用方
+  // (pipeline.ts) 的 Promise.allSettled 接住, 写到 report.meta.d0_error 让 UI
+  // 和运维能看到 — 否则会出现"AI 觉得文档无问题"的假阴性误导。
+  {
     const hasImages = images && images.length > 0;
     const userPrompt = D0_USER_PROMPT_TEMPLATE(projectName, fullText, layer1Issues)
       + (hasImages
@@ -489,9 +492,5 @@ export async function runD0HolisticReview(
       }))
       .filter((t) => t.items.length > 0);
     return report;
-  } catch (e) {
-    // D0 失败不阻断主流程,只 warn
-    console.warn(`[d0_holistic] failed: ${(e as Error).message}`);
-    return null;
   }
 }
