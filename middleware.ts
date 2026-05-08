@@ -59,6 +59,8 @@ const PUBLIC_PATHS = [
   "/login",
   "/register",
   "/api/auth",
+  // 关于页 — 项目介绍 + 开发者署名, 无敏感数据, 公开访问
+  "/about",
   // 健康检查：docker healthcheck / Uptime Kuma / nginx upstream probe 无 cookie
   // 审查报告 🟡 #9
   "/api/health",
