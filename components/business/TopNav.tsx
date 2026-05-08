@@ -250,6 +250,22 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
               >
                 我的历史
               </Link>
+              <Link
+                href="/about"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                style={{
+                  display: "block",
+                  padding: "9px 14px",
+                  fontSize: 12.5,
+                  color: "var(--ink-2)",
+                  textDecoration: "none",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              >
+                关于
+              </Link>
               {userRole !== "presales" && (
                 <Link
                   href="/admin"
