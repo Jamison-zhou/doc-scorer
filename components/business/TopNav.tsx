@@ -251,6 +251,22 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
                 我的历史
               </Link>
               <Link
+                href="/help"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                style={{
+                  display: "block",
+                  padding: "9px 14px",
+                  fontSize: 12.5,
+                  color: "var(--ink-2)",
+                  textDecoration: "none",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              >
+                使用说明
+              </Link>
+              <Link
                 href="/about"
                 role="menuitem"
                 onClick={() => setOpen(false)}
