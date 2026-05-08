@@ -35,6 +35,11 @@ export function aggregateReport(
     return {
       seq: req.seq,
       name: req.name,
+      // 落 description / reason / platforms 让 UI 能展示售前自己写的需求内容,
+      // 不再依赖 issues 数组 (D2-D10 砍后永远空)
+      description: req.description,
+      reason: req.reason,
+      platforms: req.platforms,
       issues: groupIssues,
       severity_counts: counts,
     };

@@ -46,6 +46,12 @@ export interface Issue {
 export interface RequirementGroup {
   seq: number;
   name: string;
+  /** 售前在 docx 里写的需求描述正文 (extractor 抽出); 老数据可能没有此字段 */
+  description?: string;
+  /** 售前写的需求背景 / 原因; 老数据可能没有 */
+  reason?: string;
+  /** 涉及哪些端; 老数据可能没有 */
+  platforms?: Platform[];
   issues: Issue[];
   severity_counts: { high: number; mid: number; low: number };
 }
