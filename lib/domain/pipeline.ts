@@ -57,36 +57,55 @@ export async function runDetectionPipelineFull(
     elapsed_ms: Date.now() - t0,
   });
 
-  // Stage 3: D0 全文综述
+  // Stage 3: D0 全文综述 (核心步骤, 失败会让整个 run failed)
+  // 加 retry 1 次容错 transient 失败 (LLM 限流 / timeout / 503)
+  // 仍失败则 throw 出整个 pipeline → worker 接到 → status=failed + error_message
+  // 不再用 meta.d0_error + completed 模式 (避免"AI 觉得文档完美"假阴性误导)
   const d0Text = multimodalOpts?.textWithImageMarkers ?? rawText;
-  const d0Settled = await Promise.allSettled([
-    runD0HolisticReview(
-      d0Text,
-      [],
-      report.project_name,
-      llm,
-      multimodalOpts?.images,
-    ),
-  ]);
+  const holisticReport = await runD0WithRetry(
+    d0Text,
+    report.project_name,
+    llm,
+    multimodalOpts?.images,
+  );
 
-  const holisticReport =
-    d0Settled[0].status === "fulfilled" ? d0Settled[0].value : null;
-  if (d0Settled[0].status === "rejected") {
-    // D0 LLM 调用 / parse / sanitize 任意 throw 都到这里
-    // 写到 report.meta.d0_error 让 UI 显示警告 + 运维能定位
-    // 否则会出现"AI 觉得文档无问题"的假阴性误导 (issues=0 但实际是 D0 失败)
-    const reason = d0Settled[0].reason;
-    const msg =
-      reason instanceof Error ? reason.message : String(reason);
-    console.error("[pipeline] runD0HolisticReview failed:", msg);
-    (report.meta as Record<string, unknown>).d0_error = msg.slice(0, 500);
-  }
   if (holisticReport) {
     report.meta.llm_calls += 1;
-  } else if (d0Settled[0].status === "fulfilled" && d0Settled[0].value === null) {
-    // 文本太短被合法跳过的情况 (文本 < 50 字符), 标记 skipped 让 UI 不显示警告
-    (report.meta as Record<string, unknown>).d0_skipped = "text-too-short";
   }
 
   return { report, holisticReport };
+}
+
+/**
+ * D0 调用 + 1 次重试包装。
+ *   - runD0HolisticReview 返回 null (text < 50 合法降级) → tryD0 返回 null
+ *   - runD0HolisticReview throw (LLM 错误等) → 等 500ms 重试 1 次
+ *   - 仍 throw → 把 lastError throw 出去, 让 pipeline 整体 reject, worker 标 failed
+ */
+async function runD0WithRetry(
+  fullText: string,
+  projectName: string,
+  llm: LLMClient,
+  images?: LLMVisionImage[],
+): Promise<HolisticReviewReport | null> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await runD0HolisticReview(fullText, [], projectName, llm, images);
+    } catch (e) {
+      lastError = e as Error;
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[pipeline] D0 attempt ${attempt + 1}/2 failed: ${lastError.message}`,
+      );
+      // 重试前等 500ms 避免连续撞限流
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  }
+  // 都失败了, throw 让 pipeline 整体 reject
+  throw new Error(
+    `AI 综合审稿生成失败 (重试 1 次): ${lastError?.message ?? "unknown"}`,
+  );
 }
