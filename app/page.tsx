@@ -15,6 +15,7 @@ import { db } from "@/lib/platform/db";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
 import { TopNav } from "@/components/business/TopNav";
 import { Sprig } from "@/components/ui/Sprig";
+import { OnboardingGuide } from "@/components/business/OnboardingGuide";
 import { Dropzone } from "./Dropzone";
 import { HistoryList, type HistoryRun } from "./HistoryList";
 import { historyRunSelect, mapRunToHistoryRun } from "@/lib/platform/historyMapper";
@@ -68,7 +69,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const [runs, quota, profile] = await Promise.all([
     loadRecentRuns(session.user.id),
     checkUserDailyQuota(session.user.id),
-    db.user.findUnique({ where: { id: session.user.id }, select: { avatar_url: true } }),
+    db.user.findUnique({ where: { id: session.user.id }, select: { avatar_url: true, onboarded_at: true } }),
   ]);
 
   const firstName = (session.user.name ?? "售前").split(/[\s·,，]/)[0];
@@ -77,6 +78,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   return (
     <>
+      <OnboardingGuide onboardedAt={profile?.onboarded_at ?? null} />
       <TopNav
         userName={session.user.name ?? "presales"}
         userEmail={session.user.email ?? ""}
