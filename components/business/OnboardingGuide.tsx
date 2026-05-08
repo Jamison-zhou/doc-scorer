@@ -12,6 +12,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 interface OnboardingGuideProps {
   onboardedAt: Date | string | null;
@@ -80,6 +81,7 @@ const STEPS: Step[] = [
 ];
 
 export function OnboardingGuide({ onboardedAt }: OnboardingGuideProps) {
+  const router = useRouter();
   const [open, setOpen] = React.useState(onboardedAt === null);
   const [step, setStep] = React.useState(0);
   const [submitting, setSubmitting] = React.useState(false);
@@ -97,6 +99,10 @@ export function OnboardingGuide({ onboardedAt }: OnboardingGuideProps) {
       // 网络失败也不阻断 — 用户体验优先, onboarded_at 下次再试或手动调
     } finally {
       setOpen(false);
+      // Next 14 router cache 默认缓存 RSC payload 30s。点完后切到 /admin 再回 /
+      // 时, 缓存的 RSC 里 onboardedAt 还是 null, 浮窗会重新挂载弹出。
+      // refresh() 强制 client 重拉 RSC, 拿到 onboarded_at = NOW() 后不再弹。
+      router.refresh();
     }
   };
 
