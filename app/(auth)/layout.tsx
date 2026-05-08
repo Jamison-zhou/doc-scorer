@@ -104,6 +104,37 @@ function AuthShellInner({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
+      {/* 底部开发者署名 — 跨整屏 absolute 居中 */}
+      <footer
+        style={{
+          position: "absolute",
+          bottom: 12,
+          left: 0,
+          right: 0,
+          textAlign: "center",
+          fontSize: 11,
+          color: "var(--ink-4, oklch(0.65 0.012 280))",
+          fontFamily: "var(--font-mono, monospace)",
+          letterSpacing: "0.04em",
+          pointerEvents: "none",
+          zIndex: 1,
+        }}
+      >
+        <span style={{ pointerEvents: "auto" }}>
+          周剑辉⚡CodeNinja · v0.1.0 ·{" "}
+          <Link
+            href="/about"
+            style={{
+              color: "var(--ink-3, oklch(0.52 0.014 280))",
+              textDecoration: "none",
+              borderBottom: "1px dotted var(--ink-4)",
+            }}
+          >
+            关于
+          </Link>
+        </span>
+      </footer>
+
       <style jsx>{`
         @keyframes authPaneFadeIn {
           0% { opacity: 0; transform: translateY(6px); }
