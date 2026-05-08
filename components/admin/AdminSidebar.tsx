@@ -237,9 +237,23 @@ function SystemStatus() {
     return () => clearInterval(t);
   }, []);
   return (
-    <div className="sb-foot">
-      <span className="dot" />
-      <span>服务正常 · {time}</span>
+    <div className="sb-foot" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <span className="dot" />
+        <span>服务正常 · {time}</span>
+      </span>
+      <Link
+        href="/about"
+        style={{
+          fontFamily: "var(--font-mono)",
+          fontSize: 10,
+          color: "var(--ink-4)",
+          textDecoration: "none",
+          letterSpacing: "0.04em",
+        }}
+      >
+        周剑辉⚡CodeNinja · v0.1.0
+      </Link>
     </div>
   );
 }
