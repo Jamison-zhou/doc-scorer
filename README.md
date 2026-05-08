@@ -1,6 +1,38 @@
-# 售前需求确认单缺陷检测器
+# doc-scorer · The Atelier
 
-> v1 重构进行中。Spec：[detector-redesign](docs/superpowers/specs/2026-05-01-detector-redesign-design.md)。Roadmap：[ROADMAP.md](docs/ROADMAP.md)。
+> 售前需求确认单 AI 审稿工具 ——「教官读你的稿,不替你写完它。」
+
+面向 B2B 售前团队的内部 SaaS：售前同事上传需求确认单 docx，系统跑 LLM 评审，输出**评分 + 问题清单 + 改进建议**，并记录修订链跟踪每一版变化。
+
+---
+
+## 核心特性
+
+| 模块 | 简述 |
+|---|---|
+| **D0 全文综述** | LLM 章节驱动 / 字段驱动 / 智能推断三层审查（隐私铁律：客户原文不复述）|
+| **修订验证模式** | 修订版上传不全审，仅验证上版老问题是否解决；大变更可触发"重新评审" |
+| **A/B/C/D 评分系统** | 公式主导（WDD + 完整度）+ LLM ±5 微调；scoreBreakdown 完整溯源 |
+| **隐私脱敏中间件** | 上送 LLM 前 mask 手机/座机/邮箱/身份证号（textSanitizer）|
+| **RBAC 权限系统** | admin / pm / director / presales 四档；模块级 + 操作级权限分级 |
+| **案例库 + 标准模块** | 自动归档 PM 复盘 + 候选模式审批，沉淀售前知识资产 |
+| **修订链 N 版追溯** | prev_run_id 串联，walkChain 校验 user_id 防跨用户泄露 |
+
+详见 [docs/PRODUCT.md](docs/PRODUCT.md)、[docs/ROADMAP.md](docs/ROADMAP.md)。
+
+---
+
+## 技术栈
+
+- **前端 / SSR**：Next.js 14.2 App Router · React 18 · TypeScript 5
+- **后端 / DB**：Prisma 7 (PrismaPg adapter) · PostgreSQL 15
+- **认证**：NextAuth v5 (Credentials provider · bcrypt 12 rounds · JWT session)
+- **LLM**：OpenAI 兼容协议（Xiaomi MiMo / Moonshot Kimi）+ Anthropic 协议
+- **文档解析**：mammoth (docx) · pdf-parse (pdf)
+- **测试**：vitest 4 (47 文件 / 524 用例 / 0 fail)
+- **部署**：Docker + nginx + 单机 docker-compose
+
+---
 
 ## 快速启动（开发模式）
 
@@ -10,135 +42,135 @@
 npm install
 ```
 
-### 2. 配置环境变量
+### 2. 启动 Postgres（Docker）
+
+```bash
+npm run db:up         # 启动 Postgres 容器（默认配置见 docker-compose.dev.yml）
+```
+
+### 3. 配置环境变量
 
 ```bash
 cp .env.local.example .env.local
-# 编辑 .env.local：
-#   - XIAOMI_API_KEY 或 MOONSHOT_API_KEY（至少一个），LLM_PROVIDER 选 xiaomi/moonshot
-#   - LLM_KEY_ENCRYPTION_KEY: 用 `openssl rand -base64 32` 生成
-#   - DATABASE_URL: 本地默认值即可（Docker Postgres）
+# 编辑 .env.local，重点填：
+#   LLM_PROVIDER, XIAOMI_API_KEY (或 MOONSHOT_API_KEY)
+#   LLM_KEY_ENCRYPTION_KEY  → openssl rand -base64 32
+#   NEXTAUTH_SECRET         → openssl rand -base64 32
+#   SEED_ADMIN_PASSWORD     → 首次 seed 管理员账号的密码
 ```
 
-### 3. 跑测试
+完整变量清单见 [.env.local.example](.env.local.example)。
+
+### 4. 应用 schema + 初始化
 
 ```bash
-npm test                                                                # 全部单测 + 集成测试（mock LLM）— 23 test files / 147 tests
-node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runRegression.ts          # L3 真实 LLM 回归（9 真实 docx 样本，~600K tokens）
-node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runVarianceCheck.ts       # 同 docx 8 次方差测试（~400K tokens）
+npm run db:migrate    # 应用 prisma migrations
+npm run db:seed       # 创建 admin 账号 + 初始化数据
 ```
 
-### 4. 启动 PostgreSQL（Docker，可选 — 仅 P3+ 多用户层需要）
-
-```bash
-npm run db:up         # 启动 Postgres 容器
-npm run db:migrate    # 应用 schema
-npm run db:seed       # 创建 admin + 14 字典 + LLMConfig
-```
-
-⚠️ **当前状态**：Docker 未装时 P3 多用户/seed/真 acceptance check 跳过，但 P1+P2 业务层 + L3 回归全跑通（详见进度表）。
-
-### 5. 启动开发服务器（暂无业务端 UI，启动只为编译验证）
+### 5. 启动开发服务器
 
 ```bash
 npm run dev
-# http://localhost:3000
+# 访问 http://localhost:3000/login
+# 用 SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD 登录
 ```
 
-## P3 业务端 API 使用（管理员手工建用户后）
+业务端：`/`（首页上传）· `/history`（历史）· `/detect/[id]`（报告）
+管理端：`/admin`（admin / pm / director 角色可见）
 
-P3 完成多用户支撑 + 业务端 API + 异步队列 + 配额限流，但**没有注册功能**——开发期由管理员手工 seed 第一个用户（管理端 UI 在 P4 实现）。
+---
 
-### 1. 创建第一个用户（开发期手工）
-
-把下面的脚本另存为 `create-user.ts`（项目根目录），改 email/password 后跑：
+## 测试
 
 ```bash
-node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs create-user.ts
+npm test                                                      # 全套：47 文件 / 524 用例（mock LLM）
+
+# 真实 LLM 回归（消耗 token，慎跑）
+node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runRegression.ts
+
+# 同 docx 8 次方差测试
+node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runVarianceCheck.ts
 ```
 
-```ts
-// create-user.ts
-import { config as loadDotenv } from "dotenv";
-loadDotenv({ path: ".env.local" });
+测试覆盖：
+- 评分系统：29 单测（边界 + 真实场景）
+- D0 prompt：18 单测（schema 解析 + sanitize + stage match）
+- RBAC：permissions.test.ts（hasPermission 5 分支 + admin 兜底）
+- 集成测试：tests/integration/* (auth flow / admin API / RBAC 路径映射 / supertest cookie jar 端到端)
 
-import { db } from "./lib/platform/db";
-import { hashPassword } from "./lib/platform/auth";
+---
 
-async function main() {
-  const user = await db.user.create({
-    data: {
-      email: "you@company.com",
-      name: "Your Name",
-      password_hash: await hashPassword("YourPassword123!"),
-      role: "presales", // or "admin"
-      is_active: true,
-    },
-  });
-  console.log("Created:", user.id);
-  await db.$disconnect();
-}
-main().catch((e) => { console.error(e); process.exit(1); });
+## 部署
+
+阶段 1 推荐路径：阿里云/腾讯云 ECS + 单机 docker-compose（D 路径：IP+非标端口先上线，备案后切 A 路径正式域名）。
+
+完整方案与 checklist：
+
+- [docs/deployment/2026-05-07-deployment-proposal.md](docs/deployment/2026-05-07-deployment-proposal.md) — 商业方案（给领导审批）
+- [docs/deployment/PRODUCTION_CHECKLIST.md](docs/deployment/PRODUCTION_CHECKLIST.md) — 技术 checklist（给运维落地）
+
+部署产物已就绪：[Dockerfile](Dockerfile) · [docker-compose.yml](docker-compose.yml) · [nginx/](nginx/) · [scripts/entrypoint.sh](scripts/entrypoint.sh) · [scripts/backup.sh](scripts/backup.sh) · [/api/health](app/api/health/route.ts)。
+
+---
+
+## 项目结构
+
+```
+app/
+├── (auth)/                    登录 / 注册（共享玻璃壳布局）
+├── about/                     关于页（公开）
+├── admin/                     管理后台（layout + 14 个模块页）
+├── api/                       业务端 + 管理端 API routes
+├── change-password/           强制改密
+├── detect/[id]/               检测报告页
+├── history/                   历史列表
+├── me/                        账号设置
+└── page.tsx                   业务端首页（上传 + 历史卡片）
+
+components/
+├── admin/                     管理后台 UI 组件
+├── business/                  业务端 UI 组件（TopNav 等）
+└── ui/                        共享原子组件（icons / AnimatedSparkle 等）
+
+lib/
+├── domain/                    领域逻辑（pure，无副作用）
+│   ├── detectors/             D0 综述 + 旧 D2-D10 detector
+│   ├── scoring.ts             评分公式 (WDD + 分段映射 + LLM ±5)
+│   ├── verificationPipeline.ts  修订验证 walkChain
+│   └── ...
+├── platform/                  平台层（IO / DB / LLM / queue / auth）
+│   ├── auth*.ts               NextAuth + RBAC + 锁定
+│   ├── detectionWorker.ts     检测 job 处理
+│   ├── queue*.ts              异步队列 + bootstrap
+│   ├── permissions.ts         RBAC 权限矩阵
+│   └── ...
+└── generated/prisma/          Prisma client (gitignored)
+
+prisma/
+├── schema.prisma              21 张表
+├── migrations/                ~30 条 migration
+└── seed.ts                    初始化 admin + 默认 LLMConfig
+
+docs/
+├── PRODUCT.md                 产品说明
+├── ROADMAP.md                 演进路线
+├── deployment/                部署方案 + checklist
+└── superpowers/specs/         设计 spec（按日期归档）
+
+tests/integration/             supertest cookie jar 端到端
+.review-log/                   定期代码审查报告（HEAD 标注）
 ```
 
-如果要让真业务跑通（pipeline 调 LLM），还得在 DB 里建一行 active LLMConfig（参考 `tests/integration/p3_api.test.ts` 的 beforeAll seed 逻辑：用 `encryptApiKey` 加密 `XIAOMI_API_KEY` 写 `LLMConfig` 表，`is_active=true`）。完整 admin LLMConfig 维护界面在 P4 M3 模块。
+---
 
-### 2. 启动开发服务器
+## 文档与设计参考
 
-```bash
-npm run dev
-# http://localhost:3000/login
-```
-
-### 3. 登录 + 上传 + 拿报告（curl 演示）
-
-```bash
-# 登录(NextAuth credentials provider，cookie 写到 jar.txt)
-curl -c jar.txt -X POST http://localhost:3000/api/auth/callback/credentials \
-  -d "email=you@company.com&password=YourPassword123!"
-
-# 上传 docx → 拿 runId
-curl -b jar.txt -X POST http://localhost:3000/api/detect \
-  -F "file=@your-document.docx"
-# → { "runId": "...", "status": "queued", "uploadedAt": "..." }
-
-# 轮询(每 2 秒一次)直到 status=completed
-curl -b jar.txt http://localhost:3000/api/detect/{runId}
-
-# 下载报告 JSON
-curl -b jar.txt http://localhost:3000/api/detect/{runId}/download -o report.json
-
-# 标某 issue 为误报（issue_id 从 report.requirement_groups[i].issues[j].id 取）
-curl -b jar.txt -X POST http://localhost:3000/api/detect/{runId}/feedback \
-  -H "content-type: application/json" \
-  -d '{"issue_id":"D5_boundary_handling_1_failure","is_false_positive":true,"note":"误报"}'
-```
-
-### 4. 端到端 e2e 测试（含真 LLM 调用）
-
-`tests/integration/p3_api.test.ts` 跑真 multipart → 真 worker → 真 Xiaomi MiMo → 真 DB 的完整闭环（一次约 15-30s，~5-10K tokens）：
-
-```bash
-node scripts/with-node.cjs node_modules/vitest/dist/cli.js run tests/integration/p3_api.test.ts
-```
-
-需要 `.env.local` 配齐 `XIAOMI_API_KEY` + `LLM_KEY_ENCRYPTION_KEY` + `DATABASE_URL`，缺任一会 skip。
-
-## 当前实施进度
-
-- [x] **P1 大部分** ✅：基础设施 + 业务层骨架（DB schema / LLM client / 4 简单 detector / 端到端流水线）。`tag p1-complete`。Docker 相关 4 task 待 Docker 装好后补跑。
-- [x] **P2 完整** ✅：D7/D5/D2/D3 复杂 detector + rewriter + L3 回归 runner + 8 次方差校验。`tag p2-acceptance`。
-  - **L3 回归：9/9 真实 docx 样本 PASS（spec §9.5 ≥90% 达标）**
-  - **方差测试：StdDev 0.33 ≪ 阈值 2.0**（旧架构是 ≈25，"消除波动"承诺达成）
-- [x] **P3 完整** ✅：多用户支撑（auth / storage / queue / quota）+ 业务端 API（POST /api/detect / GET /{id} / GET /{id}/download / POST /{id}/feedback）+ 异步队列 + 失败锁定 + 真 e2e 闭环。`tag v0.3.0` / `p3-acceptance`。
-- [ ] **P4**: 业务端 UI + 管理端 M0-M5
-- [ ] **P5**: 管理端 M6-M8 + 部署上线
-
-## 评分维度（已废弃）
-
-> v1 重构后**砍掉评分**：不再有 0-100 分、不再有 S/A/B/C 等级。
-> 输出形态改为"问题清单"——按需求分组 + 全局警告区 + 严重度（高/中/低）排序。
-> 详见 [ROADMAP.md](docs/ROADMAP.md) 与 spec §0 决策表。
+- 产品定位：[docs/PRODUCT.md](docs/PRODUCT.md)
+- 演进路线：[docs/ROADMAP.md](docs/ROADMAP.md)
+- 设计 spec：[docs/superpowers/specs/](docs/superpowers/specs/)
+- 代码审查：[.review-log/](.review-log/)（含 5 维度审查报告）
+- Git 提交规范：[docs/git-workflow.md](docs/git-workflow.md)
 
 ---
 
