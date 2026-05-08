@@ -42,7 +42,7 @@ export default async function HelpPage() {
           {/* eyebrow */}
           <div className="at-eyebrow" style={{ marginBottom: 6 }}>
             <span className="at-eyebrow-rule" />
-            <span>HELP · 使用说明</span>
+            <span>帮助 · 使用说明</span>
           </div>
 
           <h1 className="at-h1" style={{ marginBottom: 8 }}>
@@ -70,7 +70,7 @@ export default async function HelpPage() {
               <li><a href="#revision" style={anchorStyle}>修订与验证模式</a></li>
               <li><a href="#history" style={anchorStyle}>历史与对比</a></li>
               <li><a href="#quota" style={anchorStyle}>配额与限制</a></li>
-              <li><a href="#faq" style={anchorStyle}>常见问题 FAQ</a></li>
+              <li><a href="#faq" style={anchorStyle}>常见问题</a></li>
             </ol>
           </nav>
 
@@ -104,7 +104,7 @@ export default async function HelpPage() {
               <li><b>C 一般</b> 60-74 分 — 多处问题需修改</li>
               <li><b>D 较差</b> &lt; 60 分 — 建议大改后重新评审</li>
             </ul>
-            <Note>评分由本地公式 (加权缺陷密度 WDD + 完整度) 主导,LLM 只能 ±5 分微调,跨等级由公式决定。74/75 边界附近偶尔会跨档,这是设计选择,不是 bug。</Note>
+            <Note>分数主要由系统公式给出 (按文档问题密度 + 完整度算), AI 只能微调 ±5 分,所以等级稳定不会乱跳。74 和 75 这种临界分偶尔会跨档 (比如从 C 跳 B), 是正常的, 不是 bug。</Note>
 
             <Subhead>② 严重度分布 (中上)</Subhead>
             <p>三档问题数量统计:</p>
@@ -119,7 +119,7 @@ export default async function HelpPage() {
             <ul>
               <li>原文位置 + 引用</li>
               <li>问题描述</li>
-              <li>LLM 给的具体改写建议</li>
+              <li>AI 给的具体改写建议</li>
             </ul>
             <Figure src="/help-screenshots/help-04-d0-themes.png" alt="综合审稿报告区 — D0 主题分组展开后, 看到具体问题与改写建议" />
           </Section>
@@ -136,7 +136,7 @@ export default async function HelpPage() {
             <Subhead>什么时候不进入验证模式</Subhead>
             <ul>
               <li>文档变化超过 30% (大改) — 系统会弹"建议重新评审"对话框,你可以选验证或重新评审</li>
-              <li>上一版没成功完成检测 (status ≠ completed)</li>
+              <li>上一版没成功完成检测 (失败 / 中断的稿子不能作为修订基线)</li>
               <li>你点了"重新评审"按钮强制全审</li>
             </ul>
             <Note>验证模式只看老问题,不发现新问题。如果你大改了内容,建议主动选"重新评审"。</Note>
@@ -145,20 +145,20 @@ export default async function HelpPage() {
           {/* §4 历史与对比 */}
           <Section id="history" num="04" title="历史与对比">
             <p>右上头像下拉点"<b>我的历史</b>"进入历史列表,看到所有以往的稿子:</p>
-            <Figure src="/help-screenshots/help-05-history.png" alt="历史页 — 含 LATEST 卡片 + 列表 + tab 切换" />
+            <Figure src="/help-screenshots/help-05-history.png" alt="历史页 — 含最新一份卡片 + 列表 + 状态筛选" />
             <ul>
-              <li>顶部 <b>LATEST</b> 卡片是最新一份,可直接打开报告</li>
-              <li>tab 切换:全部 / 已完成 / 失败</li>
-              <li>列表显示:文件名 / 状态 / 高/中/低 / 总问题数 / 提交时间</li>
-              <li>同一份文档的多次修订会按修订链聚合 (v1, v2, v3...)</li>
+              <li>顶部<b>「最新一份」</b>大卡片是上次提交的稿子, 可直接打开报告</li>
+              <li>下方筛选钮:全部 / 已完成 / 失败 — 点切换</li>
+              <li>列表显示:文件名 / 状态 / 高 中 低问题数 / 总问题数 / 提交时间</li>
+              <li>同一份文档的多次修订会按版本顺序聚合 (第 1 版 / 第 2 版 / 第 3 版...)</li>
             </ul>
           </Section>
 
           {/* §5 配额与限制 */}
           <Section id="quota" num="05" title="配额与限制">
             <Subhead>每日配额</Subhead>
-            <p>系统对每个售前账号按日限额 (默认每日 20 次检测),顶部 nav 的 pill 显示剩余次数。</p>
-            <Figure src="/help-screenshots/help-06-me.png" alt="账号设置页 — 含今日配额 + 我的用量 KPI" />
+            <p>系统对每个售前账号按日限额 (默认每日 20 次检测),顶部导航栏右上角的小标签会实时显示今日剩余次数。</p>
+            <Figure src="/help-screenshots/help-06-me.png" alt="账号设置页 — 今日配额 + 我的用量统计" />
             <ul>
               <li>跨日重置 (每日 00:00 清零)</li>
               <li>用完后当日不能再上传,提示"配额用尽"</li>
@@ -173,8 +173,8 @@ export default async function HelpPage() {
             </ul>
           </Section>
 
-          {/* §6 FAQ */}
-          <Section id="faq" num="06" title="常见问题 FAQ">
+          {/* §6 常见问题 */}
+          <Section id="faq" num="06" title="常见问题">
             <Q q="文件解析失败怎么办?">
               <p>常见原因:</p>
               <ul>
@@ -185,16 +185,16 @@ export default async function HelpPage() {
               <p>建议:用 Word 重新另存为 .docx,再上传。</p>
             </Q>
             <Q q="评分 D 是不是说明文档很烂?">
-              <p>不一定。评分基于"加权缺陷密度",对小文档相对宽松,对长且问题多的文档相对严格。D 级提示文档**值得回头大改**,不代表文档本身没价值。看具体的高严重度问题,逐条改完往往能升到 B 级。</p>
+              <p>不一定。评分会根据文档长度和问题密度综合计算,长且问题多的稿子打分会更严格。D 级是提示这份稿子<b>值得回头大改</b>, 不代表内容本身没价值。看清具体的高严重度问题、逐条改完, 往往能升到 B 级以上。</p>
             </Q>
-            <Q q="为什么有些 issue 我标了'误报'还会复现?">
-              <p>当前误报反馈用于改进 prompt,不会影响后续检测结果 (检测每次独立运行)。误报标记的反馈会被 PM 团队周期性 review,改进 prompt 后再生效。</p>
+            <Q q="为什么有些问题我标了「误报」, 下次还会复现?">
+              <p>误报反馈目前用于改进系统提示词, 不会立刻影响后续检测 (每次检测独立运行, AI 不会"记住"上次的误报标记)。误报反馈会被 PM 团队定期复核, 改进后再批量生效。</p>
             </Q>
             <Q q="可以批量上传多份文档吗?">
-              <p>当前只支持单文件上传。如有批量需求请联系管理员配置专门脚本。</p>
+              <p>当前只支持单文件上传。如有批量需求请联系管理员。</p>
             </Q>
             <Q q="数据隐私怎么处理?">
-              <p>系统在上送 LLM 前会自动 mask 手机号 / 座机 / 邮箱 / 身份证号。但项目名 / 客户公司名 / 报价金额等业务字段不脱敏 (LLM 需要这些理解上下文)。详细策略见运维文档。</p>
+              <p>送给 AI 之前, 系统会自动遮蔽手机号 / 座机 / 邮箱 / 身份证号 (这几类敏感信息)。但项目名、客户公司名、报价金额等业务字段不会遮蔽 (因为 AI 需要这些信息才能理解上下文)。详细策略见运维文档。</p>
             </Q>
             <Q q="找不到答案怎么办?">
               <p>联系管理员,或在 <Link href="/about" style={anchorStyle}>关于页</Link> 查看开发者信息。</p>
@@ -348,7 +348,7 @@ function Note({ children }: { children: React.ReactNode }) {
       }}
     >
       <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, letterSpacing: "0.14em", color: "var(--terra)", marginRight: 8 }}>
-        NOTE
+        提示
       </span>
       {children}
     </div>
@@ -359,7 +359,7 @@ function Q({ q, children }: { q: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 24, paddingBottom: 18, borderBottom: "1px dashed var(--line)" }}>
       <div style={{ fontWeight: 500, fontSize: 15, color: "var(--ink)", marginBottom: 6 }}>
-        Q. {q}
+        问:{q}
       </div>
       <div style={{ color: "var(--ink-2)" }}>{children}</div>
     </div>
