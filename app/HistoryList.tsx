@@ -550,7 +550,7 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
         </div>
       )}
 
-      {/* #21 加载更多 / 全部加载完 */}
+      {/* #21 加载更多 / 全部加载完 — 注意此 footer 对应"案例归档"区, 不是上面的检测列表 */}
       {casesInitialized && (
         <div style={{ marginTop: 16, textAlign: "center" }}>
           {casesHasMore ? (
@@ -568,7 +568,9 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
               className="mono"
               style={{ fontSize: 12, color: "var(--ink-4)" }}
             >
-              已加载全部 · 共 {caseItems.length} 条
+              {caseItems.length === 0
+                ? "暂无归档案例"
+                : `已加载全部 · 共 ${caseItems.length} 个归档案例`}
             </span>
           )}
         </div>
