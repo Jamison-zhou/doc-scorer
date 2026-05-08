@@ -139,3 +139,9 @@ node scripts/with-node.cjs node_modules/vitest/dist/cli.js run tests/integration
 > v1 重构后**砍掉评分**：不再有 0-100 分、不再有 S/A/B/C 等级。
 > 输出形态改为"问题清单"——按需求分组 + 全局警告区 + 严重度（高/中/低）排序。
 > 详见 [ROADMAP.md](docs/ROADMAP.md) 与 spec §0 决策表。
+
+---
+
+## 开发者
+
+周剑辉⚡CodeNinja · © 2026
