@@ -121,7 +121,7 @@ export default async function HelpPage() {
               <li>问题描述</li>
               <li>LLM 给的具体改写建议</li>
             </ul>
-            <Figure src="/help-screenshots/help-04-report-full.png" alt="报告页全貌 — 含评分 + 综合审稿报告主题分组" />
+            <Figure src="/help-screenshots/help-04-d0-themes.png" alt="综合审稿报告区 — D0 主题分组展开后, 看到具体问题与改写建议" />
           </Section>
 
           {/* §3 修订与验证模式 */}
