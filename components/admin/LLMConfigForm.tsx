@@ -80,6 +80,7 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
   const [temperature, setTemperature] = React.useState(initial?.temperature ?? 0);
   const [timeoutMs, setTimeoutMs] = React.useState(initial?.timeout_ms ?? 30_000);
   const [retries, setRetries] = React.useState(initial?.retries ?? 2);
+  const [supportsVision, setSupportsVision] = React.useState(initial?.supports_vision ?? false);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -124,6 +125,7 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
         temperature,
         timeout_ms: timeoutMs,
         retries,
+        supports_vision: supportsVision,
       };
       if (mode === "create") {
         body.name = name.trim();
@@ -253,6 +255,20 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
               <label>重试次数</label>
               <input type="number" min={0} max={5} value={retries}
                 onChange={(e) => setRetries(Number(e.target.value))} />
+            </div>
+          </div>
+          <div className="field">
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", userSelect: "none" }}>
+              <input
+                type="checkbox"
+                checked={supportsVision}
+                onChange={(e) => setSupportsVision(e.target.checked)}
+                style={{ width: 16, height: 16, cursor: "pointer" }}
+              />
+              <span>支持图片输入 (vision / multimodal)</span>
+            </label>
+            <div className="hint muted-2" style={{ fontSize: 11, marginTop: 4, paddingLeft: 26 }}>
+              勾选后 AI 综合审稿会把文档里的嵌入图片发给模型。仅限支持 vision 的模型 (如 GPT-4o、Claude 3+ 系列)。小米 MiMo、早期 Moonshot 等不支持，勾选会导致 404 报错。
             </div>
           </div>
           {err && <div className="banner warn" style={{ marginTop: 8 }}>{err}</div>}

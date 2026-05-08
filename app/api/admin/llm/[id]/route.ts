@@ -26,6 +26,7 @@ const patchSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   timeout_ms: z.number().int().min(1000).max(120_000).optional(),
   retries: z.number().int().min(0).max(5).optional(),
+  supports_vision: z.boolean().optional(),
 });
 
 type RouteCtx = { params: Promise<{ id: string }> };

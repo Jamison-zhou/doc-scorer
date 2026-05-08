@@ -57,6 +57,7 @@ export default async function LLMConfigPage() {
       timeout_ms: c.timeout_ms,
       retries: c.retries,
       is_active: c.is_active,
+      supports_vision: c.supports_vision,
       api_key_masked: masked,
       updated_by: c.updated_by,
       updated_at: c.updated_at.toISOString(),

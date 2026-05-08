@@ -29,6 +29,7 @@ export interface LLMConfigItem {
   timeout_ms: number;
   retries: number;
   is_active: boolean;
+  supports_vision: boolean;
   api_key_masked: string;
   updated_by: string;
   updated_at: string;
@@ -218,6 +219,15 @@ export function LLMConfigView({ items, configError }: Props) {
                 </td>
                 <td>
                   <span className="mono" style={{ fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>{c.model}</span>
+                  {c.supports_vision && (
+                    <span
+                      className="at-tag at-tag-q"
+                      style={{ fontSize: 10, marginLeft: 4 }}
+                      title="此模型支持图片输入 (vision)"
+                    >
+                      vision
+                    </span>
+                  )}
                 </td>
                 <td>
                   <span className="muted-2 mono" style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--ink-3)" }}>

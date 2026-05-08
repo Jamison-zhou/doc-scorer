@@ -292,6 +292,10 @@ model LLMConfig {
   retries           Int      @default(2)
   is_active         Boolean  @default(false)
   // is_active 唯一性：应用层 (M3 路由) 用 transaction 保证全表至多一行 is_active=true
+  // supports_vision: 模型是否支持图片输入 (vision/multimodal)。
+  // 默认 false — 安全兜底，避免把图片发给不支持 vision 的模型导致 404。
+  // OpenAI gpt-4o / Anthropic claude-3+ 系列支持；小米 mimo-v2.5-pro 不支持。
+  supports_vision   Boolean  @default(false)
   updated_by        String
   updated_at        DateTime @updatedAt
 

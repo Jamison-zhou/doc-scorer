@@ -26,6 +26,12 @@ export interface LLMCallOptions {
   traceContext?: LLMTraceContext;
   /** P5 Phase A 多模态: 用 OpenAI vision 协议 (image_url + data URI) 把图片附加到 user message */
   images?: LLMVisionImage[];
+  /**
+   * 当前模型是否支持 vision (图片输入)。
+   * false (默认) 时即使 images 非空也不传图，只发文本 — 避免不支持 vision 的模型返回 404。
+   * 由 createLLMFromActiveConfig() 从 LLMConfig.supports_vision 注入。
+   */
+  supportsVision?: boolean;
 }
 
 export interface LLMCallResult<T = unknown> {
@@ -227,6 +233,14 @@ export class MoonshotLLMClient implements LLMClient {
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), timeoutMs);
       try {
+        // P5 Phase A 多模态: 只在 supportsVision=true 且 images 非空时才附图。
+        // supportsVision 默认 false → 不支持 vision 的模型(如小米 mimo-v2.5-pro)安全回退到纯文本。
+        const useImages = opts.supportsVision === true && opts.images && opts.images.length > 0;
+        if (opts.images && opts.images.length > 0 && !opts.supportsVision) {
+          console.warn(
+            `[llm] ${provider} supportsVision=false,跳过 ${opts.images.length} 张图片 (stage=${opts.traceContext?.stage ?? "?"})`,
+          );
+        }
         const res = await fetch(`${this.cfg.baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
@@ -239,12 +253,12 @@ export class MoonshotLLMClient implements LLMClient {
               { role: "system", content: opts.system },
               {
                 role: "user",
-                // P5 Phase A 多模态: 有 images → 用 vision content 数组,无 → 普通 string
+                // P5 Phase A 多模态: 有 images 且支持 vision → vision content 数组,否则 → 普通 string
                 content:
-                  opts.images && opts.images.length > 0
+                  useImages
                     ? [
                         { type: "text", text: opts.user },
-                        ...opts.images.map((img) => ({
+                        ...opts.images!.map((img) => ({
                           type: "image_url" as const,
                           image_url: { url: `data:${img.contentType};base64,${img.dataBase64}` },
                         })),
@@ -417,11 +431,18 @@ export class AnthropicLLMClient implements LLMClient {
       const timer = setTimeout(() => ac.abort(), timeoutMs);
       try {
         // Anthropic 多模态: image content block { type: "image", source: { type: "base64", media_type, data } }
+        // 只在 supportsVision=true 且 images 非空时才附图(与 MoonshotLLMClient 保持一致)。
+        const useImages = opts.supportsVision === true && opts.images && opts.images.length > 0;
+        if (opts.images && opts.images.length > 0 && !opts.supportsVision) {
+          console.warn(
+            `[llm/anthropic] ${provider} supportsVision=false,跳过 ${opts.images.length} 张图片 (stage=${opts.traceContext?.stage ?? "?"})`,
+          );
+        }
         const userContent =
-          opts.images && opts.images.length > 0
+          useImages
             ? [
                 { type: "text", text: opts.user },
-                ...opts.images.map((img) => ({
+                ...opts.images!.map((img) => ({
                   type: "image" as const,
                   source: {
                     type: "base64" as const,
@@ -554,6 +575,24 @@ export class AnthropicLLMClient implements LLMClient {
   }
 }
 
+// ===== VisionGatingClient: 从 DB config 自动注入 supportsVision =====
+
+/**
+ * 薄包装层。把 DB 里 supports_vision 字段的值自动注入到每次 call() 的 opts.supportsVision。
+ * 调用方 (d0_holisticReview / pipeline) 无需改动 — 传 images 就行，不支持 vision 时自动
+ * 降级纯文本，内层 MoonshotLLMClient / AnthropicLLMClient 会 warn 并跳过图片。
+ */
+class VisionGatingClient implements LLMClient {
+  constructor(
+    private inner: LLMClient,
+    private supportsVision: boolean,
+  ) {}
+
+  call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
+    return this.inner.call<T>({ ...opts, supportsVision: this.supportsVision });
+  }
+}
+
 // ===== Factory：从 DB 读 active LLMConfig 构造 client（运行时主路径，需 DB）=====
 
 export async function createLLMFromActiveConfig(): Promise<LLMClient> {
@@ -564,10 +603,13 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
     throw new Error("数据库中没有激活的 LLM 配置 (请先运行 npm run db:seed,或在 /admin/llm 页面配置)");
   }
   const apiKey = decryptApiKey(active.api_key_encrypted, cfg.llmEncryption.key);
+  const supportsVision = active.supports_vision ?? false;
+
+  let inner: LLMClient;
 
   // 协议路由 (api_protocol): "anthropic" → AnthropicLLMClient; 其他 (默认 openai) → MoonshotLLMClient
   if (active.api_protocol === "anthropic") {
-    return new AnthropicLLMClient({
+    inner = new AnthropicLLMClient({
       apiKey,
       baseUrl: active.base_url ?? "https://api.anthropic.com",
       defaultModel: active.model,
@@ -575,28 +617,32 @@ export async function createLLMFromActiveConfig(): Promise<LLMClient> {
       defaultTimeoutMs: active.timeout_ms,
       providerName: active.provider,
     });
+  } else {
+    // OpenAI-compatible (默认): moonshot / xiaomi / openai / azure / deepseek / qwen / zhipu / 自定义 等
+    // base_url 优先级: DB 显式配置 > 服务商默认 > xiaomi/moonshot fallback
+    const baseUrl =
+      active.base_url ??
+      (active.provider === "moonshot"
+        ? cfg.moonshot?.baseUrl ?? "https://api.moonshot.cn/v1"
+        : active.provider === "xiaomi"
+          ? cfg.xiaomi?.baseUrl ?? "https://api.xiaomimimo.com/v1"
+          : null);
+    if (!baseUrl) {
+      throw new Error(
+        `LLM 配置 "${active.name}" (provider=${active.provider}) 未指定 base_url,无法路由 OpenAI 兼容协议 (请在 /admin/llm 页面补全)`,
+      );
+    }
+    inner = new MoonshotLLMClient({
+      apiKey,
+      baseUrl,
+      defaultModel: active.model,
+      defaultTemperature: active.temperature,
+      defaultTimeoutMs: active.timeout_ms,
+      providerName: active.provider,
+    });
   }
 
-  // OpenAI-compatible (默认): moonshot / xiaomi / openai / azure / deepseek / qwen / zhipu / 自定义 等
-  // base_url 优先级: DB 显式配置 > 服务商默认 > xiaomi/moonshot fallback
-  const baseUrl =
-    active.base_url ??
-    (active.provider === "moonshot"
-      ? cfg.moonshot?.baseUrl ?? "https://api.moonshot.cn/v1"
-      : active.provider === "xiaomi"
-        ? cfg.xiaomi?.baseUrl ?? "https://api.xiaomimimo.com/v1"
-        : null);
-  if (!baseUrl) {
-    throw new Error(
-      `LLM 配置 "${active.name}" (provider=${active.provider}) 未指定 base_url,无法路由 OpenAI 兼容协议 (请在 /admin/llm 页面补全)`,
-    );
-  }
-  return new MoonshotLLMClient({
-    apiKey,
-    baseUrl,
-    defaultModel: active.model,
-    defaultTemperature: active.temperature,
-    defaultTimeoutMs: active.timeout_ms,
-    providerName: active.provider,
-  });
+  // VisionGatingClient 自动把 DB 里的 supports_vision 注入到每次 call()
+  // supports_vision=false (默认) → 即使调用方传了 images 也不发给模型，安全回退纯文本
+  return new VisionGatingClient(inner, supportsVision);
 }

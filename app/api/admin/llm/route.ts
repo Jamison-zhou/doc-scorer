@@ -25,6 +25,7 @@ const createSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   timeout_ms: z.number().int().min(1000).max(120_000).optional(),
   retries: z.number().int().min(0).max(5).optional(),
+  supports_vision: z.boolean().optional(),
 });
 
 function maskKey(key: string): string {
@@ -65,6 +66,7 @@ export async function GET() {
       timeout_ms: c.timeout_ms,
       retries: c.retries,
       is_active: c.is_active,
+      supports_vision: c.supports_vision,
       api_key_masked: masked,
       updated_by: c.updated_by,
       updated_at: c.updated_at.toISOString(),
@@ -88,7 +90,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       { status: 400 },
     );
   }
-  const { name, provider, api_protocol = "openai", base_url, api_key, model, temperature = 0, timeout_ms = 30_000, retries = 2 } = parsed.data;
+  const { name, provider, api_protocol = "openai", base_url, api_key, model, temperature = 0, timeout_ms = 30_000, retries = 2, supports_vision = false } = parsed.data;
 
   // name 唯一
   const nameDup = await db.lLMConfig.findUnique({ where: { name } });
@@ -116,7 +118,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const created = await db.lLMConfig.create({
     data: {
       name, provider, api_protocol, base_url: base_url ?? null, api_key_encrypted,
-      model, temperature, timeout_ms, retries,
+      model, temperature, timeout_ms, retries, supports_vision,
       is_active: false,
       updated_by: a.session.user.email ?? a.session.user.name ?? "admin",
     },

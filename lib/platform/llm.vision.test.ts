@@ -83,6 +83,7 @@ describe("MoonshotLLMClient — OpenAI vision content shape", () => {
       system: "sys",
       user: "看图回答",
       images: [{ contentType: "image/png", dataBase64: PNG_B64 }],
+      supportsVision: true,
     });
 
     const userMsg = calls[0]!.body.messages[1]!;
@@ -111,6 +112,7 @@ describe("MoonshotLLMClient — OpenAI vision content shape", () => {
         { contentType: "image/png", dataBase64: "AAAA" },
         { contentType: "image/jpeg", dataBase64: "/9j/4AAQ" },
       ],
+      supportsVision: true,
     });
 
     const userMsg = calls[0]!.body.messages[1]!;
@@ -140,5 +142,22 @@ describe("MoonshotLLMClient — OpenAI vision content shape", () => {
     const userMsg = calls[0]!.body.messages[1]!;
     expect(typeof userMsg.content).toBe("string");
     expect(userMsg.content).toBe("x");
+  });
+
+  it("有 images 但 supportsVision=false (默认) → 回退 string 路径,不发图片", async () => {
+    const { fetchMock, calls } = makeFetchSpy();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = makeClient();
+    await client.call({
+      system: "sys",
+      user: "不发图",
+      images: [{ contentType: "image/png", dataBase64: "AAAA" }],
+      // supportsVision 未传 → 默认 false
+    });
+
+    const userMsg = calls[0]!.body.messages[1]!;
+    expect(typeof userMsg.content).toBe("string");
+    expect(userMsg.content).toBe("不发图");
   });
 });
