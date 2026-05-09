@@ -87,17 +87,10 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemaining }}
       />
       <main>
-        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 32px 80px" }}>
-        {/* eyebrow */}
-        <div className="at-eyebrow" style={{ marginBottom: 0 }}>
-          <span className="at-eyebrow-rule" />
-          <span>SUBMISSIONS DESK</span>
-        </div>
-
-        {/* display heading */}
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "32px 32px 80px" }}>
+        {/* greeting */}
         <h1 className="at-h1" style={{ marginBottom: 28 }}>
-          你好,<em className="italic">{firstName}。</em><br />
-          把今天的稿子,<em className="italic">放进来。</em>
+          你好,<em className="italic">{firstName}。</em>
         </h1>
 
         {/* upload + quota grid */}
@@ -114,12 +107,11 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           <div
             className="at-card at-card-warm"
             style={{
-              padding: "44px 44px",
-              minHeight: 280,
+              padding: "32px 36px",
+              minHeight: 460,
               display: "flex",
               flexDirection: "column",
-              justifyContent: "space-between",
-              gap: 20,
+              gap: 18,
               position: "relative",
               overflow: "hidden",
             }}
@@ -127,52 +119,11 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             <div style={{ position: "absolute", top: 22, right: 26, opacity: 0.85 }}>
               <Sprig size={20} />
             </div>
-            <div>
-              <div className="at-card-eyebrow">DROP &middot; .docx · ≤ 10 MB</div>
-              <p
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 42,
-                  lineHeight: 1.1,
-                  letterSpacing: "-0.025em",
-                  fontWeight: 400,
-                  marginTop: 14,
-                  marginBottom: 0,
-                  fontVariationSettings: '"opsz" 144, "SOFT" 50',
-                  color: "var(--terra)",
-                  fontStyle: "italic",
-                }}
-              >
-                慢一点。
-              </p>
-              <p
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 42,
-                  lineHeight: 1.1,
-                  letterSpacing: "-0.025em",
-                  fontWeight: 400,
-                  marginTop: 4,
-                  marginBottom: 16,
-                  fontVariationSettings: '"opsz" 144, "SOFT" 50',
-                }}
-              >
-                让稿子先安静下来。
-              </p>
-              <p
-                style={{
-                  fontSize: 14,
-                  color: "var(--ink-2)",
-                  margin: 0,
-                  maxWidth: 440,
-                  lineHeight: 1.65,
-                }}
-              >
-                平均 30 秒批阅完毕。原文位置 + 原文引用 + 改写建议,逐条标注。
-              </p>
-            </div>
+            <div className="at-card-eyebrow">DROP &middot; .docx · ≤ 10 MB</div>
             <h1 id="upload-heading" className="sr-only">上传 docx 文件</h1>
-            <Dropzone prevRunId={prevRunId} prevFilename={prevFilename} />
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "stretch" }}>
+              <Dropzone prevRunId={prevRunId} prevFilename={prevFilename} />
+            </div>
           </div>
 
           {/* quota card — eyebrow + sprig 占顶, 大字垂直水平居中, 统计行贴底 */}

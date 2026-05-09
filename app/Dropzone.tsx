@@ -223,8 +223,10 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
+          justifyContent: "center",
           gap: 14,
-          padding: "28px 0 8px",
+          minHeight: 320,
+          padding: "20px 0",
           textAlign: "center",
         }}
       >
@@ -315,8 +317,10 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
+          justifyContent: "center",
           gap: 14,
-          padding: "28px 0 8px",
+          minHeight: 320,
+          padding: "20px 0",
           textAlign: "center",
         }}
       >
@@ -356,8 +360,10 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
+          justifyContent: "center",
           gap: 14,
-          padding: "28px 0 8px",
+          minHeight: 320,
+          padding: "20px 0",
           textAlign: "center",
         }}
       >
@@ -452,9 +458,9 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: 12,
-          minHeight: 96,
-          padding: "20px 16px",
+          gap: 18,
+          minHeight: 320,
+          padding: "40px 24px",
           borderRadius: "var(--r-md)",
           borderStyle: "dashed",
           borderWidth: 2,
@@ -497,10 +503,10 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
           <>
             <UploadIcon />
             <div style={{ textAlign: "center" }}>
-              <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
+              <p style={{ fontSize: 18, fontWeight: 600, color: "var(--ink)", margin: 0, letterSpacing: "0.01em" }}>
                 拖入 .docx 文件,或点击选择
               </p>
-              <p style={{ fontSize: 12, marginTop: 4, color: "var(--ink-3)" }}>
+              <p style={{ fontSize: 12.5, marginTop: 8, color: "var(--ink-3)" }}>
                 ≤ 10 MB · 只支持 .docx
               </p>
             </div>
@@ -576,7 +582,7 @@ function Spinner() {
 
 function UploadIcon() {
   return (
-    <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+    <svg width={56} height={56} viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 16V4" />
       <path d="m7 9 5-5 5 5" />
       <path d="M5 20h14" />
