@@ -36,6 +36,7 @@ const PERM_LABELS: Record<string, string> = {
   "module:usage": "用量统计",
   "module:maintenance": "数据维护",
   "module:settings": "系统设置",
+  "module:conversions": "需求转换",
   "action:user_create": "新建用户",
   "action:user_delete": "删除用户",
   "action:user_reset_password": "重置密码",

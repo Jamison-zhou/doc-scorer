@@ -39,6 +39,7 @@ export const MODULE_PERMISSIONS = {
   usage: "module:usage", // 用量统计
   maintenance: "module:maintenance", // 数据维护
   settings: "module:settings", // 系统设置 (含 .env / DB 关键配置, 仅 admin)
+  conversions: "module:conversions", // 需求转换 (从 0-issue run 转 B 级需求清单)
 } as const;
 
 /** 操作权限 — 控制能改 / 能删 / 能导出 */
@@ -85,7 +86,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
     "action:case_export",
   ],
 
-  // PM: 标准模块 / 案例 / 运行日志 / 样本 / 用量 + 导出
+  // PM: 标准模块 / 案例 / 运行日志 / 样本 / 用量 / 需求转换 + 导出
   pm: [
     "module:overview",
     "module:standards",
@@ -93,6 +94,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, PermissionKey[]> = {
     "module:runlogs",
     "module:samples",
     "module:usage",
+    "module:conversions",
     "action:case_export",
     "action:runlog_export",
   ],

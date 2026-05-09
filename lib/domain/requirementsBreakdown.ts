@@ -61,7 +61,11 @@ export interface RequirementsBreakdown {
   breakdown: BreakdownItem[];
 }
 
-const BREAKDOWN_SYSTEM_PROMPT = `角色: 资深产品经理
+/**
+ * v3.0 (不开会版) prompt — 跟 PM 提供的提示词文本一致 (2026-05-04 落库, 2026-05-09 export 给 conversions 模块共用).
+ * 修改本字符串前请评估两条调用链 (cases / conversions) 都受影响.
+ */
+export const BREAKDOWN_SYSTEM_PROMPT = `角色: 资深产品经理
 
 核心任务: 将原始需求文档转化为结构化的独立需求清单, 对每个需求的定制化程度进行战略性评估, 并针对关键需求识别并定义异常处理逻辑。同时, 在分析每个独立需求时, 需主动思考并提出是否存在更优、更高效或更具扩展性的替代解决方案, 以优化需求实现。
 

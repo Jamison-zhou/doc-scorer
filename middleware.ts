@@ -94,9 +94,12 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/admin/standard-modules", permission: "module:standards" },
   { prefix: "/admin/settings", permission: "module:settings" },
   { prefix: "/admin/role-reference", permission: "module:users" },
+  { prefix: "/admin/conversions", permission: "module:conversions" },
   // API 路由按对应 module 映射
   { prefix: "/api/admin/cases", permission: "module:cases" },
   { prefix: "/api/admin/runlogs", permission: "module:runlogs" },
+  { prefix: "/api/admin/conversions", permission: "module:conversions" },
+  { prefix: "/api/admin/runs", permission: "module:runlogs" }, // run-level 资源 (preview-html 等) 需要 runlogs 权限
   { prefix: "/api/admin/samples", permission: "module:samples" },
   { prefix: "/api/admin/roster", permission: "module:roster" },
   { prefix: "/api/admin/users", permission: "module:users" },

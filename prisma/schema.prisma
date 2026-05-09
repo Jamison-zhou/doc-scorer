@@ -85,6 +85,7 @@ model User {
   user_patterns   UserPattern[]
   owned_cases     ProjectCase[]    @relation(name: "OwnedCases")
   owned_modules   StandardModule[] @relation(name: "OwnedModules")
+  conversions     RequirementConversion[]
 }
 
 /// 员工花名册 —— 注册前 admin 录入,用户注册时校验"部门 + 姓名"是否在册
@@ -243,6 +244,7 @@ model DetectionRun {
   llm_traces LLMCallTrace[]
   feedbacks  IssueFeedback[]
   cases      ProjectCase[]
+  conversion RequirementConversion?
 
   @@index([user_id, completed_at])
   @@index([user_id, created_at])  // migration 20260505160000: DetectionRun_user_id_created_at_idx
@@ -477,4 +479,38 @@ model StandardModule {
   @@index([is_active])
   @@index([owner_id])
   @@index([usage_count])
+}
+
+/// RequirementConversion —— "需求转换" 模块 (2026-05-09 加, 复用现有 v3.0 prompt)
+/// =====================================================================
+/// 触发流程:
+///   1. /admin/runlogs/[id] 详情页, total_issues=0 时显示 [转换为需求清单] 按钮
+///   2. POST /api/admin/conversions { runId } -> 创建一条记录, 同步调 LLM (60-120s)
+///   3. 完成后跳 /admin/conversions/[id] 详情页, 用 BreakdownView 渲染 + 复制富文本
+///
+/// 跟现有 ProjectCase.requirements_breakdown 字段平行存在:
+///   - ProjectCase 路径: PM 在案例归档后用 (前置: case 已建)
+///   - RequirementConversion 路径: 后台直接从 0-issue 的 run 出 (前置: run completed + 0 issue)
+/// 两条路径都用同一个 runRequirementsBreakdown() + v3.0 prompt
+///
+/// 重新转换 = 覆盖 (output 字段直接 update, 不留历史; 简化版)
+model RequirementConversion {
+  id             String    @id @default(cuid())
+  run_id         String    @unique                // 1:1 → DetectionRun (一条 run 只对应一份转换)
+  user_id        String                            // 触发转换的 admin/pm
+  prompt         String    @db.Text                // 当时用的 system prompt 留痕 (将来调 prompt 后能区分)
+  output         Json?                             // RequirementsBreakdown JSON, status=completed 时填; pending/failed 时 null
+  status         String    @default("pending")     // "pending" | "completed" | "failed"
+  error_message  String?
+  llm_calls      Int       @default(0)
+  tokens_input   Int       @default(0)
+  tokens_output  Int       @default(0)
+  created_at     DateTime  @default(now())
+  completed_at   DateTime?
+
+  run            DetectionRun @relation(fields: [run_id], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, created_at(sort: Desc)])
+  @@index([created_at(sort: Desc)])
 }

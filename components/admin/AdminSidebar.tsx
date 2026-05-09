@@ -109,6 +109,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
           permission: "module:cases",
         },
         { id: "std", label: "标准系统", href: "/admin/standard-modules", icon: I.std, permission: "module:standards" },
+        { id: "conversions", label: "需求转换", href: "/admin/conversions", icon: I.dict, permission: "module:conversions" },
       ],
     },
     {

@@ -115,8 +115,13 @@ export default async function RunDetailPage({ params }: PageProps) {
             </div>
           </div>
         </div>
-        <div className="flex gap8">
-          <RunActions runId={run.id} />
+        <div className="flex gap8" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <RunActions
+            runId={run.id}
+            totalIssues={run.total_issues ?? null}
+            isCompleted={run.status === "completed"}
+            canConvert={hasPermission(session, "module:conversions")}
+          />
         </div>
       </div>
 

@@ -20,13 +20,37 @@ import type {
 } from "@/lib/domain/requirementsBreakdown";
 
 interface Props {
-  caseId: string;
+  /**
+   * 兼容旧调用 (cases 详情页): 走 POST /api/admin/cases/{caseId}/generate-breakdown
+   * 不传则必须传 generateRequest (新模块 conversions 用法).
+   */
+  caseId?: string;
+  /**
+   * 自定义生成请求 — conversions 模块走 POST /api/admin/conversions { runId }.
+   * 优先级高于 caseId. 返回的 JSON 必须含 breakdown 或 output 字段.
+   */
+  generateRequest?: {
+    url: string;
+    /** 默认 POST */
+    method?: "POST" | "PUT";
+    /** body (会 JSON.stringify) */
+    body?: unknown;
+  };
   initial: RequirementsBreakdown | null;
   generatedAt: string | null;
   generatedBy: string | null;
+  /** 是否隐藏"重新生成"按钮 (只读模式) — 未来 director 角色用 */
+  readOnly?: boolean;
 }
 
-export function BreakdownView({ caseId, initial, generatedAt, generatedBy }: Props) {
+export function BreakdownView({
+  caseId,
+  generateRequest,
+  initial,
+  generatedAt,
+  generatedBy,
+  readOnly,
+}: Props) {
   const [breakdown, setBreakdown] = React.useState<RequirementsBreakdown | null>(initial);
   const [meta, setMeta] = React.useState({ at: generatedAt, by: generatedBy });
   const [busy, setBusy] = React.useState(false);
@@ -38,10 +62,29 @@ export function BreakdownView({ caseId, initial, generatedAt, generatedBy }: Pro
     setBusy(true);
     setErr(null);
     try {
-      const res = await fetch(`/api/admin/cases/${caseId}/generate-breakdown`, { method: "POST" });
-      const j = (await res.json()) as { ok?: boolean; breakdown?: RequirementsBreakdown; error?: string; message?: string };
-      if (!res.ok || !j.breakdown) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);
-      setBreakdown(j.breakdown);
+      // 双路由支持: generateRequest 优先, 否则回落到 caseId 模式
+      let res: Response;
+      if (generateRequest) {
+        res = await fetch(generateRequest.url, {
+          method: generateRequest.method ?? "POST",
+          headers: { "Content-Type": "application/json" },
+          body: generateRequest.body ? JSON.stringify(generateRequest.body) : undefined,
+        });
+      } else if (caseId) {
+        res = await fetch(`/api/admin/cases/${caseId}/generate-breakdown`, { method: "POST" });
+      } else {
+        throw new Error("BreakdownView 缺少 generateRequest 或 caseId");
+      }
+      const j = (await res.json()) as {
+        ok?: boolean;
+        breakdown?: RequirementsBreakdown;
+        output?: RequirementsBreakdown; // conversions 接口返回 output
+        error?: string;
+        message?: string;
+      };
+      const result = j.breakdown ?? j.output;
+      if (!res.ok || !result) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);
+      setBreakdown(result);
       setMeta({ at: new Date().toISOString(), by: "刚刚生成" });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "生成失败");
@@ -106,9 +149,11 @@ export function BreakdownView({ caseId, initial, generatedAt, generatedBy }: Pro
           <button type="button" className="btn primary" onClick={copyRichText}>
             {copied ? "✓ 已复制" : "📋 复制富文本(粘到云效)"}
           </button>
-          <button type="button" className="btn" onClick={generate} disabled={busy}>
-            {busy ? "重新生成中…" : "🔄 重新生成"}
-          </button>
+          {!readOnly && (
+            <button type="button" className="btn" onClick={generate} disabled={busy}>
+              {busy ? "重新生成中…" : "🔄 重新生成"}
+            </button>
+          )}
         </span>
       </header>
 
