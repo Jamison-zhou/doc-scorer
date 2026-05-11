@@ -93,6 +93,33 @@ describe("platform/docParser — 复选框 + 图片抽取 (P5 Phase A 多模态)
     expect(result.text).toMatch(/已勾:\s*☑/);
   });
 
+  it("Wingdings 2 — 0x52 = ☑ (Heavy Check Mark) | 0x50 = □ (空方框)", async () => {
+    // 2026-05-09 苏州久保田 docx 实测: 勾选样式用 <w:sym w:font="Wingdings 2" w:char="0052"/>
+    // 之前只覆盖 0xC0-0xCE 区, 这种 docx 的 ☑ 被吞成空 → LLM 误报"全空"
+    const xml = `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:r><w:t>已勾选项 (0x52):</w:t></w:r>
+      <w:r><w:sym w:font="Wingdings 2" w:char="0052"/></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:t>已勾选项 (0x54):</w:t></w:r>
+      <w:r><w:sym w:font="Wingdings 2" w:char="0054"/></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:t>未勾选项 (0x50):</w:t></w:r>
+      <w:r><w:sym w:font="Wingdings 2" w:char="0050"/></w:r>
+    </w:p>
+  </w:body>
+</w:document>`;
+    const buf = await makeMinimalDocx(xml);
+    const result = await parseDocument(buf, "test.docx");
+    expect(result.text).toMatch(/已勾选项 \(0x52\):\s*☑/);
+    expect(result.text).toMatch(/已勾选项 \(0x54\):\s*☑/);
+    expect(result.text).toMatch(/未勾选项 \(0x50\):\s*□/);
+  });
+
   it("Wingdings 0xFE → ☑", async () => {
     const xml = `<?xml version="1.0"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">

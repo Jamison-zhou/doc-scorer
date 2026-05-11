@@ -270,15 +270,20 @@ async function parseDocxWithImages(buf: Buffer): Promise<{
 /**
  * 解析 <w:sym w:font="..." w:char="..."/> 中的复选框符号 → "☑" / "□" / null。
  *
- * 历史 bug 修复 (2026-05-07):
- *   原映射 Wingdings 2 0xA3/0xA5 = ☑(已勾) 是错的。实测南瑞电力 docx 用
- *   Wingdings 2 0xA3 表示未勾选 (与 mammoth 解析、用户原文截图均一致)。
- *   实际 Wingdings 2 0xA0-0xA5 区是各种"空方框"样式,都是未勾;
- *   已勾用 0xC0-0xCE 区的"X 标记 / 检查标记"。
+ * 历史 bug 修复:
+ *   - 2026-05-07: 修正 Wingdings 2 0xA0-0xA5 区从"已勾"改为"未勾"(空方框)
+ *   - 2026-05-09: 补 Wingdings 2 0x50-0x55 区
+ *     苏州久保田 docx 实测勾选样式: <w:sym w:font="Wingdings 2" w:char="0052"/>
+ *     之前只覆盖 0xC0-0xCE 区, 这种 docx 的 ☑ 全被吞成空, 导致 LLM 误报"全空".
+ *     新增 0x50-0x55 整区映射 (0x50 空框 / 0x51-0x55 各种 X 与检查标记).
  *
- * Word 复选框最常见的 3 种字体编码:
- *   - Wingdings 2: 0xA0-0xA5 = □ (空方框各样式) | 0xC2/0xC4 = ☑ (X/检查标记)
- *   - Wingdings:   0xFE/0xFC = ☑ | 0xA8 = □
+ * Word 复选框最常见的字体编码:
+ *   - Wingdings 2:
+ *     · 0xA0-0xA5  = □ (空方框各样式)
+ *     · 0x50       = □ (Light Shaded Square)
+ *     · 0x51-0x55  = ☑ (Heavy Ballot X / Heavy Check Mark / Ballot Box with X|Check)
+ *     · 0xC2/0xC4  = ☑ (X / 检查标记)
+ *   - Wingdings:   0xFE/0xFC = ☑ | 0xA8/0xA3 = □
  *   - 直接 Unicode: 0x2611/0x2612 = ☑ | 0x2610 = □
  * 其他符号返 null (不污染文本流)。
  */
@@ -293,10 +298,12 @@ function parseSymCheckbox(symAttrs: string): string | null {
   if (code === 0x2610) return "□";
   // Wingdings 2 — 修正后的映射 (使用 else if 避免被 Wingdings 1 分支误命中)
   if (font.includes("wingdings 2")) {
-    // 已勾:X / 检查标记 (0xC0-0xCE 区)
+    // 已勾: 0xC0-0xCE 区 (X / 检查标记) + 0x51-0x55 区 (Ballot Box with X|Check)
     if (code === 0xC2 || code === 0xC4) return "☑";
-    // 未勾:各种空方框样式 (0xA0-0xA5 区)
+    if (code >= 0x51 && code <= 0x55) return "☑";
+    // 未勾: 0xA0-0xA5 区 (空方框各样式) + 0x50 (Light Shaded Square)
     if (code === 0xA1 || code === 0xA2 || code === 0xA3 || code === 0xA4 || code === 0xA5) return "□";
+    if (code === 0x50) return "□";
   } else if (font.includes("wingdings")) {
     // Wingdings (1)
     if (code === 0xFE || code === 0xFC) return "☑";
