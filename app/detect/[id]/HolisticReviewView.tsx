@@ -204,7 +204,7 @@ export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: P
           >
             总评
           </div>
-          <RichText text={report.closing} />
+          <RichBlock text={report.closing} />
         </div>
       )}
     </div>
@@ -429,6 +429,35 @@ function RichText({ text }: { text: string }) {
         }
         return <React.Fragment key={i}>{p}</React.Fragment>;
       })}
+    </>
+  );
+}
+
+/**
+ * RichBlock —— 块级文本渲染. 在 RichText (内联粗体) 基础上增加:
+ *   - `\n\n` (两个换行) → 段落分隔, 渲染成多个 <p>
+ *
+ * 用于 closing (D0 综述总评). 一段流水账 → 视觉分块, 但文字风格仍口语化.
+ */
+function RichBlock({ text }: { text: string }) {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return null;
+  return (
+    <>
+      {paragraphs.map((para, i) => (
+        <p
+          key={i}
+          style={{
+            margin: i === paragraphs.length - 1 ? 0 : "0 0 10px",
+            lineHeight: 1.7,
+          }}
+        >
+          <RichText text={para} />
+        </p>
+      ))}
     </>
   );
 }

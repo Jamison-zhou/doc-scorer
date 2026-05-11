@@ -241,7 +241,8 @@ describe("runD0HolisticReview", () => {
     // 新行为: user prompt 不再含 "Layer 1" 段落,只有项目名 + 文档全文 + 输出指令
     expect(captured[0]!.user).not.toContain("Layer 1");
     expect(captured[0]!.user).toContain("文档全文:");
-    expect(captured[0]!.user).toContain("章节 5 用字段驱动模式");
+    // 2026-05-11 prompt 压缩后 user prompt 极简, 只保留"按 schema 输出 JSON"这种通用提示
+    expect(captured[0]!.user).toContain("schema 输出 JSON");
   });
 
   // ─── 新字段 parse / sanitize 测试 ───────────────────────────────────────────
@@ -444,7 +445,7 @@ describe("runD0HolisticReview", () => {
     expect(result!.adjustment_reason).toBe("内容质量差");
   });
 
-  it("system prompt 关键串验证: mock 收到的 system 含章节驱动/字段驱动/智能推断/口语化/合肥长鑫", async () => {
+  it("system prompt 关键串验证 (2026-05-11 压缩后): 含 字段驱动 / 智能推断 / 口语化 / 绝对不报 / schema", async () => {
     const capturedOpts: LLMCallOptions[] = [];
     const llm = new MockLLMClient([
       {
@@ -467,15 +468,15 @@ describe("runD0HolisticReview", () => {
     expect(capturedOpts).toHaveLength(1);
     const systemPrompt = capturedOpts[0]!.system;
 
-    // 章节驱动 — 铁律 1 关键词
-    expect(systemPrompt).toContain("章节驱动");
-    // 字段驱动 — 铁律 2 关键词
+    // 2026-05-11 prompt 中度压缩后, "章节驱动"/few-shot "合肥长鑫" 已删,
+    // 改验证压缩后仍保留的核心关键词
     expect(systemPrompt).toContain("字段驱动");
-    // 智能推断 — 铁律 3 关键词
     expect(systemPrompt).toContain("智能推断");
-    // 口语化 — closing 风格要求
     expect(systemPrompt).toContain("口语化");
-    // 合肥长鑫 — few-shot 示例中的客户名标识
-    expect(systemPrompt).toContain("合肥长鑫");
+    // 绝对不报清单 — 新增前置的高频误报规则
+    expect(systemPrompt).toContain("绝对不报");
+    expect(systemPrompt).toContain("联系方式");
+    // JSON schema 仍内联
+    expect(systemPrompt).toContain("schema");
   });
 });
