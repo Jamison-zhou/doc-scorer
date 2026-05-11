@@ -88,6 +88,8 @@ function bindLLMToRun(
   bucket: TokenBucket,
 ): LLMClient {
   return {
+    // 透传 supportsVision — 让上层 (worker / detector) 能在调用前判断要不要传 images/textWithImageMarkers
+    supportsVision: base.supportsVision,
     async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
       const stage = opts.traceContext?.stage ?? "unknown";
       const seq = opts.traceContext?.seq ?? null;
@@ -343,10 +345,21 @@ export async function processDetectionJob(
     });
 
     // Step 6:跑检测 pipeline (D0 综述 + 多模态图)
-    const { report, holisticReport } = await runDetectionPipelineFull(parsed.text, llm, {
-      images: parsed.images?.map((i) => ({ contentType: i.contentType, dataBase64: i.dataBase64 })),
-      textWithImageMarkers: parsed.textWithImageMarkers,
-    });
+    //
+    // 关键决策: 如果当前 LLM 不支持 vision (supportsVision=false), 不传 images + textWithImageMarkers.
+    // 因为 textWithImageMarkers 里有 `[图片N]` 占位 — 小模型看到占位会脑补图片内容产生幻觉 issue.
+    // 不支持 vision 时只送 parsed.text (已剥掉占位), LLM 拿不到"这儿有图"的信号, 不会瞎评论图片.
+    const visionEnabled = llm.supportsVision === true;
+    const { report, holisticReport } = await runDetectionPipelineFull(
+      parsed.text,
+      llm,
+      visionEnabled
+        ? {
+            images: parsed.images?.map((i) => ({ contentType: i.contentType, dataBase64: i.dataBase64 })),
+            textWithImageMarkers: parsed.textWithImageMarkers,
+          }
+        : undefined,
+    );
 
     // Step 7:聚合 token 用量(spec §4.2 LLMCallTrace 表)
     const tokenAgg = await db.lLMCallTrace.aggregate({

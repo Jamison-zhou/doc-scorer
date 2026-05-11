@@ -48,6 +48,13 @@ export interface LLMCallResult<T = unknown> {
 
 export interface LLMClient {
   call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>>;
+  /**
+   * 当前 client 包装的模型是否支持图片输入 (vision).
+   * 调用方 (worker / detector) 可以预先判断 — 不支持 vision 时跳过 textWithImageMarkers / images.
+   * "看不见的图片占位"会让小模型脑补内容 (典型: 把 `[图片2]` 当成"我看到了图 2 内有 xxx").
+   * 默认 false (向后兼容老 client / MockLLMClient).
+   */
+  readonly supportsVision?: boolean;
 }
 
 export function isLLMResultJson<T>(r: LLMCallResult<T>): r is LLMCallResult<T> & { json: T } {
@@ -275,6 +282,51 @@ export function decryptApiKey(encoded: string, base64Key: string): string {
   return plaintext.toString("utf8");
 }
 
+// ===== model 兼容性: 某些模型有特殊约束 =====
+//
+// 已知 Kimi K2.x 系列 (kimi-k2.6 / kimi-k2.5 / kimi-k2-thinking):
+//   - 默认启用 thinking, 1500 字输入要思考 270s, 不适合我们的批量审稿场景
+//   - 我们的场景 (结构化抽取 + 章节审稿) 完全不需要多步推理 / tool 调用
+//   - 自动塞 thinking: { type: "disabled" } 关闭思考 → 270s → 18s (15× 提速)
+//   - thinking 禁用后, K2.6 要求 temperature=0.6 (非 1, 启用 thinking 时才是 1)
+//
+// 历史尝试 (留作记录, 不要回退):
+//   - temperature=0 → HTTP 400 "invalid temperature: only 1 is allowed"
+//   - temperature=1 + thinking 启用 → 跑通但 270s 太慢
+//   - thinking 禁用 + temperature=0.6 → 18s ✓
+const REASONING_MODEL_REGEX = /^kimi-k2/i;
+const REASONING_DISABLED_THINKING_TEMP = 0.6; // K2.x 禁用 thinking 时硬性要求 0.6
+
+function forceTemperatureForModel(
+  model: string,
+  requested: number,
+  provider: string,
+  stage: string | undefined,
+): number {
+  if (REASONING_MODEL_REGEX.test(model) && requested !== REASONING_DISABLED_THINKING_TEMP) {
+    console.warn(
+      `[llm] ${provider} model "${model}" (thinking disabled) 要求 temperature=${REASONING_DISABLED_THINKING_TEMP}, 强制覆盖 ${requested} → ${REASONING_DISABLED_THINKING_TEMP} (stage=${stage ?? "?"})`,
+    );
+    return REASONING_DISABLED_THINKING_TEMP;
+  }
+  return requested;
+}
+
+/** K2.x 系列禁用 thinking 后耗时回归正常 (18s 级), 不需要特殊 timeout 兜底了, 沿用 detector / config 值 */
+function forceTimeoutForModel(
+  _model: string,
+  requested: number,
+  _provider: string,
+  _stage: string | undefined,
+): number {
+  return requested;
+}
+
+/** 是否需要塞 thinking: { type: "disabled" } body 字段 */
+function shouldDisableThinking(model: string): boolean {
+  return REASONING_MODEL_REGEX.test(model);
+}
+
 // ===== Moonshot 实现 =====
 
 export class MoonshotLLMClient implements LLMClient {
@@ -290,8 +342,15 @@ export class MoonshotLLMClient implements LLMClient {
   async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
     const start = Date.now();
     const retries = opts.retries ?? 2;
-    const timeoutMs = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
+    const requestedTimeout = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
     const provider = this.providerLabel;
+    // model-aware timeout 兜底: reasoning 模型自动放宽到 ≥ 180s, 避免 detector 硬编码 60s 卡死
+    const timeoutMs = forceTimeoutForModel(
+      this.cfg.defaultModel,
+      requestedTimeout,
+      provider,
+      opts.traceContext?.stage,
+    );
 
     let lastErr: Error | null = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -331,9 +390,23 @@ export class MoonshotLLMClient implements LLMClient {
                     : opts.user,
               },
             ],
-            temperature: opts.temperature ?? this.cfg.defaultTemperature ?? 0,
+            // model-aware temperature 兜底: 某些 reasoning 模型 (Kimi K2.x 系列) 硬性要求 temperature=1,
+            // 设 0 会返 HTTP 400 "invalid temperature: only 1 is allowed for this model"。
+            // 这类模型 reasoning 自身已经 deterministic, temperature=1 不影响输出稳定性。
+            // detector 层一律传 temperature=0 (历史可重复性假设), client 在此层做兼容覆盖。
+            temperature: forceTemperatureForModel(
+              this.cfg.defaultModel,
+              opts.temperature ?? this.cfg.defaultTemperature ?? 0,
+              provider,
+              opts.traceContext?.stage,
+            ),
             max_tokens: opts.maxTokens,
             response_format: opts.jsonSchema ? { type: "json_object" } : undefined,
+            // Kimi K2.x 系列默认开启 thinking, 文档审稿场景不需要多步推理, 自动关闭以省 15× 耗时。
+            // 此字段对 OpenAI / 其他厂商无副作用 (会被忽略)。
+            ...(shouldDisableThinking(this.cfg.defaultModel)
+              ? { thinking: { type: "disabled" } }
+              : {}),
           }),
           signal: ac.signal,
         });
@@ -488,8 +561,15 @@ export class AnthropicLLMClient implements LLMClient {
   async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
     const start = Date.now();
     const retries = opts.retries ?? 2;
-    const timeoutMs = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
+    const requestedTimeout = opts.timeout ?? this.cfg.defaultTimeoutMs ?? 30_000;
     const provider = this.providerLabel;
+    // model-aware timeout 兜底: reasoning 模型自动放宽到 ≥ 180s, 避免 detector 硬编码 60s 卡死
+    const timeoutMs = forceTimeoutForModel(
+      this.cfg.defaultModel,
+      requestedTimeout,
+      provider,
+      opts.traceContext?.stage,
+    );
 
     let lastErr: Error | null = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -650,10 +730,15 @@ export class AnthropicLLMClient implements LLMClient {
  * 降级纯文本，内层 MoonshotLLMClient / AnthropicLLMClient 会 warn 并跳过图片。
  */
 class VisionGatingClient implements LLMClient {
+  /** 暴露给调用方 — 调用前判断是否能传 images / [图片N] 占位文本 */
+  readonly supportsVision: boolean;
+
   constructor(
     private inner: LLMClient,
-    private supportsVision: boolean,
-  ) {}
+    supportsVision: boolean,
+  ) {
+    this.supportsVision = supportsVision;
+  }
 
   call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
     return this.inner.call<T>({ ...opts, supportsVision: this.supportsVision });

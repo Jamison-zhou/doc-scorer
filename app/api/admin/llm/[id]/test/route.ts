@@ -52,8 +52,11 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
       body: JSON.stringify({
         model: c.model,
         messages: [{ role: "user", content: "回复一个字:好" }],
-        max_tokens: 16,
-        temperature: 0,
+        // max_tokens 给足 — reasoning 模型 (Kimi K2.6 / o1 系列等) 会先吐 reasoning_content
+        // 再吐正式 content, 太小会全用在 thinking 上导致 content 为空假阳性失败.
+        max_tokens: 512,
+        // temperature 跟随 config — 部分模型 (Kimi K2.6) 硬性要求 temperature=1, 测试用同款.
+        temperature: c.temperature,
       }),
       signal: AbortSignal.timeout(Math.min(c.timeout_ms, 30_000)),
     });

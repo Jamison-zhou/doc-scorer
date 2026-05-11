@@ -141,9 +141,11 @@ function makeLlmFactory(client: LLMClient): () => Promise<LLMClient> {
   return async () => client;
 }
 
-/** 一个 mock LLMClient,记录被调多少次 */
-function makeMockClient(): LLMClient & { calls: LLMCallOptions[] } {
+/** 一个 mock LLMClient,记录被调多少次。默认 supportsVision=true 让 worker 走多模态分支(测试期望 textWithImageMarkers 也送 pipeline)。 */
+function makeMockClient(opts?: { supportsVision?: boolean }): LLMClient & { calls: LLMCallOptions[] } {
+  const supportsVision = opts?.supportsVision ?? true;
   const c = {
+    supportsVision,
     calls: [] as LLMCallOptions[],
     async call<T = unknown>(opts: LLMCallOptions): Promise<LLMCallResult<T>> {
       c.calls.push(opts);
