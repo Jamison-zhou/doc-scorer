@@ -4,7 +4,7 @@
   "author": "周剑辉⚡CodeNinja",
   "private": true,
   "scripts": {
-    "dev": "node scripts/with-node.cjs node_modules/next/dist/bin/next dev",
+    "dev": "npm run db:up && node scripts/with-node.cjs node_modules/next/dist/bin/next dev",
     "build": "node scripts/with-node.cjs node_modules/next/dist/bin/next build",
     "start": "node scripts/with-node.cjs node_modules/next/dist/bin/next start",
     "dev:direct": "next dev",
