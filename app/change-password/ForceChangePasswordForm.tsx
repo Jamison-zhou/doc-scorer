@@ -71,7 +71,9 @@ export function ForceChangePasswordForm({ userName }: { userName: string }) {
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
       // 改密成功 → 强制 signOut + 跳登录页 (清 JWT 里旧的 pmc flag)
-      await signOut({ callbackUrl: "/login?changed=1" });
+      // 用 window.location.origin 拼绝对 URL, 不依赖 NEXTAUTH_URL 推断 base —
+      // 修复: 生产 NEXTAUTH_URL 配错时, signOut 会把用户踢到 localhost (2026-05-15 复现)
+      await signOut({ callbackUrl: `${window.location.origin}/login?changed=1` });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "改密失败");
       setBusy(false);

@@ -307,7 +307,8 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
                 role="menuitem"
                 onClick={() => {
                   setOpen(false);
-                  signOut({ callbackUrl: "/login" });
+                  // 用 window.location.origin 兜底, 防 NEXTAUTH_URL 配错把用户踢到 localhost
+                  signOut({ callbackUrl: `${window.location.origin}/login` });
                 }}
                 style={{
                   display: "block",
