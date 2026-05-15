@@ -226,7 +226,7 @@ export async function runD0VerificationReview(
     jsonSchema: { type: "object" },
     temperature: 0,
     maxTokens: 4000,
-    timeout: 60_000,
+    // timeout 不再硬编码 — 由 LLMConfig.timeout_ms 决定 (admin/llm 后台可调)。
     retries: 1,
     traceContext: { stage: "d0_verification" },
   });

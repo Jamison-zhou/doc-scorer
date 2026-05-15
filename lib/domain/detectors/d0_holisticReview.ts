@@ -254,7 +254,8 @@ export async function runD0HolisticReview(
     jsonSchema: { type: "object" },
     temperature: 0,
     maxTokens: 4000,
-    timeout: hasImages ? 120_000 : 60_000,
+    // timeout 不再硬编码 — 由 LLMConfig.timeout_ms 决定 (admin/llm 后台可调)。
+    // 注: 多模态 (hasImages=true) 时 LLM 耗时通常 2× 起, 配 timeout_ms 时按多模态场景给足。
     retries: 1,
     traceContext: { stage: "d0_holistic" },
     images,

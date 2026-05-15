@@ -142,7 +142,9 @@ export async function runRequirementsBreakdown(
       jsonSchema: { type: "object" },
       temperature: 0,
       maxTokens: 6000,
-      timeout: hasImages ? 180_000 : 120_000,
+      // timeout 不再硬编码 — 由 LLMConfig.timeout_ms 决定 (admin/llm 后台可调)。
+      // 注: B 级清单是 4 项里最重的, 多模态 + 长文档可能 2-3 分钟,
+      //     生产 timeout_ms 至少配 180000 比较稳。
       retries: 1,
       traceContext: { stage: "requirements_breakdown" },
       images,

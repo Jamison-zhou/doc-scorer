@@ -51,10 +51,8 @@ export async function extractDocument(rawText: string, llm: LLMClient): Promise<
     user: rawText,
     jsonSchema: { type: "object" },
     temperature: 0,
-    // 显式给 60s timeout,避免 DB 里 active LLMConfig 设了过小的 default
-    // (如 mimo-v2.5-pro 这种大模型 + 长文档 30s 不够)。
-    // 跟 d0_holisticReview 的 60_000 对齐。
-    timeout: 60_000,
+    // timeout 不再硬编码 — 由 LLMConfig.timeout_ms 决定 (admin/llm 后台可调)。
+    // 生产 admin 调超时只需改 DB 配置, 不再需要发版改代码。
     traceContext: { stage: "extract" },
   });
 
