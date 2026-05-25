@@ -18,6 +18,10 @@ product
 
 核心成功 = 售前工程师下次写文档时主动按建议写，不再被退回。
 
+## Visual Direction · The Atelier
+
+当前官方视觉为 **The Atelier**（见 `app/design.css`、README 标题）：暖米黄纸面 token（`--paper` / `--bg`）、赤陶土强调色（`--terra`）、Fraunces 衬线用于标题与引文、Geist 无衬线用于 UI、JetBrains Mono 用于数据。玻璃卡片（`.at-card`）与 sprig 装饰为既定组件语言。新页面与改版应延续该 token 体系，而非另起一套配色或字体。
+
 ## Brand Personality
 
 严谨、克制、教官式（Rigorous · Restrained · Instructor）。像 Linear / Vercel 后台 / GitHub 代码审查页那种工程师味的工具：冷静地告诉你「这里不行、应该这样」，不和稀泥也不夸张。不是冷酷的临床医生，而是给你改作文的严师：评语犀利但目的是让你下次写得更好。
@@ -30,7 +34,7 @@ product
 - 中国企业 SaaS 经典调（鲜锅头 banner + logo 圈墙 + 深蓝顶 + 大圆角彩色按钮）
 - 游戏化勋章 / 加分动画 / 连胜进度条 / 庆祝 toast
 - 医疗类临床报告风（白底 + 冷蓝青 + 报告体）
-- 编辑刊 / 杂志衬线美学（cream 纸面 + Fraunces 衬线 + 朱砂印章——AI 工具圈逃离 SaaS 后撞上的 second-order cliché）
+- 与 Atelier 无关的「第二套」视觉（再引入另一套 cream/衬线/印章体系叠在现有 token 上，造成双设计语言）
 
 ## Design Principles
 
@@ -38,7 +42,7 @@ product
 2. **数据 > 装饰。** 信息密度优先于视觉花活。一个好读的表格胜过一个炫酷的图表。
 3. **不演戏。** 不用大字号 hero、不用渐变 stamp、不用入场戏剧动效。该多大就多大，该静止就静止。
 4. **建议即产品。** 修改建议的可读性、可复制性、可直接套用度是第一优先级；其他模块都是配角。
-5. **拒绝撞脸。** 任何让用户三秒内说出「这是 AI 应用」的视觉元素都不要。
+5. **拒绝撞脸。** 在 Atelier 体系内仍避免通用 AI 紫渐变、游戏化勋章等；不以「换一套完全不同的杂志风」作为差异化手段。
 
 ## Accessibility & Inclusion
 

@@ -53,7 +53,7 @@ export default async function HistoryPage() {
         userAvatarUrl={profile?.avatar_url}
       />
       <main>
-        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 32px 80px" }}>
+        <div className="at-page-shell at-page-shell--history">
         <div className="at-eyebrow" style={{ marginBottom: 0 }}>
           <span className="at-eyebrow-rule" />
           <span>ARCHIVE &middot; 档案室</span>
@@ -66,12 +66,8 @@ export default async function HistoryPage() {
 
         {latestCompleted && (
           <section
-            className="at-card at-card-warm"
+            className="at-card at-card-warm at-history-latest"
             style={{
-              display: "grid",
-              gridTemplateColumns: "auto 1fr auto",
-              gap: 32,
-              alignItems: "center",
               padding: "28px 32px",
               marginBottom: 22,
               position: "relative",

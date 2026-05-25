@@ -13,6 +13,7 @@ import {
   deleteAvatarFiles,
   inferExtFromMime,
   detectImageMagicBytes,
+  normalizeAvatarBuffer,
 } from "@/lib/platform/avatarStorage";
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -83,11 +84,24 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
+  let normalized: Buffer;
+  try {
+    normalized = await normalizeAvatarBuffer(buffer, actualExt);
+  } catch {
+    return NextResponse.json(
+      {
+        error: "IMAGE_PROCESS_FAILED",
+        message: "无法处理该图片，请换一张 jpg/png/webp 重试",
+      },
+      { status: 400 },
+    );
+  }
+
   const ts = Date.now();
   const avatarUrl = `/api/avatar/${userId}?v=${ts}`;
 
   try {
-    await saveAvatar(userId, actualExt, buffer);
+    await saveAvatar(userId, actualExt, normalized);
   } catch (e) {
     return NextResponse.json(
       {

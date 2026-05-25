@@ -723,7 +723,7 @@ export function ReportView({
   if (totalIssues === 0) {
     return (
       <main>
-        <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
+        <div className="at-report-shell">
         {/* eyebrow */}
         <div className="at-eyebrow" style={{ marginBottom: 8 }}>
           <span className="at-eyebrow-rule" />
@@ -777,7 +777,7 @@ export function ReportView({
 
   return (
     <main>
-      <div style={{ maxWidth: 1200, margin: "0 auto", padding: "32px 24px 80px" }}>
+      <div className="at-report-shell">
 
       {/* 打印专用页眉 */}
       <div
@@ -802,7 +802,7 @@ export function ReportView({
       </div>
 
       {/* title row */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 20 }}>
+      <div className="at-report-title-row">
         <h1 className="at-h1" style={{ margin: 0, fontSize: 48, lineHeight: 1.1 }}>
           <em>「{report.project_name || filename}」</em>
         </h1>
@@ -817,10 +817,7 @@ export function ReportView({
       <AdoptionBadge adoptionRate={adoptionRate ?? null} prevTotalIssues={prevTotalIssues ?? null} />
 
       {/* HERO — 3 列 */}
-      <section
-        aria-labelledby="overview-heading"
-        style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}
-      >
+      <section aria-labelledby="overview-heading" className="at-report-hero">
         <h2 id="overview-heading" className="sr-only">严重度概览</h2>
 
         {/* 左: Score dial */}

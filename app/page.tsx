@@ -88,22 +88,14 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemaining }}
       />
       <main>
-        <div style={{ maxWidth: 1100, margin: "0 auto", padding: "32px 32px 80px" }}>
+        <div className="at-page-shell">
         {/* greeting */}
         <h1 className="at-h1" style={{ marginBottom: 28 }}>
           你好,<em className="italic">{firstName}。</em>
         </h1>
 
         {/* upload + quota grid */}
-        <section
-          aria-labelledby="upload-heading"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "2fr 1fr",
-            gap: 16,
-            marginBottom: 0,
-          }}
-        >
+        <section aria-labelledby="upload-heading" className="at-home-upload-grid">
           {/* upload card */}
           <div
             className="at-card at-card-warm"
@@ -148,16 +140,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               }}
             >
               <div
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 96,
-                  lineHeight: 1,
-                  fontWeight: 400,
-                  letterSpacing: "-0.04em",
-                  color: isUnlimited ? "var(--sage)" : "var(--ink)",
-                  fontStyle: "italic",
-                  fontVariantNumeric: "tabular-nums",
-                }}
+                className="at-home-quota-num"
+                style={{ color: isUnlimited ? "var(--sage)" : "var(--ink)" }}
               >
                 {isUnlimited ? "∞" : quotaRemaining}
               </div>

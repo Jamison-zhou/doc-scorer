@@ -26,6 +26,9 @@ const DEFAULT_UPLOAD_DIR = "./uploads";
 /** 默认头像 2MB 上限 (头像缩略图不需要更大) */
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
+/** 落盘前统一裁成正方形边长 (中心裁剪) */
+export const AVATAR_SIZE = 256;
+
 /** 允许的图片扩展名 (注意: svg 排除, 含 <script> 会 XSS) */
 export const AVATAR_ALLOWED_EXTS = ["jpg", "jpeg", "png", "webp"] as const;
 export type AvatarExt = (typeof AVATAR_ALLOWED_EXTS)[number];
@@ -176,4 +179,31 @@ export function detectImageMagicBytes(buffer: Buffer): AvatarExt | null {
     return "webp";
   }
   return null;
+}
+
+/**
+ * 将任意合法头像裁成 AVATAR_SIZE×AVATAR_SIZE 正方形后落盘。
+ * 按 magic 推断的 ext 输出对应编码；失败抛错由 API 层映射为 400/500。
+ */
+export async function normalizeAvatarBuffer(
+  buffer: Buffer,
+  ext: AvatarExt,
+): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  let img = sharp(buffer).rotate().resize(AVATAR_SIZE, AVATAR_SIZE, {
+    fit: "cover",
+    position: "centre",
+  });
+  if (ext === "jpg" || ext === "jpeg") {
+    img = img.jpeg({ quality: 85, mozjpeg: true });
+  } else if (ext === "png") {
+    img = img.png({ compressionLevel: 9 });
+  } else {
+    img = img.webp({ quality: 85 });
+  }
+  const out = await img.toBuffer();
+  if (out.byteLength > AVATAR_MAX_BYTES) {
+    throw new Error(`normalized avatar ${out.byteLength} > limit ${AVATAR_MAX_BYTES}`);
+  }
+  return out;
 }

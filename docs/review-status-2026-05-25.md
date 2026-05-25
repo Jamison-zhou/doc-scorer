@@ -24,6 +24,14 @@
 | B7 | `DEPLOY_COOKBOOK.md` 补充 trustHost / admin bypass 说明 |
 | A4 | README 测试数同步为 526 |
 
+## C1–C3 已完成（2026-05-25，拍板改法 A）
+
+| ID | 内容 |
+|----|------|
+| C1-A | `PRODUCT.md` 增补 The Atelier 官方视觉说明，修订与已上线 UI 冲突的反例 |
+| C2-A | `sharp` 上传后中心裁剪 256×256；`normalizeAvatarBuffer` + POST `/api/me/avatar` |
+| C3-A | `design.css` 业务页断点；首页上传栅格、历史 latest 卡、报告 hero/标题行窄屏单列 |
+
 ## Round3 已完成（2026-05-25）
 
 | ID | 内容 |
@@ -44,18 +52,18 @@
 
 （Round2–3 已关闭：历史假筛选、RunLogs 50 条上限、Sidebar 静态健康、p3_detect_post 失败、历史 100 条文案、UserTable 文档、trace 50 上限。）
 
-### 低 / 文档与产品（非 bug，需产品拍板）
+### 低 / 文档与产品
 
-| ID | 内容 |
-|----|------|
-| C1 | `PRODUCT.md` 与 Atelier 视觉统一 / rebrand |
-| C2 | 头像裁剪 UI |
-| C3 | 关键页 responsive 断点验收 |
-| B5 | samples / snapshots 分页（可选增强，未做） |
+| ID | 内容 | 状态 |
+|----|------|------|
+| C1 | `PRODUCT.md` 与 Atelier 文档对齐（改法 A） | ✅ 2026-05-25 |
+| C2 | 头像服务端裁成正方形 256×256（改法 A，无前端裁剪 UI） | ✅ 2026-05-25 |
+| C3 | `/`、`/history`、`/detect/[id]` 报告壳响应式（≤640px） | ✅ 2026-05-25 |
+| B5 | samples / snapshots 分页（可选增强，未做） | 开放 |
 
 ## P2 待办汇总
 
-1. **设计系统**：统一 Atelier token 与 `PRODUCT.md` 命名；头像裁剪/尺寸变体；关键页 responsive 断点验收。（依赖 C1–C3 产品决策）
+1. **设计系统**：C1–C3 已落地；可选后续：头像前端裁剪 UI（C2-B）、更多业务页 responsive、B5 分页。
 2. **Round1 审计余量**（按优先级择机）：detect 报告组件拆分、E2E 冒烟。
 3. **可选增强**：LLM 管理页批量操作、标准模块编辑 UX、检测报告导出格式、B5 samples/snapshots 分页——见 ROADMAP。
 

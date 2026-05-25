@@ -488,6 +488,92 @@ em.italic, .italic { font-family: var(--font-display); font-style: italic; font-
 }
 .me-alert-dismiss:hover { opacity: 1; }
 .me-btn-press:active:not(:disabled) { transform: scale(0.98); }
+
+/* Business · home / history / report shell (~375px 无横向滚动) */
+.at-page-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 32px 32px 80px;
+  box-sizing: border-box;
+  width: 100%;
+}
+.at-page-shell--history { padding-top: 24px; }
+.at-home-upload-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+  margin-bottom: 0;
+}
+.at-home-quota-num {
+  font-family: var(--font-display);
+  font-size: 96px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  font-style: italic;
+  font-variant-numeric: tabular-nums;
+}
+.at-history-latest {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 32px;
+  align-items: center;
+}
+.at-report-shell {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+  box-sizing: border-box;
+  width: 100%;
+}
+.at-report-hero {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.at-report-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+@media (max-width: 640px) {
+  .at-page-shell,
+  .at-page-shell--history {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .at-home-upload-grid {
+    grid-template-columns: 1fr;
+  }
+  .at-home-quota-num {
+    font-size: 64px;
+  }
+  .at-history-latest {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .at-history-latest .at-btn {
+    justify-self: start;
+  }
+  .at-report-shell {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .at-report-hero {
+    grid-template-columns: 1fr;
+  }
+  .at-report-title-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .at-report-title-row .at-h1 {
+    font-size: 32px !important;
+  }
+}
+
 @media (max-width: 540px) {
   .me-page { padding: 22px 16px 64px; }
   .me-identity { flex-direction: column; align-items: flex-start; }
