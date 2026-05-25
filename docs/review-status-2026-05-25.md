@@ -1,6 +1,6 @@
 ﻿# Round1 评审状态（2026-05-25）
 
-> 验证：`npx tsc --noEmit` 通过；全量测试 520 通过 / 6 失败（`tests/integration/p3_detect_post.test.ts`，$transaction mock 未跟上 detect 改动）。
+> 验证：`npx tsc --noEmit` 通过；全量测试 **526 通过 / 6 skipped / 0 失败**。
 
 ## 本 commit 已完成的 P1
 
@@ -13,36 +13,37 @@
 | 帮助与个人 | help / onboarding / me 文案与 UI 对齐 |
 | 测试 | `p3_quota` 时区断言修复 |
 
+## Round2 已完成（2026-05-25）
+
+| ID | 内容 |
+|----|------|
+| A1 | `p3_detect_post` 同步 `$transaction` / `assertDailyQuotaInTx` mock，14 条全绿 |
+| A2 | 历史页假 Tab → 只读 stat badge +「状态筛选即将支持」 |
+| A3 | AdminSidebar 轮询 `/api/health`（60s），显示正常/异常/DB 离线/检测中 |
+| B1+B3 | `GET /api/admin/runlogs` 服务端分页筛选；导出带相同 query |
+| B7 | `DEPLOY_COOKBOOK.md` 补充 trustHost / admin bypass 说明 |
+| A4 | README 测试数同步为 526 |
+
 ## 当前遗留问题（按严重性）
 
 ### 高 / P0
 
-（无新增未关闭项；Round1 P0 已在上一 commit 处理。）
+（无。）
 
 ### 中 / P1 仍开放
 
-- **历史页假筛选按钮**：样式像可点 Tab，但 `pointerEvents: none`，用户点了没反应，属于「界面说一套做一套」。
-- **RunLogs 列表**：SSR 固定 `take: 50`，无服务端分页，日志多了只能看到最近 50 条。
-- **AdminSidebar「服务正常」**：静态文案 + 本地时间，未接 `/api/health` 或等价探测。
-- **p3_detect_post 6 条失败**：detect 路由改用 `$transaction` 后，集成测试 mock 未同步，CI/本地全绿被挡。
+（Round2 已关闭：历史假筛选、RunLogs 50 条上限、Sidebar 静态健康、p3_detect_post 失败。）
 
 ### 低 / 文档与产品（非 bug）
 
-- **admin 角色 bypass、`trustHost`**：有意为之，需在运维/安全文档写清边界，避免当漏洞反复修。
 - **设计 P1 未决**：`PRODUCT.md` 与 Atelier 视觉、头像规格变体、移动端响应式——需产品拍板后再动代码。
 
 ## P2 待办汇总
 
-下一批「值得做、但不挡上线 honesty/安全」的工作：
-
-1. **测试债**：修复 `p3_detect_post.test.ts` 的 Prisma `$transaction` mock，恢复 detect POST 集成覆盖。
-2. **历史页**：要么实现真实状态筛选（URL + 查询），要么改成不可点击样式并注明「即将支持」。
-3. **RunLogs**：服务端分页 + 筛选参数（时间/用户/状态），与 UserTable 模式对齐。
-4. **AdminSidebar 健康态**：轮询或进入时请求 health，失败时显示 degraded/离线，勿永远「服务正常」。
-5. **设计系统**：统一 Atelier token 与 `PRODUCT.md` 命名；头像裁剪/尺寸变体；关键页 responsive 断点验收。
-6. **Round1 审计余量**（按优先级择机）：更大块 refactor（detect 报告组件拆分）、E2E 冒烟、运维文档补全 bypass/trustHost 说明。
-7. **可选增强**：LLM 管理页批量操作、标准模块编辑 UX、检测报告导出格式——见 ROADMAP，非本轮必须。
+1. **设计系统**：统一 Atelier token 与 `PRODUCT.md` 命名；头像裁剪/尺寸变体；关键页 responsive 断点验收。
+2. **Round1 审计余量**（按优先级择机）：detect 报告组件拆分、E2E 冒烟。
+3. **可选增强**：LLM 管理页批量操作、标准模块编辑 UX、检测报告导出格式——见 ROADMAP。
 
 ## 分支状态
 
-- `master` 领先 `origin/master` 5 commits；本 commit 后为 6 commits，**未 push**（按需 `git push`）。
+- `master` 领先 `origin/master`；**未 push**（按需 `git push`）。

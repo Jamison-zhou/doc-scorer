@@ -34,6 +34,7 @@ vi.mock("@/lib/platform/db", () => ({
       create: vi.fn(),
       findUnique: vi.fn(), // 用于 prev_run_id owner 校验
     },
+    $transaction: vi.fn(),
   },
 }));
 vi.mock("@/lib/platform/storage", async () => {
@@ -50,6 +51,7 @@ vi.mock("@/lib/platform/queueBootstrap", () => ({
 }));
 vi.mock("@/lib/platform/rateLimit", () => ({
   checkUserDailyQuota: vi.fn(),
+  assertDailyQuotaInTx: vi.fn(),
 }));
 vi.mock("@/lib/platform/notifier", () => ({
   notifyAdmin: vi.fn(async () => {}),
@@ -60,7 +62,7 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { getStorage, FileTooLargeError } from "@/lib/platform/storage";
 import { ensureQueue } from "@/lib/platform/queueBootstrap";
-import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
+import { checkUserDailyQuota, assertDailyQuotaInTx } from "@/lib/platform/rateLimit";
 import { notifyAdmin } from "@/lib/platform/notifier";
 
 // ---------- helper:构造 multipart 请求 ----------
@@ -140,6 +142,27 @@ function setupHappy(): void {
 
   // 默认 findUnique 返回 null: prev_run_id 校验路径静默丢弃
   (db.detectionRun.findUnique as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+
+  (assertDailyQuotaInTx as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+  (db.$transaction as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    async (cb: (tx: {
+      uploadedFile: { create: typeof db.uploadedFile.create };
+      detectionRun: { create: typeof db.detectionRun.create; count: ReturnType<typeof vi.fn> };
+      $executeRaw: ReturnType<typeof vi.fn>;
+      user: { findUnique: ReturnType<typeof vi.fn> };
+    }) => Promise<unknown>) => {
+      const tx = {
+        uploadedFile: { create: db.uploadedFile.create },
+        detectionRun: {
+          create: db.detectionRun.create,
+          count: vi.fn().mockResolvedValue(0),
+        },
+        $executeRaw: vi.fn(),
+        user: { findUnique: vi.fn().mockResolvedValue({ daily_quota: 100 }) },
+      };
+      return cb(tx);
+    },
+  );
 
   const fakeQueue = { enqueue: vi.fn(async () => {}) };
   (ensureQueue as unknown as ReturnType<typeof vi.fn>).mockReturnValue(fakeQueue);

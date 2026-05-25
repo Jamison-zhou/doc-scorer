@@ -50,6 +50,26 @@ interface Stats {
   providers: Array<{ name: string; tIn: number; tOut: number }>;
 }
 
+interface StatusCounts {
+  all: number;
+  completed: number;
+  running: number;
+  queued: number;
+  failed: number;
+}
+
+interface ListResp {
+  items: RunRow[];
+  page: number;
+  pageSize: number;
+  total: number;
+  counts: StatusCounts;
+}
+
+interface UsersResp {
+  users: Array<{ id: string; name: string }>;
+}
+
 const STATUS_LBL: Record<string, string> = {
   completed: "完成",
   running: "进行中",
@@ -105,11 +125,18 @@ function fmtTokenK(n: number | null): string {
 
 interface Props {
   initial: RunRow[];
+  initialTotal: number;
+  initialCounts: StatusCounts;
 }
 
-export function RunLogsTable({ initial }: Props) {
+export function RunLogsTable({ initial, initialTotal, initialCounts }: Props) {
   const { data: stats } = useSWR<Stats>(
     "/api/admin/runlogs/stats",
+    swrFetcher,
+    { revalidateOnFocus: false, dedupingInterval: 60_000 },
+  );
+  const { data: usersData } = useSWR<UsersResp>(
+    "/api/admin/users",
     swrFetcher,
     { revalidateOnFocus: false, dedupingInterval: 60_000 },
   );
@@ -117,34 +144,45 @@ export function RunLogsTable({ initial }: Props) {
   const [statusFilter, setStatusFilter] = React.useState<"all" | string>("all");
   const [userFilter, setUserFilter] = React.useState<string>("all");
   const [q, setQ] = React.useState("");
+  const [qDebounced, setQDebounced] = React.useState("");
+  const [page, setPage] = React.useState(1);
 
-  const counts = React.useMemo(() => {
-    const c: Record<string, number> = { all: initial.length, completed: 0, running: 0, queued: 0, failed: 0 };
-    initial.forEach((r) => {
-      c[r.status] = (c[r.status] ?? 0) + 1;
-    });
-    return c;
-  }, [initial]);
+  React.useEffect(() => {
+    const t = setTimeout(() => setQDebounced(q.trim()), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [statusFilter, userFilter, qDebounced]);
+
+  const qs = new URLSearchParams();
+  if (statusFilter !== "all") qs.set("status", statusFilter);
+  if (userFilter !== "all") qs.set("user", userFilter);
+  if (qDebounced) qs.set("q", qDebounced);
+  qs.set("pageSize", "20");
+  qs.set("page", String(page));
+
+  const isInitial =
+    statusFilter === "all" && userFilter === "all" && !qDebounced && page === 1;
+
+  const { data: listData } = useSWR<ListResp>(
+    isInitial ? null : `/api/admin/runlogs?${qs.toString()}`,
+    swrFetcher,
+    { revalidateOnFocus: false },
+  );
+
+  const rows = isInitial ? initial : (listData?.items ?? initial);
+  const total = isInitial ? initialTotal : (listData?.total ?? initialTotal);
+  const counts = isInitial ? initialCounts : (listData?.counts ?? initialCounts);
+  const pageSize = listData?.pageSize ?? 20;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const userOptions = React.useMemo(() => {
-    const m = new Map<string, string>();
-    initial.forEach((r) => {
-      if (r.user_id && !m.has(r.user_id)) m.set(r.user_id, r.user_name);
-    });
-    return Array.from(m, ([id, name]) => ({ id, name }));
-  }, [initial]);
+    return (usersData?.users ?? []).map((u) => ({ id: u.id, name: u.name }));
+  }, [usersData]);
 
-  const filtered = initial.filter((r) => {
-    if (statusFilter !== "all" && r.status !== statusFilter) return false;
-    if (userFilter !== "all" && r.user_id !== userFilter) return false;
-    if (q) {
-      const k = q.toLowerCase();
-      if (!r.filename.toLowerCase().includes(k) && !r.user_name.includes(q) && !r.id.includes(q)) {
-        return false;
-      }
-    }
-    return true;
-  });
+  const exportHref = `/api/admin/runlogs/export?${qs.toString()}`;
 
   return (
     <div className="page">
@@ -158,9 +196,9 @@ export function RunLogsTable({ initial }: Props) {
           <p className="page-sub" style={{ color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 11.5 }}>所有检测记录 · 排查失败 · 追踪异常 · 分析趋势</p>
         </div>
         <div className="flex gap8">
-          <button className="at-btn btn" type="button" onClick={() => exportCsv(filtered)}>
+          <a className="at-btn btn" href={exportHref}>
             导出 CSV
-          </button>
+          </a>
         </div>
       </div>
 
@@ -302,7 +340,7 @@ export function RunLogsTable({ initial }: Props) {
           ))}
         </div>
         <span className="spacer" />
-        <span className="muted" style={{ fontSize: 11.5 }}>{filtered.length} / {counts.all}</span>
+        <span className="muted" style={{ fontSize: 11.5 }}>{rows.length} / {total}</span>
       </div>
 
       {/* table */}
@@ -321,10 +359,10 @@ export function RunLogsTable({ initial }: Props) {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((r) => (
+            {rows.map((r) => (
               <RunRowView key={r.id} run={r} />
             ))}
-            {filtered.length === 0 && (
+            {rows.length === 0 && (
               <tr>
                 <td colSpan={8} style={{ textAlign: "center", color: "var(--ink-3)", padding: "32px 8px" }}>
                   没有符合筛选条件的检测记录。
@@ -335,13 +373,27 @@ export function RunLogsTable({ initial }: Props) {
         </table>
         <div className="tbl-foot">
           <span>
-            共 <b className="tnum">{filtered.length}</b> 条 · 失败{" "}
+            共 <b className="tnum">{total}</b> 条 · 失败{" "}
             <b className="tnum" style={{ color: "var(--terra)" }}>{counts.failed}</b>
           </span>
           <span className="right">
-            <button className="pg x" type="button">‹</button>
-            <button className="pg on" type="button">1</button>
-            <button className="pg x" type="button">›</button>
+            <button
+              className="pg x"
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              ‹
+            </button>
+            <button className="pg on" type="button">{page}</button>
+            <button
+              className="pg x"
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              ›
+            </button>
           </span>
         </div>
       </div>
@@ -349,7 +401,7 @@ export function RunLogsTable({ initial }: Props) {
       <div className="muted" style={{ fontSize: 11.5, marginTop: 14, lineHeight: 1.7 }}>
         · 点击任意行查看检测详情和 AI 通话记录。<br />
         · 失败行已经按检测项自检阶段定位错误,详情页可看到完整 AI 通话记录。<br />
-        · "导出 CSV" 只导出当前筛选后的行({filtered.length} 条)。
+        · 「导出 CSV」按当前筛选条件从服务端导出(最多 5000 条)。
       </div>
     </div>
   );
@@ -471,38 +523,4 @@ function StatusBadge({ s }: { s: string }) {
       {STATUS_LBL[s] ?? s}
     </span>
   );
-}
-
-function exportCsv(rows: RunRow[]): void {
-  const header = ["id", "started_at", "completed_at", "user", "email", "filename", "status", "high", "mid", "low", "llm_calls", "tokens_in", "tokens_out", "error", "version", "mode", "grade", "score"];
-  const lines = [header.join(",")];
-  for (const r of rows) {
-    lines.push([
-      r.id,
-      r.started_at ?? "",
-      r.completed_at ?? "",
-      r.user_name,
-      r.user_email,
-      `"${r.filename.replace(/"/g, '""')}"`,
-      r.status,
-      r.high_count ?? "",
-      r.mid_count ?? "",
-      r.low_count ?? "",
-      r.llm_calls ?? "",
-      r.tokens_input ?? "",
-      r.tokens_output ?? "",
-      `"${(r.error_message ?? "").replace(/"/g, '""')}"`,
-      r.version_number ?? "",
-      r.verification_report ? "verification" : "baseline",
-      r.grade ?? "",
-      r.score ?? "",
-    ].join(","));
-  }
-  const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `runlogs-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
 }

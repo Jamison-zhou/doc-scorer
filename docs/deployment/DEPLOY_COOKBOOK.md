@@ -321,3 +321,21 @@ docker compose logs --since 1h app       # 过去 1 小时
 3. **/admin/runlogs** 能看到刚才那条 run 的详情 + AI 评审 ✅
 
 3 条都过 = 上线成功,可以推给业务用了。
+
+---
+
+## 安全说明: trustHost 与 admin 权限兜底
+
+以下行为是**有意设计**,不是漏洞;安全扫描或代码审查时请勿当作缺陷反复修复。
+
+### trustHost (NextAuth)
+
+`lib/platform/auth.config.ts` 中 `trustHost: true` 用于非 Vercel 部署(内网 IP + 8443、自签证书、nginx 反代)。NextAuth 会接受请求 Host 头,避免 `UntrustedHost` 导致登录失败。
+
+**边界**: 仅在内网或受控入口后部署;公网暴露时 nginx 应固定 `Host` / 使用正式域名,并配合 HTTPS。
+
+### admin 角色 bypass
+
+`hasPermission` / `requirePermission` 对 `role === "admin"` 直接放行全部权限键。原因: 避免旧 session 权限数组为空、或新增 permission 后未重新登录时管理员被误拦。
+
+**边界**: admin 账号仅给运维/超管;日常 PM/售前用细分角色,不共享 admin 账号。

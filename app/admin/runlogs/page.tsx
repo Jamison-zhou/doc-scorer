@@ -1,14 +1,7 @@
 /**
  * /admin/runlogs —— P-3 运行日志列表 (Server Component, P4 Phase 2)
  *
- * 设计基线:Claude design handoff 的 P-3。
- * 顶部 collapsible 30 天统计 + filter-bar + 表格。
- *
- * 性能优化 (Phase 2 后):
- *   - SSR 仅拉表格行 (最近 50 条) → 第一屏快
- *   - 30 天聚合统计 (P50/P95/P99/total/failRate/llm tokens) 由
- *     RunLogsTable 通过 SWR 拉 /api/admin/runlogs/stats (60s cache)
- *   - revalidate 30s (操作敏感度低)
+ * SSR 拉第一页 (20 条) + total/counts; 筛选与翻页由 RunLogsTable SWR 拉 /api/admin/runlogs。
  */
 
 import { auth } from "@/lib/platform/auth";
@@ -17,26 +10,35 @@ import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
 import { RunLogsTable } from "@/components/admin/RunLogsTable";
 import type { Session } from "next-auth";
+import { buildRunlogsWhere, countRunlogsByStatus } from "@/lib/platform/runlogsQuery";
 
 export const revalidate = 30;
+
+const PAGE_SIZE = 20;
 
 export default async function RunLogsPage() {
   const session = (await auth()) as Session | null;
   if (!session?.user) redirect("/login");
   if (!hasPermission(session, "module:runlogs")) redirect("/");
-  // 拉最近 50 条 + 关联 user + file (够 1 屏 + 滚动)
-  const runs = await db.detectionRun.findMany({
-    orderBy: { started_at: "desc" },
-    take: 50,
-    include: {
-      user: { select: { id: true, name: true, email: true } },
-      file: { select: { id: true, filename: true } },
-    },
-    // 版本号 / 模式 / 评分字段
-    // (select 不能与 include 同用 — 直接访问 r.xxx 即可)
-  });
 
-  // 序列化(Date → string)给 client
+  const baseWhere = buildRunlogsWhere(
+    { status: "all", userId: "all", q: "", dateFrom: null, dateTo: null },
+    { includeStatus: false },
+  );
+
+  const [runs, total, counts] = await Promise.all([
+    db.detectionRun.findMany({
+      orderBy: { started_at: "desc" },
+      take: PAGE_SIZE,
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        file: { select: { id: true, filename: true } },
+      },
+    }),
+    db.detectionRun.count(),
+    countRunlogsByStatus(baseWhere, (args) => db.detectionRun.count(args)),
+  ]);
+
   const initial = runs.map((r) => ({
     id: r.id,
     started_at: r.started_at?.toISOString() ?? null,
@@ -53,12 +55,13 @@ export default async function RunLogsPage() {
     tokens_input: r.total_tokens_input,
     tokens_output: r.total_tokens_output,
     error_message: r.error_message,
-    // 版本号 / 模式 / 评分 — 同步主页历史列表角标
     version_number: r.version_number,
-    verification_report: r.verification_report ? true : false, // 仅传布尔，不序列化大 JSON
+    verification_report: r.verification_report ? true : false,
     score: r.score,
     grade: r.grade,
   }));
 
-  return <RunLogsTable initial={initial} />;
+  return (
+    <RunLogsTable initial={initial} initialTotal={total} initialCounts={counts} />
+  );
 }

@@ -29,7 +29,7 @@
 - **认证**：NextAuth v5 (Credentials provider · bcrypt 12 rounds · JWT session)
 - **LLM**：OpenAI 兼容协议（Xiaomi MiMo / Moonshot Kimi）+ Anthropic 协议
 - **文档解析**：mammoth (docx) · pdf-parse (pdf)
-- **测试**：vitest 4 (47 文件 / 524 用例 / 0 fail)
+- **测试**：vitest 4 (47 文件 / 526 用例 / 0 fail)
 - **部署**：Docker + nginx + 单机 docker-compose
 
 ---
@@ -84,7 +84,7 @@ npm run dev
 ## 测试
 
 ```bash
-npm test                                                      # 全套：47 文件 / 524 用例（mock LLM）
+npm test                                                      # 全套：47 文件 / 526 用例（mock LLM）
 
 # 真实 LLM 回归（消耗 token，慎跑）
 node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runRegression.ts

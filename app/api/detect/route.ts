@@ -15,10 +15,8 @@
  *      - mime / 扩展名:docx whitelist(spec §1.1 当前阶段 docx-only)
  *      - size ≤ MAX_UPLOAD_BYTES(env,默认 10 MB)
  *   4. 生成 fileId(crypto.randomUUID 去 dash)→ storage.save(用户隔离子目录)
- *   5. 顺序写 DB:UploadedFile.create → DetectionRun.create(status="queued")
- *      - 不用 prisma transaction:storage 不在 DB 事务里,单独的 transaction 反而
- *        制造"DB 提交了但 storage 失败"的反向问题。改为"先 storage 后 DB,先 file 后
- *        run",任一失败已写的部分由后台 GC(P5)清理。
+ *   5. storage 成功后,在 advisory lock 事务内:assertDailyQuotaInTx → UploadedFile.create
+ *      → DetectionRun.create(status="queued") — 防 TOCTOU 配额竞态;storage 仍在事务外。
  *   6. queue.enqueue:走 ensureQueue() 单例(instrumentation.ts 启动时已 bootstrap)
  *   7. 返回 201 Created + { runId, status, uploadedAt }
  *
@@ -33,9 +31,8 @@
  *
  * 设计要点
  * --------
- * - **不**做 prisma.$transaction:storage IO 与 DB IO 跨越事务边界。改为顺序最小回滚——
- *   storage 失败前 DB 一行不写;UploadedFile 写入后 DetectionRun 失败,留下"无 run
- *   的 file"是合法状态(用户 retry 可复用)。
+ * - storage 在事务外、DB 在 $transaction 内(含 pg_advisory_xact_lock 配额复核)。
+ *   storage 失败前 DB 一行不写;事务内 file+run 原子落库;配额拒绝则删已写 storage。
  * - 入队前如果 DB 写成功但 enqueue 失败:状态仍是 queued,instrumentation bootstrap
  *   下次进程启动会扫到并补入队(spec §1.3 重启恢复)。所以 enqueue 失败也不回滚 DB,
  *   返 500 INTERNAL_ERROR 让客户端 retry 即可。

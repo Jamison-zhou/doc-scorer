@@ -1,10 +1,8 @@
 /**
  * /history —— 业务端"我的检测历史"独立页 (Wave 2A Atelier 化)
  *
- * 主页下半的 HistoryList 只显示最近 10 条;/history 显示最近 100 条
- * + 按状态 filter (在 client component 里做)。
- *
- * 数据形态跟 page.tsx loadRecentRuns 一致,复用 HistoryRun 类型 + HistoryList。
+ * 主页下半的 HistoryList 只显示最近 10 条;/history 显示最近 100 条。
+ * 状态统计为只读汇总,暂不支持按状态筛选(后续可接 URL + 查询)。
  */
 
 import { redirect } from "next/navigation";
@@ -187,7 +185,7 @@ export default async function HistoryPage() {
           </section>
         )}
 
-        {/* stats bar */}
+        {/* stats bar — 只读汇总,非可点筛选 */}
         <div
           style={{
             display: "flex",
@@ -198,43 +196,81 @@ export default async function HistoryPage() {
           }}
         >
           <span
-            className="at-btn at-btn-active"
-            style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+            className="mono"
+            style={{
+              padding: "6px 12px",
+              fontSize: 12,
+              borderRadius: 6,
+              background: "var(--paper-2)",
+              border: "1px solid var(--line)",
+              color: "var(--ink-2)",
+            }}
           >
             全部 {runs.length}
           </span>
           {(counts.completed ?? 0) > 0 && (
             <span
-              className="at-btn"
-              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+              className="mono"
+              style={{
+                padding: "6px 12px",
+                fontSize: 12,
+                borderRadius: 6,
+                background: "var(--paper-2)",
+                border: "1px solid var(--line)",
+                color: "var(--ink-3)",
+              }}
             >
               已完成 {counts.completed}
             </span>
           )}
           {(counts.running ?? 0) > 0 && (
             <span
-              className="at-btn"
-              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+              className="mono"
+              style={{
+                padding: "6px 12px",
+                fontSize: 12,
+                borderRadius: 6,
+                background: "var(--paper-2)",
+                border: "1px solid var(--line)",
+                color: "var(--ink-3)",
+              }}
             >
               进行中 {counts.running}
             </span>
           )}
           {(counts.queued ?? 0) > 0 && (
             <span
-              className="at-btn"
-              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+              className="mono"
+              style={{
+                padding: "6px 12px",
+                fontSize: 12,
+                borderRadius: 6,
+                background: "var(--paper-2)",
+                border: "1px solid var(--line)",
+                color: "var(--ink-3)",
+              }}
             >
               排队中 {counts.queued}
             </span>
           )}
           {(counts.failed ?? 0) > 0 && (
             <span
-              className="at-btn"
-              style={{ padding: "8px 16px", fontSize: 12.5, pointerEvents: "none" }}
+              className="mono"
+              style={{
+                padding: "6px 12px",
+                fontSize: 12,
+                borderRadius: 6,
+                background: "var(--paper-2)",
+                border: "1px solid var(--line)",
+                color: "var(--ink-3)",
+              }}
             >
               失败 {counts.failed}
             </span>
           )}
+          <span style={{ fontSize: 11.5, color: "var(--ink-4)" }}>
+            状态筛选即将支持
+          </span>
           <div style={{ flex: 1 }} />
           <Link href="/" className="at-btn at-btn-solid" style={{ fontSize: 12.5 }}>
             + 新建检测 <span className="at-btn-arrow">→</span>

@@ -5,7 +5,7 @@
  *
  * 240px 宽,4 分组(概览 / 运营 / 调优 / P5),用 usePathname 判 active。
  * 每项可有 icon + label + 数字角标 (n) 或 P5 标签。
- * 底部 footer 显示 "api 正常 · HH:MM" 系统状态指示。
+ * 底部 footer 显示 /api/health 轮询结果 + 本地时间。
  *
  * 角标:用 SWR 异步拉 /api/admin/sidebar-counts (60s cache),
  * 不阻塞 layout 出第一屏。
@@ -224,8 +224,10 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
 }
 
 function SystemStatus() {
-  // 客户端渲染时间戳避免 hydration mismatch
   const [time, setTime] = React.useState<string>("--:--");
+  const [label, setLabel] = React.useState("检测中…");
+  const [dotColor, setDotColor] = React.useState("var(--ink-4)");
+
   React.useEffect(() => {
     const fmt = () => {
       const d = new Date();
@@ -237,11 +239,58 @@ function SystemStatus() {
     const t = setInterval(fmt, 30_000);
     return () => clearInterval(t);
   }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/health", { cache: "no-store" });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          db?: string;
+          queue?: { active?: number; pending?: number } | null;
+        };
+        if (cancelled) return;
+        if (data.db !== "ok") {
+          setLabel("数据库离线");
+          setDotColor("var(--high)");
+          return;
+        }
+        const busy =
+          data.queue != null &&
+          ((data.queue.active ?? 0) > 0 || (data.queue.pending ?? 0) > 0);
+        if (busy) {
+          setLabel("检测中");
+          setDotColor("var(--warn)");
+          return;
+        }
+        if (data.ok) {
+          setLabel("服务正常");
+          setDotColor("var(--ok)");
+          return;
+        }
+        setLabel("服务异常");
+        setDotColor("var(--high)");
+      } catch {
+        if (!cancelled) {
+          setLabel("服务异常");
+          setDotColor("var(--high)");
+        }
+      }
+    };
+    void poll();
+    const t = setInterval(poll, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, []);
+
   return (
     <div className="sb-foot" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
       <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span className="dot" />
-        <span>服务正常 · {time}</span>
+        <span className="dot" style={{ background: dotColor }} />
+        <span>{label} · {time}</span>
       </span>
       <Link
         href="/about"

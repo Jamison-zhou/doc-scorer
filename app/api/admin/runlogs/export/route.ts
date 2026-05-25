@@ -1,11 +1,12 @@
 /**
  * GET /api/admin/runlogs/export — 导出 detection run CSV (P5)
- * 上限 5000 条,按 started_at desc。
+ * 上限 5000 条,按 started_at desc;支持与列表相同的筛选参数。
  */
 
 import { type NextRequest } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import { parseRunlogsListParams, buildRunlogsWhere } from "@/lib/platform/runlogsQuery";
 
 const MAX = 5000;
 
@@ -18,11 +19,15 @@ function csvEscape(v: unknown): string {
   return s;
 }
 
-export async function GET(_req: NextRequest): Promise<Response> {
+export async function GET(req: NextRequest): Promise<Response> {
   const a = await requirePermission("action:runlog_export");
   if (!a.ok) return a.response;
 
+  const params = parseRunlogsListParams(new URL(req.url));
+  const where = buildRunlogsWhere(params);
+
   const items = await db.detectionRun.findMany({
+    where,
     orderBy: { started_at: "desc" },
     take: MAX,
     select: {
