@@ -45,14 +45,16 @@ export default async function RunDetailPage({ params }: PageProps) {
   });
   if (!run) notFound();
 
-  // Y4: trace 列表 take=50。RunDetailTraces 组件当前直接渲染 user_prompt（body 区）
-  // 并在展开时显示 response，因此必须拉 prompt body 字段。
-  // 按需拉优化留作后续 backlog（需把 RunDetailTraces 改为点击后按 trace.id 异步拉详情）。
-  const traces = await db.lLMCallTrace.findMany({
-    where: { run_id: id },
-    orderBy: { called_at: "asc" },
-    take: 50,
-  });
+  // trace 列表 take=200。RunDetailTraces 直接渲染 user_prompt/response,需拉 body 字段。
+  const TRACE_TAKE = 200;
+  const [traces, traceTotal] = await Promise.all([
+    db.lLMCallTrace.findMany({
+      where: { run_id: id },
+      orderBy: { called_at: "asc" },
+      take: TRACE_TAKE,
+    }),
+    db.lLMCallTrace.count({ where: { run_id: id } }),
+  ]);
 
   const report = (run.detection_report as DetectionReport | null) ?? null;
   const elapsedMs = run.completed_at && run.started_at
@@ -202,6 +204,7 @@ export default async function RunDetailPage({ params }: PageProps) {
               user_prompt: t.user_prompt,
               response: t.response,
             }))}
+            totalTraces={traceTotal}
           />
         </div>
       </div>

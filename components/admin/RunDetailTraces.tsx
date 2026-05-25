@@ -26,12 +26,15 @@ interface Trace {
 
 interface Props {
   traces: Trace[];
+  /** 数据库 trace 总数,超过 traces.length 时显示截断提示 */
+  totalTraces?: number;
 }
 
-export function RunDetailTraces({ traces }: Props) {
+export function RunDetailTraces({ traces, totalTraces }: Props) {
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
   const totalIn = traces.reduce((s, t) => s + t.tokens_input, 0);
   const totalOut = traces.reduce((s, t) => s + t.tokens_output, 0);
+  const truncated = totalTraces != null && totalTraces > traces.length;
 
   return (
     <>
@@ -91,6 +94,12 @@ export function RunDetailTraces({ traces }: Props) {
             onToggle={() => setExpanded((s) => ({ ...s, [t.id]: !s[t.id] }))}
           />
         ))
+      )}
+
+      {truncated && (
+        <p className="mono" style={{ fontSize: 11, color: "var(--ink-4)", marginTop: 10, lineHeight: 1.5 }}>
+          仅显示最早 {traces.length} 条 AI 调用 (共 {totalTraces} 条)。如需完整 trace 请联系研发导出。
+        </p>
       )}
     </>
   );

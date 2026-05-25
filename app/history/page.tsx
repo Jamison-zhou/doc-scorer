@@ -2,16 +2,18 @@
  * /history —— 业务端"我的检测历史"独立页 (Wave 2A Atelier 化)
  *
  * 主页下半的 HistoryList 只显示最近 10 条;/history 显示最近 100 条。
- * 状态统计为只读汇总,暂不支持按状态筛选(后续可接 URL + 查询)。
+ * 状态统计 badge 可点击筛选 (客户端,同步 ?status= URL)。
  */
 
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { Sprig } from "@/components/ui/Sprig";
-import { HistoryList, type HistoryRun } from "../HistoryList";
+import { HistoryArchivePanel } from "@/components/business/HistoryArchivePanel";
+import { type HistoryRun } from "../HistoryList";
 import { historyRunSelect, mapRunToHistoryRun } from "@/lib/platform/historyMapper";
 
 export const metadata = {
@@ -39,17 +41,8 @@ export default async function HistoryPage() {
     db.user.findUnique({ where: { id: session.user.id }, select: { avatar_url: true } }),
   ]);
 
-  // 简单的状态聚合(展示在副标题)
-  const counts = runs.reduce(
-    (c, r) => {
-      c[r.status] = (c[r.status] ?? 0) + 1;
-      return c;
-    },
-    {} as Record<string, number>,
-  );
-
-  // 最新一篇 spotlight (completed only)
   const latestCompleted = runs.find((r) => r.status === "completed");
+  const atCap = runs.length === 100;
 
   return (
     <>
@@ -61,19 +54,16 @@ export default async function HistoryPage() {
       />
       <main>
         <div style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 32px 80px" }}>
-        {/* eyebrow */}
         <div className="at-eyebrow" style={{ marginBottom: 0 }}>
           <span className="at-eyebrow-rule" />
           <span>ARCHIVE &middot; 档案室</span>
         </div>
 
-        {/* display heading */}
         <h1 className="at-h1" style={{ marginBottom: 28 }}>
           <em className="italic">过往的稿子,</em><br />
           都摆在这儿。
         </h1>
 
-        {/* spotlight: 最新一篇 */}
         {latestCompleted && (
           <section
             className="at-card at-card-warm"
@@ -185,113 +175,9 @@ export default async function HistoryPage() {
           </section>
         )}
 
-        {/* stats bar — 只读汇总,非可点筛选 */}
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            alignItems: "center",
-            marginBottom: 22,
-            flexWrap: "wrap",
-          }}
-        >
-          <span
-            className="mono"
-            style={{
-              padding: "6px 12px",
-              fontSize: 12,
-              borderRadius: 6,
-              background: "var(--paper-2)",
-              border: "1px solid var(--line)",
-              color: "var(--ink-2)",
-            }}
-          >
-            全部 {runs.length}
-          </span>
-          {(counts.completed ?? 0) > 0 && (
-            <span
-              className="mono"
-              style={{
-                padding: "6px 12px",
-                fontSize: 12,
-                borderRadius: 6,
-                background: "var(--paper-2)",
-                border: "1px solid var(--line)",
-                color: "var(--ink-3)",
-              }}
-            >
-              已完成 {counts.completed}
-            </span>
-          )}
-          {(counts.running ?? 0) > 0 && (
-            <span
-              className="mono"
-              style={{
-                padding: "6px 12px",
-                fontSize: 12,
-                borderRadius: 6,
-                background: "var(--paper-2)",
-                border: "1px solid var(--line)",
-                color: "var(--ink-3)",
-              }}
-            >
-              进行中 {counts.running}
-            </span>
-          )}
-          {(counts.queued ?? 0) > 0 && (
-            <span
-              className="mono"
-              style={{
-                padding: "6px 12px",
-                fontSize: 12,
-                borderRadius: 6,
-                background: "var(--paper-2)",
-                border: "1px solid var(--line)",
-                color: "var(--ink-3)",
-              }}
-            >
-              排队中 {counts.queued}
-            </span>
-          )}
-          {(counts.failed ?? 0) > 0 && (
-            <span
-              className="mono"
-              style={{
-                padding: "6px 12px",
-                fontSize: 12,
-                borderRadius: 6,
-                background: "var(--paper-2)",
-                border: "1px solid var(--line)",
-                color: "var(--ink-3)",
-              }}
-            >
-              失败 {counts.failed}
-            </span>
-          )}
-          <span style={{ fontSize: 11.5, color: "var(--ink-4)" }}>
-            状态筛选即将支持
-          </span>
-          <div style={{ flex: 1 }} />
-          <Link href="/" className="at-btn at-btn-solid" style={{ fontSize: 12.5 }}>
-            + 新建检测 <span className="at-btn-arrow">→</span>
-          </Link>
-        </div>
-
-        {/* breadcrumb + caption */}
-        <div style={{ marginBottom: 16 }}>
-          <div className="mono" style={{ fontSize: 11.5, marginBottom: 6, color: "var(--ink-3)" }}>
-            <Link href="/" style={{ color: "var(--ink-3)" }}>主页</Link>
-            <span style={{ margin: "0 6px", color: "var(--ink-4)" }}>/</span>
-            <span style={{ color: "var(--ink-2)" }}>我的历史</span>
-          </div>
-          {runs.length === 100 && (
-            <p style={{ fontSize: 11.5, color: "var(--ink-4)", margin: 0 }}>
-              仅显示最近 100 条 · 更早记录可联系管理员
-            </p>
-          )}
-        </div>
-
-        <HistoryList runs={runs} />
+        <Suspense fallback={null}>
+          <HistoryArchivePanel runs={runs} atCap={atCap} />
+        </Suspense>
 
         </div>
       </main>

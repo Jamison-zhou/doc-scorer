@@ -41,6 +41,10 @@ interface Props {
   runs: HistoryRun[];
   /** SSR 初始 runs (props.runs 同步给 SWR initialData) */
   limit?: number;
+  /** 客户端按状态筛选 (/history) */
+  statusFilter?: Status;
+  /** 筛选后无结果时的提示 */
+  emptyFilterLabel?: string;
 }
 
 const STATUS_LBL: Record<Status, string> = {
@@ -152,13 +156,14 @@ function fmtRelative(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-export function HistoryList({ runs: initial, limit = 100 }: Props) {
+export function HistoryList({ runs: initial, limit = 100, statusFilter, emptyFilterLabel }: Props) {
   const { data, mutate } = useSWR<{ runs: HistoryRun[] }>(
     `/api/history?limit=${limit}`,
     swrFetcher,
     { fallbackData: { runs: initial }, revalidateOnFocus: false },
   );
-  const runs = data?.runs ?? initial;
+  const allRuns = data?.runs ?? initial;
+  const runs = statusFilter ? allRuns.filter((r) => r.status === statusFilter) : allRuns;
 
   // P5 Phase A / #21: 拉当前用户的 case 列表 → 按 runId 索引,在行尾显示 chip
   // cursor pagination: 默认 20 条,"加载更多" 追加
@@ -247,10 +252,10 @@ export function HistoryList({ runs: initial, limit = 100 }: Props) {
             margin: "0 0 8px",
           }}
         >
-          还没有稿子。
+          {emptyFilterLabel ?? "还没有稿子。"}
         </p>
         <p style={{ fontSize: 12.5, color: "var(--ink-4)", margin: 0 }}>
-          上传第一份 .docx 文档开始检测
+          {emptyFilterLabel ? "试试切换其他状态标签" : "上传第一份 .docx 文档开始检测"}
         </p>
       </div>
     );

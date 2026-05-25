@@ -13,7 +13,7 @@
  *   - 底部 footnote:3 行帮助文字
  *
  * 数据流:
- *   - SWR `/api/admin/users` + initial = SSR 数据
+ *   - SWR `/api/admin/users` + initial = SSR 全量数据 (API 不分页,预期 < 200 用户)
  *   - 每次操作后 mutate() 重拉
  *   - SELF_GUARD 服务端二次校验,前端只是 UX
  */

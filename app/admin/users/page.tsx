@@ -1,6 +1,7 @@
 /**
  * /admin/users —— M0 用户管理列表 (P4 Phase 2 加 D 聚合)
  *
+ * 列表为全量加载 (无服务端分页); UserTable 底部 footnote 已标注。
  * D 加聚合:每个 user 顺手聚合 30 天 run 数 + 最近 1 次 run 时间。
  * 从 UserTable 内部 cell-name 的 small 行展示(不加新列,不破坏宽度)。
  */
