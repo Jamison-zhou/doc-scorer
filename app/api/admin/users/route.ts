@@ -29,6 +29,8 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { requirePermission } from "@/lib/platform/permissions";
+import { BCRYPT_ROUNDS } from "@/lib/platform/auth";
+import { optionalPasswordSchema } from "@/lib/platform/passwordSchema";
 import { db } from "@/lib/platform/db";
 
 // 当前可创建的 4 个活跃角色 (legacy product/product_new/region_pm/standards_pm 已合并到 pm)
@@ -44,7 +46,7 @@ const createSchema = z.object({
   role: z.enum(ROLES).default("presales"),
   // null = 无上限 (admin/director/pm 默认); 售前默认 20
   daily_quota: z.number().int().min(0).nullable().optional(),
-  password: z.string().min(6).optional(),
+  password: optionalPasswordSchema,
 });
 
 export async function GET() {
@@ -94,7 +96,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const initial = password ?? generateInitialPassword();
-  const password_hash = await bcrypt.hash(initial, 10);
+  const password_hash = await bcrypt.hash(initial, BCRYPT_ROUNDS);
   // 配额规则: 显式传入用传入值; 未传 → presales=20, 其他=null (无上限)
   const finalQuota: number | null = daily_quota === undefined
     ? (role === "presales" ? 20 : null)

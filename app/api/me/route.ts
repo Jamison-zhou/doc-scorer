@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/platform/auth";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
+import { quotaRemainingValue } from "@/lib/platform/quotaDisplay";
 import { db } from "@/lib/platform/db";
 
 export async function GET(): Promise<Response> {
@@ -63,8 +64,8 @@ export async function GET(): Promise<Response> {
     role: user.role,
     quota: {
       used: quota.used,
-      limit: quota.limit,
-      remaining: Math.max(0, quota.limit - quota.used),
+      limit: Number.isFinite(quota.limit) ? quota.limit : null,
+      remaining: quotaRemainingValue(quota.used, quota.limit),
       resetAt: quota.resetAt.toISOString(),
     },
     patterns,

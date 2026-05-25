@@ -17,7 +17,18 @@ export async function GET(req: Request): Promise<Response> {
   if (!a.ok) return a.response;
 
   const url = new URL(req.url);
-  const limit = Math.min(Number(url.searchParams.get("limit") ?? "100"), 100);
+  const rawLimit = url.searchParams.get("limit");
+  let limit = 100;
+  if (rawLimit !== null && rawLimit !== "") {
+    const n = Number.parseInt(rawLimit, 10);
+    if (!Number.isFinite(n) || n < 1) {
+      return NextResponse.json(
+        { error: "INVALID_INPUT", message: "limit 必须是正整数" },
+        { status: 400 },
+      );
+    }
+    limit = Math.min(n, 100);
+  }
 
   const runs = await db.detectionRun.findMany({
     where: { user_id: a.session.user.id, file: { deleted_at: null } },

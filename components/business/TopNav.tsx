@@ -20,7 +20,7 @@ import { AnimatedSparkle } from "@/components/ui/AnimatedSparkle";
 interface QuotaInfo {
   used: number;
   limit: number;
-  remaining: number;
+  remaining: number | null;
 }
 
 interface Props {
@@ -135,13 +135,13 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
               padding: "6px 12px",
               borderRadius: 999,
               border: "1px solid",
-              borderColor: quota.remaining <= 5 ? "var(--terra)" : "var(--line)",
-              color: quota.remaining <= 5 ? "var(--terra)" : "var(--ink-2)",
-              background: quota.remaining <= 5 ? "var(--terra-soft)" : "oklch(1 0 0 / 0.6)",
+              borderColor: quota.remaining != null && quota.remaining <= 5 ? "var(--terra)" : "var(--line)",
+              color: quota.remaining != null && quota.remaining <= 5 ? "var(--terra)" : "var(--ink-2)",
+              background: quota.remaining != null && quota.remaining <= 5 ? "var(--terra-soft)" : "oklch(1 0 0 / 0.6)",
               whiteSpace: "nowrap",
               letterSpacing: "0.04em",
             }}
-            title={`今日已用 ${quota.used}/${quota.limit},剩余 ${quota.remaining}`}
+            title={`今日已用 ${quota.used}/${quota.limit}${quota.remaining != null ? `,剩余 ${quota.remaining}` : ""}`}
           >
             今日 {quota.used} / {quota.limit}
           </span>

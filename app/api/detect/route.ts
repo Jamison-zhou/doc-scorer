@@ -54,7 +54,8 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { getStorage, FileTooLargeError } from "@/lib/platform/storage";
 import { ensureQueue } from "@/lib/platform/queueBootstrap";
-import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
+import { checkUserDailyQuota, assertDailyQuotaInTx } from "@/lib/platform/rateLimit";
+import { isDocxPkZip } from "@/lib/platform/docxValidation";
 import { notifyAdmin } from "@/lib/platform/notifier";
 
 /** docx-only 白名单(spec §1.1)。后续若放开 pdf/txt 在此增。 */
@@ -177,13 +178,7 @@ export async function POST(req: Request): Promise<Response> {
   const buf = Buffer.from(await file.arrayBuffer());
 
   // 防御深度:校验 PK zip 魔术头(docx 是 zip 容器),防客户端伪造 mime
-  // 合法头: PK\x03\x04 (正常 zip) | PK\x05\x06 (空 zip) | PK\x07\x08 (spanning zip)
-  const head = buf.subarray(0, 4);
-  const isPkZip =
-    head[0] === 0x50 && head[1] === 0x4b &&
-    (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07) &&
-    (head[3] === 0x04 || head[3] === 0x06 || head[3] === 0x08);
-  if (!isPkZip) {
+  if (!isDocxPkZip(buf)) {
     return NextResponse.json(
       {
         error: "INVALID_FILE",
@@ -225,31 +220,58 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  // 7. 顺序写 DB:UploadedFile → DetectionRun
+  // 7. 配额 + DB 写入同一 advisory lock 事务 (防 TOCTOU)
   let uploaded;
   let run;
   try {
-    uploaded = await db.uploadedFile.create({
-      data: {
-        id: fileId,
-        user_id: userId,
-        filename: file.name,
-        size: file.size,
-        mime_type: file.type || DOCX_MIME,
-        storage_path: storagePath,
-      },
+    const created = await db.$transaction(async (tx) => {
+      const quotaBlock = await assertDailyQuotaInTx(tx, userId);
+      if (quotaBlock) {
+        return { quotaBlock };
+      }
+      const fileRow = await tx.uploadedFile.create({
+        data: {
+          id: fileId,
+          user_id: userId,
+          filename: file.name,
+          size: file.size,
+          mime_type: file.type || DOCX_MIME,
+          storage_path: storagePath,
+        },
+      });
+      const runRow = await tx.detectionRun.create({
+        data: {
+          user_id: userId,
+          file_id: fileRow.id,
+          status: "queued",
+          ...(explicitPrevRunId ? { prev_run_id: explicitPrevRunId } : {}),
+          ...(forceFullReview ? { force_full_review: true } : {}),
+        },
+      });
+      return { fileRow, runRow };
     });
-    run = await db.detectionRun.create({
-      data: {
-        user_id: userId,
-        file_id: uploaded.id,
-        status: "queued",
-        // 显式 prev_run_id 优先于 worker 的 filename 匹配 (用户改名/不同 file 也能串联)
-        ...(explicitPrevRunId ? { prev_run_id: explicitPrevRunId } : {}),
-        // force_full_review: 前端"重新评审"按钮触发，worker 读到后走 baseline 全文评审
-        ...(forceFullReview ? { force_full_review: true } : {}),
-      },
-    });
+
+    if ("quotaBlock" in created && created.quotaBlock) {
+      try {
+        await storage.delete(storagePath);
+      } catch {
+        // 配额拒绝后尽力删已写 storage
+      }
+      const q = created.quotaBlock;
+      return NextResponse.json(
+        {
+          error: "QUOTA_EXCEEDED",
+          message: "今日检测次数已达上限",
+          used: q.used,
+          limit: q.limit,
+          resetAt: q.resetAt.toISOString(),
+        },
+        { status: 429 },
+      );
+    }
+
+    uploaded = created.fileRow!;
+    run = created.runRow!;
   } catch (e) {
     await notifyAdmin("error", "db create failed in /api/detect", {
       userId,

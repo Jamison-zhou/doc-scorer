@@ -266,7 +266,7 @@ export async function runD0HolisticReview(
     typeof result.json !== "object" ||
     !Array.isArray((result.json as HolisticReviewReport).themes)
   ) {
-    return null;
+    throw new Error("D0_HOLISTIC_INVALID_JSON: LLM 返回非法 JSON 或缺少 themes");
   }
   const report = result.json;
   // LLM 输出 score 则派生 grade

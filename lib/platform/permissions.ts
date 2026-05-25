@@ -20,6 +20,9 @@ import { NextResponse } from "next/server";
 import type { Session } from "next-auth";
 import { auth } from "./auth";
 import type { Role } from "@/lib/generated/prisma";
+import { headers } from "next/headers";
+import { getToken } from "next-auth/jwt";
+import { isSessionForceLoggedOut } from "./forceLogout";
 
 // =================================================================== //
 // Permission key 常量
@@ -40,6 +43,7 @@ export const MODULE_PERMISSIONS = {
   maintenance: "module:maintenance", // 数据维护
   settings: "module:settings", // 系统设置 (含 .env / DB 关键配置, 仅 admin)
   conversions: "module:conversions", // 需求转换 (从 0-issue run 转 B 级需求清单)
+  ops: "module:ops", // 运维 / 内部工具入口
 } as const;
 
 /** 操作权限 — 控制能改 / 能删 / 能导出 */
@@ -182,6 +186,37 @@ export async function requirePermission(
         { status: 401 },
       ),
     };
+  }
+  const uid = (session.user as { id?: string }).id;
+  if (uid) {
+    const secret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
+    if (secret) {
+      let h: Awaited<ReturnType<typeof headers>> | undefined;
+      try {
+        h = await headers();
+      } catch {
+        // 单测 / 无 request scope 时跳过 force_logout 校验
+      }
+      if (h) {
+        const token = await getToken({
+          req: { headers: h } as Parameters<typeof getToken>[0]["req"],
+          secret,
+          secureCookie: process.env.NODE_ENV === "production",
+        });
+        if (
+          typeof token?.iat === "number" &&
+          (await isSessionForceLoggedOut(uid, token.iat))
+        ) {
+          return {
+            ok: false,
+            response: NextResponse.json(
+              { error: "SESSION_EXPIRED", message: "会话已失效,请重新登录" },
+              { status: 401 },
+            ),
+          };
+        }
+      }
+    }
   }
   const role = (session.user as { role?: Role }).role;
   if (!role) {

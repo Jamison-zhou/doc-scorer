@@ -28,6 +28,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/platform/db";
 import { BCRYPT_ROUNDS } from "@/lib/platform/auth";
+import { passwordSchema } from "@/lib/platform/passwordSchema";
 import { checkRateLimit } from "@/lib/platform/rateLimitMiddleware";
 
 // 中国大陆手机号正则(简化版,11 位 1 开头)
@@ -37,10 +38,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
 const registerSchema = z
   .object({
     account: z.string().min(1, "账号不能为空"),
-    password: z
-      .string()
-      .min(8, "密码至少 8 位且含字母+数字")
-      .regex(/(?=.*[A-Za-z])(?=.*\d)/, "密码至少 8 位且含字母+数字"),
+    password: passwordSchema,
     department: z.string().min(1, "请选择部门"),
     name: z.string().min(1, "请输入姓名").max(20, "姓名过长"),
   })

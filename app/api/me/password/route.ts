@@ -19,15 +19,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { requireUser, BCRYPT_ROUNDS } from "@/lib/platform/auth";
+import { passwordSchema } from "@/lib/platform/passwordSchema";
 import { db } from "@/lib/platform/db";
 
 const schema = z.object({
   oldPassword: z.string().min(1, "请输入旧密码"),
-  newPassword: z
-    .string()
-    .min(8, "密码至少 8 位且含字母+数字")
-    .max(128, "新密码过长")
-    .regex(/(?=.*[A-Za-z])(?=.*\d)/, "密码至少 8 位且含字母+数字"),
+  newPassword: passwordSchema,
 });
 
 export async function POST(req: NextRequest): Promise<Response> {

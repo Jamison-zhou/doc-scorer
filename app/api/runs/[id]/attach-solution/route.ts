@@ -32,6 +32,7 @@ import { randomUUID } from "node:crypto";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { getStorage, FileTooLargeError } from "@/lib/platform/storage";
+import { isDocxPkZip } from "@/lib/platform/docxValidation";
 import { notifyAdmin } from "@/lib/platform/notifier";
 
 const DOCX_MIME =
@@ -133,8 +134,14 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
     );
   }
 
-  // 3. 写 storage
+  // 3. 读 buffer + magic bytes 校验 + 写 storage
   const buf = Buffer.from(await file.arrayBuffer());
+  if (!isDocxPkZip(buf)) {
+    return NextResponse.json(
+      { error: "INVALID_FILE", message: "文件格式不是 docx (PK 头校验失败)" },
+      { status: 400 },
+    );
+  }
   const fileId = makeFileId();
   const storage = getStorage();
   let storagePath: string;

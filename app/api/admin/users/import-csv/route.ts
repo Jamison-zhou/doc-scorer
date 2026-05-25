@@ -20,6 +20,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { requirePermission } from "@/lib/platform/permissions";
+import { BCRYPT_ROUNDS } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { parseUserCsv, type CsvUserRow, type CsvLineError } from "@/lib/platform/csvParser";
 
@@ -100,7 +101,7 @@ async function upsertOne(row: CsvUserRow): Promise<boolean> {
     return false;
   }
   const tempPassword = randomPassword();
-  const password_hash = await bcrypt.hash(tempPassword, 10);
+  const password_hash = await bcrypt.hash(tempPassword, BCRYPT_ROUNDS);
   await db.user.create({
     data: {
       email: row.email,

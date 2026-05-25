@@ -14,6 +14,7 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
+import { quotaRemainingValue } from "@/lib/platform/quotaDisplay";
 
 export const metadata = {
   title: "帮助 · doc-scorer",
@@ -35,7 +36,7 @@ export default async function HelpPage() {
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
         userAvatarUrl={profile?.avatar_url}
-        quota={{ used: quota.used, limit: quota.limit, remaining: Math.max(0, quota.limit - quota.used) }}
+        quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemainingValue(quota.used, quota.limit) }}
       />
       <main>
         <div style={{ maxWidth: 880, margin: "0 auto", padding: "32px 24px 80px" }}>
@@ -160,7 +161,7 @@ export default async function HelpPage() {
             <p>系统对每个售前账号按日限额 (默认每日 20 次检测),顶部导航栏右上角的小标签会实时显示今日剩余次数。</p>
             <Figure src="/help-screenshots/help-06-me.png" alt="账号设置页 — 今日配额 + 我的用量统计" />
             <ul>
-              <li>跨日重置 (每日 00:00 清零)</li>
+              <li>跨日重置 (每日北京时间 00:00 清零)</li>
               <li>用完后当日不能再上传,提示"配额用尽"</li>
               <li>需要临时提额请联系管理员</li>
             </ul>

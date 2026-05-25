@@ -92,6 +92,8 @@ const ADMIN_PATH_PERMISSIONS: Array<{ prefix: string; permission: string }> = [
   { prefix: "/admin/maintenance", permission: "module:maintenance" },
   { prefix: "/admin/overview", permission: "module:overview" },
   { prefix: "/admin/standard-modules", permission: "module:standards" },
+  { prefix: "/admin/standards", permission: "module:standards" },
+  { prefix: "/admin/ops", permission: "module:ops" },
   { prefix: "/admin/settings", permission: "module:settings" },
   { prefix: "/admin/role-reference", permission: "module:users" },
   { prefix: "/admin/conversions", permission: "module:conversions" },
@@ -141,6 +143,25 @@ export async function middleware(req: NextRequest) {
     url.pathname = "/login";
     url.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(url);
+  }
+
+  // 3.2 force_logout_at: JWT.iat 早于 DB 写入时间则强制重登
+  if (session.user.id) {
+    try {
+      const checkUrl = new URL("/api/auth/force-logout-check", req.url);
+      const res = await fetch(checkUrl, {
+        headers: { cookie: req.headers.get("cookie") ?? "" },
+      });
+      if (res.status === 401) {
+        const url = req.nextUrl.clone();
+        url.pathname = "/login";
+        url.searchParams.set("callbackUrl", pathname);
+        url.searchParams.set("reason", "session_expired");
+        return NextResponse.redirect(url);
+      }
+    } catch {
+      // 检查失败不阻断 (降级为仅 API requireUser 兜底)
+    }
   }
 
   // 3.5 强制改密拦截 — password_must_change=true 时,只放行改密页和相关 API

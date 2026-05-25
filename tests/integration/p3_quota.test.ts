@@ -271,8 +271,8 @@ describe("P3 Task 17 — daily quota integration (真 DB)", () => {
     expect(r.resetAt.getTime()).toBeLessThanOrEqual(
       before.getTime() + 24 * 60 * 60 * 1000 + 1000,
     );
-    // 与 _internals.tomorrowUtcStart() 一致(同源)
-    const expected = _internals.tomorrowUtcStart();
+    // 与 _internals.tomorrowShStart() 一致(同源)
+    const expected = _internals.tomorrowShStart();
     expect(r.resetAt.getTime()).toBe(expected.getTime());
   });
 

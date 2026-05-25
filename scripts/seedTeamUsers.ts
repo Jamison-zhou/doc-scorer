@@ -5,7 +5,7 @@
  *
  * 规则:
  *   - 账号 = 中文姓名 (用 <姓名>@xnzn.local 作 email,EMAIL_RE 通过)
- *   - 初始密码 = Csai@123
+ *   - 初始密码见 DEFAULT_INITIAL_PASSWORD (dev 有 fallback, 见 .env.local.example)
  *   - password_must_change = true (首次登录强制改密)
  *   - role: 10 个产品 = pm; 1 个研发部总监 = director
  *   - daily_quota = null (无上限,因为他们都不是 presales)
@@ -31,7 +31,7 @@ const TEAM = [
   { name: "舒均坤", role: "director" },
 ] as const;
 
-const INITIAL_PASSWORD = "Csai@123";
+
 const EMAIL_DOMAIN = "@xnzn.local";
 
 async function main(): Promise<void> {
@@ -40,10 +40,13 @@ async function main(): Promise<void> {
 
   const { db } = await import("../lib/platform/db");
   const bcrypt = (await import("bcryptjs")).default;
+  const { BCRYPT_ROUNDS } = await import("../lib/platform/auth");
+  const { getDefaultInitialPassword } = await import("../lib/platform/defaultInitialPassword");
 
   console.log(`🌱 seeding ${TEAM.length} team users...`);
 
-  const password_hash = await bcrypt.hash(INITIAL_PASSWORD, 10);
+  const initialPassword = getDefaultInitialPassword();
+  const password_hash = await bcrypt.hash(initialPassword, BCRYPT_ROUNDS);
   let created = 0;
   let skipped = 0;
 
@@ -75,7 +78,7 @@ async function main(): Promise<void> {
 
   console.log("");
   console.log(`📊 完成: 新建 ${created} 个 / 跳过 ${skipped} 个`);
-  console.log(`📌 初始密码: ${INITIAL_PASSWORD}`);
+  console.log(`📌 初始密码: 见 DEFAULT_INITIAL_PASSWORD 环境变量 (dev 未设则用脚本 fallback)`);
   console.log(`📌 登录账号: <姓名>${EMAIL_DOMAIN} (例: 施新华${EMAIL_DOMAIN})`);
   console.log(`📌 首次登录强制改密 (password_must_change=true)`);
   console.log("");

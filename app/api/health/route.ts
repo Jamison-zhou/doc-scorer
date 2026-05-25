@@ -19,12 +19,12 @@ import { db } from "@/lib/platform/db";
  * 尝试 SELECT 1，返回 "ok" 或错误信息字符串。
  * 永不抛——健康检查端点本身必须总是能返回 HTTP 响应。
  */
-async function pingDb(): Promise<string> {
+async function pingDb(): Promise<"ok" | "error"> {
   try {
     await db.$queryRaw`SELECT 1`;
     return "ok";
-  } catch (e) {
-    return `error: ${(e as Error)?.message ?? String(e)}`;
+  } catch {
+    return "error";
   }
 }
 

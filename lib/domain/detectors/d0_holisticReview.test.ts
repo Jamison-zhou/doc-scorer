@@ -89,26 +89,28 @@ describe("runD0HolisticReview", () => {
     expect(llm.getCallCount()).toBe(0);
   });
 
-  it("LLM 返非 object / 缺 themes 数组 → 返 null,不抛", async () => {
+  it("LLM 返非 object / 缺 themes 数组 → throw", async () => {
     const llm = new MockLLMClient([
       {
         match: (o) => o.traceContext?.stage === "d0_holistic",
         respond: () => ({ text: "{}", json: { closing: "x" } }), // 缺 themes
       },
     ]);
-    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
-    expect(result).toBeNull();
+    await expect(runD0HolisticReview(longText, sampleIssues, "p", llm)).rejects.toThrow(
+      "D0_HOLISTIC_INVALID_JSON",
+    );
   });
 
-  it("LLM 返 themes 不是数组 → 返 null", async () => {
+  it("LLM 返 themes 不是数组 → throw", async () => {
     const llm = new MockLLMClient([
       {
         match: (o) => o.traceContext?.stage === "d0_holistic",
         respond: () => ({ text: "{}", json: { themes: "not an array" } }),
       },
     ]);
-    const result = await runD0HolisticReview(longText, sampleIssues, "p", llm);
-    expect(result).toBeNull();
+    await expect(runD0HolisticReview(longText, sampleIssues, "p", llm)).rejects.toThrow(
+      "D0_HOLISTIC_INVALID_JSON",
+    );
   });
 
   it("LLM 抛错 → 冒泡, 由 pipeline.ts 的 Promise.allSettled 接住写 meta.d0_error (避免假阴性沉默失败)", async () => {

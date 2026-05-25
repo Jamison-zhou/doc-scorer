@@ -35,6 +35,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { passwordSchema, PASSWORD_MIN_MESSAGE } from "@/lib/platform/passwordSchema";
 import { EyeIcon, EyeOffIcon } from "@/components/ui/icons";
 import { useAuthShell } from "../AuthShellContext";
 
@@ -49,8 +50,8 @@ const registerSchema = z
       .refine((v) => EMAIL_RE.test(v.trim()) || PHONE_RE.test(v.trim()), {
         message: "账号格式不正确,请检查后重试。",
       }),
-    password: z.string().min(6, { message: "密码至少 6 位。" }),
-    confirm: z.string().min(6, { message: "请再次输入密码。" }),
+    password: passwordSchema,
+    confirm: z.string().min(1, { message: "请再次输入密码。" }),
     department: z.string().min(1, { message: "请选择部门。" }),
     name: z
       .string()
@@ -78,10 +79,9 @@ interface PasswordRule {
 }
 
 const PASSWORD_RULES: PasswordRule[] = [
-  { label: "至少 6 个字符", test: (s) => s.length >= 6 },
-  { label: "至少一个大写字母", test: (s) => /[A-Z]/.test(s) },
-  { label: "至少一个小写字母", test: (s) => /[a-z]/.test(s) },
-  { label: "至少一个数字或特殊字符", test: (s) => /[0-9!@#$%^&*(),.?":{}|<>_\-+=/\\[\]~`'';]/.test(s) },
+  { label: "至少 8 个字符", test: (s) => s.length >= 8 },
+  { label: "至少一个字母", test: (s) => /[A-Za-z]/.test(s) },
+  { label: "至少一个数字", test: (s) => /\d/.test(s) },
 ];
 
 function passwordStrengthCount(s: string): number {

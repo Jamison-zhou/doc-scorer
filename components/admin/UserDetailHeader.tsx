@@ -119,8 +119,9 @@ export function UserDetailHeader({ user, isMe }: Props) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
-      await res.json();
-      setTempPw("Csai@123");
+      const j = (await res.json()) as { initial_password?: string };
+      const pw = typeof j.initial_password === "string" ? j.initial_password : null;
+      setTempPw(pw);
       setShowResetPw(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "重置失败");
@@ -261,6 +262,14 @@ export function UserDetailHeader({ user, isMe }: Props) {
 
       {showResetPw && tempPw && (
         <ResetPwOverlay user={user} pw={tempPw} onClose={() => { setShowResetPw(false); setTempPw(null); }} />
+      )}
+      {showResetPw && !tempPw && (
+        <div className="banner ok" style={{ marginTop: 12 }}>
+          密码已重置，活跃会话已失效。请联系系统管理员获取初始密码。
+          <button type="button" className="at-btn" style={{ marginLeft: 12 }} onClick={() => setShowResetPw(false)}>
+            知道了
+          </button>
+        </div>
       )}
     </>
   );

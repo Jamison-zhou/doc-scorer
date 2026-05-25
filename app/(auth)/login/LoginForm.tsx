@@ -226,7 +226,7 @@ export default function LoginForm() {
             <input
               id="password"
               type={showPassword ? "text" : "password"}
-              placeholder="至少 8 位"
+              placeholder="请输入密码"
               {...form.register("password")}
               style={{ ...inputStyle, paddingRight: 48 }}
               onFocusCapture={(e) => {

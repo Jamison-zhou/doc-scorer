@@ -270,7 +270,10 @@ declare module "next-auth/jwt" {
 // =================================================================== //
 
 import { NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getToken } from "next-auth/jwt";
 import type { Session } from "next-auth";
+import { isSessionForceLoggedOut } from "./forceLogout";
 
 // auth() 是 overloaded (零参 path 返回 Session | null;多参形式给 middleware 用)。
 // `Awaited<ReturnType<typeof auth>>` TS 会挑最后一个 overload (NextMiddleware),拿不到 Session。
@@ -303,6 +306,34 @@ function touchLastActionAt(userId: string): void {
     });
 }
 
+async function rejectIfForceLoggedOut(userId: string): Promise<AuthFail | null> {
+  const secret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
+  if (!secret) return null;
+  let h: Awaited<ReturnType<typeof headers>>;
+  try {
+    h = await headers();
+  } catch {
+    return null;
+  }
+  const token = await getToken({
+    req: { headers: h } as Parameters<typeof getToken>[0]["req"],
+    secret,
+    secureCookie: process.env.NODE_ENV === "production",
+  });
+  const iat = token?.iat;
+  if (typeof iat !== "number") return null;
+  if (await isSessionForceLoggedOut(userId, iat)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "SESSION_EXPIRED", message: "会话已失效,请重新登录" },
+        { status: 401 },
+      ),
+    };
+  }
+  return null;
+}
+
 export async function requireUser(): Promise<AuthOk | AuthFail> {
   const session = (await auth()) as Session | null;
   if (!session?.user) {
@@ -315,7 +346,11 @@ export async function requireUser(): Promise<AuthOk | AuthFail> {
     };
   }
   const uid = (session.user as { id?: string }).id;
-  if (uid) touchLastActionAt(uid);
+  if (uid) {
+    const forced = await rejectIfForceLoggedOut(uid);
+    if (forced) return forced;
+    touchLastActionAt(uid);
+  }
   return { ok: true, session };
 }
 
@@ -340,6 +375,10 @@ export async function requireAdmin(): Promise<AuthOk | AuthFail> {
     };
   }
   const uid = (session.user as { id?: string }).id;
-  if (uid) touchLastActionAt(uid);
+  if (uid) {
+    const forced = await rejectIfForceLoggedOut(uid);
+    if (forced) return forced;
+    touchLastActionAt(uid);
+  }
   return { ok: true, session };
 }

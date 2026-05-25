@@ -19,6 +19,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/platform/permissions";
+import { setForceLogoutNow } from "@/lib/platform/forceLogout";
 import { db } from "@/lib/platform/db";
 
 // 当前活跃 4 角色 (legacy 已合并 pm)
@@ -101,6 +102,9 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
         id: true, email: true, name: true, role: true, is_active: true, daily_quota: true,
       },
     });
+    if (data.is_active === false) {
+      await setForceLogoutNow(id);
+    }
     return NextResponse.json({ user: u });
   } catch (e) {
     const err = e as { code?: string };
@@ -126,6 +130,7 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
 
   try {
     await db.user.update({ where: { id }, data: { is_active: false } });
+    await setForceLogoutNow(id);
     return NextResponse.json({ ok: true });
   } catch (e) {
     const err = e as { code?: string };

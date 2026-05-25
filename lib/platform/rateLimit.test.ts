@@ -224,16 +224,12 @@ describe("checkUserDailyQuota", () => {
     mockCount.mockResolvedValue(0);
     const before = new Date();
     const r = await checkUserDailyQuota("u1");
-    // 明天 UTC 0:00 在 [now, now+24h+1ms) 之间
-    expect(r.resetAt.getUTCHours()).toBe(0);
-    expect(r.resetAt.getUTCMinutes()).toBe(0);
-    expect(r.resetAt.getUTCSeconds()).toBe(0);
-    expect(r.resetAt.getUTCMilliseconds()).toBe(0);
+    // 明日 Asia/Shanghai 0:00 在 [now, now+24h+1ms) 之间
     expect(r.resetAt.getTime()).toBeGreaterThan(before.getTime());
     expect(r.resetAt.getTime()).toBeLessThanOrEqual(before.getTime() + 24 * 60 * 60 * 1000 + 100);
   });
 
-  it("count 查询带正确 where:user_id + file.uploaded_at >= todayUtcStart", async () => {
+  it("count 查询带正确 where:user_id + file.uploaded_at >= todayShStart", async () => {
     mockFindUnique.mockResolvedValue({ daily_quota: 50 });
     mockCount.mockResolvedValue(0);
     await checkUserDailyQuota("user-xyz");
@@ -242,13 +238,10 @@ describe("checkUserDailyQuota", () => {
     expect(arg.where.user_id).toBe("user-xyz");
     const startUsed = arg.where.file.uploaded_at.gte as Date;
     expect(startUsed).toBeInstanceOf(Date);
-    // UTC 0:00
-    expect(startUsed.getUTCHours()).toBe(0);
-    expect(startUsed.getUTCMinutes()).toBe(0);
-    expect(startUsed.getUTCSeconds()).toBe(0);
+    expect(startUsed.getTime()).toBe(_internals.todayShStart().getTime());
   });
 
-  it("跨日:计数器靠 file.uploaded_at >= todayUtcStart,昨日 100 次今日为 0(由 prisma 过滤,本测试只验 where 语义)", async () => {
+  it("跨日:计数器靠 file.uploaded_at >= todayShStart,昨日 100 次今日为 0(由 prisma 过滤,本测试只验 where 语义)", async () => {
     // 模拟 prisma 过滤后只剩今日的 → 0
     mockFindUnique.mockResolvedValue({ daily_quota: 100 });
     mockCount.mockResolvedValue(0);

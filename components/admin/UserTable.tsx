@@ -861,10 +861,11 @@ function CsvImportModal({ onClose, onDone }: { onClose: () => void; onDone: () =
 }
 
 /* ============================================================
-   ResetPwModal — POST → 重置为默认密码 Csai@123 并提示强制改密
+   ResetPwModal — POST → 重置密码并一次性展示 API 返回的 initial_password
    ============================================================ */
 function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void }) {
   const [done, setDone] = React.useState(false);
+  const [initialPw, setInitialPw] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -873,11 +874,17 @@ function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void })
     (async () => {
       try {
         const res = await fetch(`/api/admin/users/${user.id}/reset-password`, { method: "POST" });
+        const j = (await res.json().catch(() => ({}))) as {
+          message?: string;
+          initial_password?: string;
+        };
         if (!res.ok) {
-          const j = (await res.json().catch(() => ({}))) as { message?: string };
           throw new Error(j.message ?? `HTTP ${res.status}`);
         }
-        if (!aborted) setDone(true);
+        if (!aborted) {
+          setInitialPw(typeof j.initial_password === "string" ? j.initial_password : null);
+          setDone(true);
+        }
       } catch (e) {
         if (!aborted) setErr(e instanceof Error ? e.message : "重置失败");
       } finally {
@@ -894,20 +901,26 @@ function ResetPwModal({ user, onClose }: { user: UserRow; onClose: () => void })
         {err && <div className="banner warn">{err}</div>}
         {done && (
           <>
-            <div className="pw-card" style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}>
-              <div>
-                <div style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--ink-3)", marginBottom: 4 }}>
-                  已重置为默认密码
+            {initialPw ? (
+              <div className="pw-card" style={{ background: "var(--paper-2)", borderColor: "var(--line)" }}>
+                <div>
+                  <div style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--ink-3)", marginBottom: 4 }}>
+                    一次性初始密码 (请立即复制)
+                  </div>
+                  <div className="pw mono" style={{ letterSpacing: "0.08em" }}>{initialPw}</div>
                 </div>
-                <div className="pw mono" style={{ letterSpacing: "0.08em" }}>Csai@123</div>
+                <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText(initialPw)}>
+                  {I.copy}
+                  复制
+                </button>
               </div>
-              <button className="btn" type="button" onClick={() => navigator.clipboard?.writeText("Csai@123")}>
-                {I.copy}
-                复制
-              </button>
-            </div>
+            ) : (
+              <div className="muted" style={{ fontSize: 13 }}>
+                密码已重置。请联系系统管理员获取初始密码。
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12.5 }}>
-              旧密码已立即失效。请把默认密码告知 <b className="mono">{user.email}</b>，用户登录后将被强制修改。
+              旧密码与活跃会话已立即失效。请把新密码告知 <b className="mono">{user.email}</b>，用户登录后将被强制修改。
             </div>
           </>
         )}

@@ -13,6 +13,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
+import { quotaRemainingValue } from "@/lib/platform/quotaDisplay";
 import { TopNav } from "@/components/business/TopNav";
 import { Sprig } from "@/components/ui/Sprig";
 import { OnboardingGuide } from "@/components/business/OnboardingGuide";
@@ -73,8 +74,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   ]);
 
   const firstName = (session.user.name ?? "售前").split(/[\s·,，]/)[0];
-  const isUnlimited = quota.limit >= 9999;
-  const quotaRemaining = Math.max(0, quota.limit - quota.used);
+  const isUnlimited = !Number.isFinite(quota.limit);
+  const quotaRemaining = quotaRemainingValue(quota.used, quota.limit);
 
   return (
     <>

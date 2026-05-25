@@ -10,7 +10,7 @@
  *
  *   2. 用户日配额(DB 持久):DEFAULT_DAILY_QUOTA(默认 100),User.daily_quota 可 override
  *      - checkUserDailyQuota(userId) 查 DetectionRun 今日计数与配额比对
- *      - today 窗口用 UTC 0:00,跨日自动重置
+ *      - today 窗口用 Asia/Shanghai 0:00 (与 dateRange.ts 对齐),跨日自动重置
  *      - 不在本 task 集成到 API route(留 Task 12 POST /api/detect)
  *
  * 计数实现说明
@@ -166,20 +166,31 @@ export interface QuotaCheckResult {
   allowed: boolean;
   used: number;
   limit: number;
-  /** 下个 UTC 0:00,前端可据此显示 "X 小时后重置" */
+  /** 下个 Asia/Shanghai 0:00,前端可据此显示 "X 小时后重置" */
   resetAt: Date;
 }
 
-/** 返回今日 UTC 0:00 的 Date */
-function todayUtcStart(now: Date = new Date()): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+const SH_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function nowShParts(now: Date = new Date()): { year: number; month: number; day: number } {
+  const shView = new Date(now.getTime() + SH_OFFSET_MS);
+  return {
+    year: shView.getUTCFullYear(),
+    month: shView.getUTCMonth(),
+    day: shView.getUTCDate(),
+  };
 }
 
-/** 返回明日 UTC 0:00 的 Date(配额重置时刻) */
-function tomorrowUtcStart(now: Date = new Date()): Date {
-  const t = todayUtcStart(now);
-  t.setUTCDate(t.getUTCDate() + 1);
-  return t;
+/** Asia/Shanghai 当日 0:00 对应的 UTC Date (与 dateRange.ts 一致) */
+function todayShStart(now: Date = new Date()): Date {
+  const { year, month, day } = nowShParts(now);
+  return new Date(Date.UTC(year, month, day, -8, 0, 0));
+}
+
+/** 明日 Asia/Shanghai 0:00 (配额重置时刻) */
+function tomorrowShStart(now: Date = new Date()): Date {
+  const { year, month, day } = nowShParts(now);
+  return new Date(Date.UTC(year, month, day + 1, -8, 0, 0));
 }
 
 /**
@@ -196,8 +207,8 @@ function tomorrowUtcStart(now: Date = new Date()): Date {
  * user 不存在 → allowed=false(防御性,正常路径已被 middleware 拦掉)。
  */
 export async function checkUserDailyQuota(userId: string): Promise<QuotaCheckResult> {
-  const start = todayUtcStart();
-  const reset = tomorrowUtcStart();
+  const start = todayShStart();
+  const reset = tomorrowShStart();
 
   return db.$transaction(async (tx) => {
     // 用 hashtextextended 把 cuid 字符串映射为 bigint,作为 advisory lock key。
@@ -223,7 +234,7 @@ export async function checkUserDailyQuota(userId: string): Promise<QuotaCheckRes
 
     const limit = user.daily_quota ?? DEFAULT_DAILY_QUOTA;
 
-    // 计数:今日(UTC)上传的文件所触发的 detection run 数。
+    // 计数:今日(Asia/Shanghai)上传的文件所触发的 detection run 数。
     // 见文件头注释关于为何走 file.uploaded_at 而不是 DetectionRun 自身字段。
     const used = await tx.detectionRun.count({
       where: {
@@ -242,9 +253,43 @@ export async function checkUserDailyQuota(userId: string): Promise<QuotaCheckRes
 }
 
 // 测试 only:导出常量便于断言
+/**
+ * 在 advisory lock 内校验配额 (供 POST /api/detect 与 check 同事务化, 防 TOCTOU).
+ * 返回 null 表示仍有余量; 否则返回 QuotaCheckResult(allowed=false).
+ */
+export async function assertDailyQuotaInTx(
+  tx: Pick<typeof db, "$executeRaw" | "user" | "detectionRun">,
+  userId: string,
+): Promise<QuotaCheckResult | null> {
+  const start = todayShStart();
+  const reset = tomorrowShStart();
+
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`;
+
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { daily_quota: true },
+  });
+  if (!user) {
+    return { allowed: false, used: 0, limit: 0, resetAt: reset };
+  }
+
+  const used = await tx.detectionRun.count({
+    where: { user_id: userId, file: { uploaded_at: { gte: start } } },
+  });
+
+  if (user.daily_quota === null) {
+    return null;
+  }
+
+  const limit = user.daily_quota ?? DEFAULT_DAILY_QUOTA;
+  if (used < limit) return null;
+  return { allowed: false, used, limit, resetAt: reset };
+}
+
 export const _internals = {
   DEFAULT_DAILY_QUOTA,
   RATE_LIMIT_LLM_PER_MIN,
-  todayUtcStart,
-  tomorrowUtcStart,
+  todayShStart,
+  tomorrowShStart,
 };

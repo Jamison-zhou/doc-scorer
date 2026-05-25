@@ -8,6 +8,7 @@
 
 import * as React from "react";
 import { signOut } from "next-auth/react";
+import { passwordSchema, PASSWORD_MIN_MESSAGE } from "@/lib/platform/passwordSchema";
 
 const inputStyle: React.CSSProperties = {
   fontFamily: "var(--font-sans)",
@@ -46,8 +47,8 @@ export function ForceChangePasswordForm({ userName }: { userName: string }) {
     e.preventDefault();
     setErr(null);
 
-    if (newPassword.length < 8) {
-      setErr("新密码至少 8 位");
+    if (!passwordSchema.safeParse(newPassword).success) {
+      setErr(PASSWORD_MIN_MESSAGE);
       return;
     }
     if (newPassword === oldPassword) {
@@ -109,7 +110,7 @@ export function ForceChangePasswordForm({ userName }: { userName: string }) {
       {/* 新密码 */}
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <label htmlFor="cp-new" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-2)" }}>
-          新密码 <span style={{ fontSize: 11, color: "var(--ink-3)", fontWeight: 400 }}>(≥ 8 位)</span>
+          新密码 <span style={{ fontSize: 11, color: "var(--ink-3)", fontWeight: 400 }}>(≥ 8 位,含字母+数字)</span>
         </label>
         <input
           id="cp-new"
