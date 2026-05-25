@@ -70,7 +70,11 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (api_key !== undefined) {
     let cfg: ReturnType<typeof getConfig>;
     try { cfg = getConfig(); } catch (e) {
-      return NextResponse.json({ error: "NO_ENCRYPTION_KEY", message: e instanceof Error ? e.message : "" }, { status: 500 });
+      console.error("[/api/admin/llm/[id]] getConfig failed:", e);
+      return NextResponse.json(
+        { error: "NO_ENCRYPTION_KEY", message: "加密密钥未配置，请联系管理员" },
+        { status: 500 },
+      );
     }
     data.api_key_encrypted = encryptApiKey(api_key, cfg.llmEncryption.key);
   }
@@ -118,8 +122,9 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
       return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     }
     // 其他错误抛出更明确的状态码,而不是误报 NOT_FOUND
+    console.error("[/api/admin/llm/[id]] update failed:", e);
     return NextResponse.json(
-      { error: "DB_ERROR", message: e instanceof Error ? e.message : "数据库错误" },
+      { error: "DB_ERROR", message: "保存配置失败，请稍后重试" },
       { status: 500 },
     );
   }

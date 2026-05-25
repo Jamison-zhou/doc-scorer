@@ -1,7 +1,7 @@
 /**
  * /admin —— P-1 概览首页 (Server Component)
  *
- * 数据窗口: URL ?range=xxx (默认 month) + ?region=xxx (可选大区过滤)
+ * 数据窗口: URL ?range=xxx (默认 month)
  * 对比:上月同窗口 → 算环比
  *
  * searchParams 驱动:RegionFilter / TimeRangePicker 改 URL → Next.js 重跑本页
@@ -82,10 +82,6 @@ function resolveWindow(params: Record<string, string | string[] | undefined>): {
 async function fetchOverview(params: Record<string, string | string[] | undefined>) {
   const { monthStart, monthEnd, prevMonthStart, prevMonthEnd, monthLabel, daysInMonth, year, month, preset } =
     resolveWindow(params);
-
-  // region 过滤 (可选)
-  const rawRegion = Array.isArray(params.region) ? params.region[0] : params.region;
-  const regionFilter = rawRegion?.trim() || undefined;
 
   const [
     runsMonth,
@@ -176,7 +172,6 @@ async function fetchOverview(params: Record<string, string | string[] | undefine
     monthEnd,
     daysInMonth,
     preset,
-    regionFilter,
   };
 }
 
@@ -205,10 +200,6 @@ export default async function AdminHome({
   const sparkSlice = data.days.slice(-Math.min(13, data.daysInMonth)).map((d) => d.count);
   const sparkMax = Math.max(...sparkSlice, 1);
 
-  const regionParam = Array.isArray(searchParams.region)
-    ? searchParams.region[0]
-    : searchParams.region ?? "";
-
   return (
     <div className="page" style={{ padding: "28px 36px 80px", maxWidth: 1320 }}>
       {/* — eyebrow ——————————————————————————————————————————— */}
@@ -219,12 +210,6 @@ export default async function AdminHome({
         <span style={{ fontFamily: "var(--font-mono)", color: "var(--ink-3)", fontSize: 11 }}>
           {data.monthLabel} · MTD
         </span>
-        {regionParam && (
-          <>
-            <span style={{ color: "var(--ink-4)" }}>·</span>
-            <span style={{ color: "var(--ink-3)", fontSize: 11, fontFamily: "var(--font-mono)" }}>{regionParam}</span>
-          </>
-        )}
       </div>
 
       {/* — hero h1 ———————————————————————————————————————————— */}

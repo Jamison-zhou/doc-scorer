@@ -201,25 +201,38 @@ function UsageOverviewCard({
       </div>
 
       <p className="me-footnote" style={{ marginTop: 0, marginBottom: 20 }}>
-        tokens 是 AI 模型的计费单位。检测次数上限由管理员配置,如需调整请联系管理员。
+        tokens 为 AI 模型计费单位,仅作用量统计,不受日检测次数限制。检测次数上限由管理员配置,如需调整请联系管理员。
       </p>
 
       <hr className="me-divider" style={{ margin: "0 0 16px" }} />
 
-      <p className="me-section-label">近 30 次检测中,你最常出现的问题</p>
+      <p className="me-section-label">历史检测中,你最常出现的问题类型</p>
 
       {patterns.length === 0 ? (
         <div className="me-empty">暂无数据,提交几份文档后这里会显示你最常出现的问题</div>
       ) : (
         <ol className="me-pattern-list">
           {patterns.map((p, idx) => {
-            const trend = Math.round(
-              ((p.last_30d_count - p.prev_30d_count) / Math.max(p.prev_30d_count, 1)) * 100,
-            );
-            const isRising = trend > 0;
-            const trendLabel = trend > 0 ? `+${trend}%` : trend < 0 ? `${trend}%` : "—";
-            const trendColor = isRising ? "oklch(0.50 0.20 15)" : trend < 0 ? "oklch(0.42 0.14 150)" : "var(--ink-4)";
-            const risingFast = isRising && trend >= 50;
+            const risingFast =
+              p.prev_30d_count > 0 &&
+              p.last_30d_count > p.prev_30d_count &&
+              Math.round(((p.last_30d_count - p.prev_30d_count) / p.prev_30d_count) * 100) >= 50;
+            let trendLabel: string;
+            let trendColor: string;
+            if (p.prev_30d_count === 0 && p.last_30d_count > 0) {
+              trendLabel = "新出现";
+              trendColor = "var(--ink-3)";
+            } else if (p.prev_30d_count === 0) {
+              trendLabel = "—";
+              trendColor = "var(--ink-4)";
+            } else {
+              const trend = Math.round(
+                ((p.last_30d_count - p.prev_30d_count) / p.prev_30d_count) * 100,
+              );
+              const isRising = trend > 0;
+              trendLabel = trend > 0 ? `+${trend}%` : trend < 0 ? `${trend}%` : "—";
+              trendColor = isRising ? "oklch(0.50 0.20 15)" : trend < 0 ? "oklch(0.42 0.14 150)" : "var(--ink-4)";
+            }
 
             return (
               <li key={p.category} className="me-pattern-row">
@@ -243,7 +256,9 @@ function UsageOverviewCard({
                     </span>
                   )}
                 </span>
-                <span className="me-pattern-count">{p.hit_count} 次</span>
+                <span className="me-pattern-count">
+                  {p.hit_count} 次 · 近30天 {p.last_30d_count}
+                </span>
                 <span className="me-pattern-trend" style={{ color: trendColor }}>
                   {trendLabel}
                 </span>

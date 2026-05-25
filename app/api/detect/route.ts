@@ -106,11 +106,11 @@ export async function POST(req: Request): Promise<Response> {
   try {
     form = await req.formData();
   } catch (e) {
+    console.error("[/api/detect] formData parse failed:", e);
     return NextResponse.json(
       {
         error: "INVALID_MULTIPART",
         message: "请求体不是合法的 multipart/form-data",
-        detail: e instanceof Error ? e.message : String(e),
       },
       { status: 400 },
     );
@@ -347,7 +347,7 @@ export async function GET(req: Request): Promise<Response> {
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 10;
 
   const runs = await db.detectionRun.findMany({
-    where: { user_id: userId },
+    where: { user_id: userId, file: { deleted_at: null } },
     orderBy: { file: { uploaded_at: "desc" } },
     take: limit,
     select: {

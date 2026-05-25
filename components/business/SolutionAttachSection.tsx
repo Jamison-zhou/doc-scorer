@@ -23,9 +23,10 @@ interface Props {
   runId: string;
   lintPassed: boolean;
   initialCase: InitialCase | null;
+  canViewAdminCase?: boolean;
 }
 
-export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props) {
+export function SolutionAttachSection({ runId, lintPassed, initialCase, canViewAdminCase = false }: Props) {
   const [caseInfo, setCaseInfo] = React.useState<InitialCase | null>(initialCase);
   const [drag, setDrag] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -180,7 +181,7 @@ export function SolutionAttachSection({ runId, lintPassed, initialCase }: Props)
             <span className="at-eyebrow-rule" />
             <span>SOLUTION · 配套方案</span>
           </div>
-          {caseInfo && (
+          {caseInfo && canViewAdminCase && (
             <Link
               href={`/admin/cases/${caseInfo.id}`}
               style={{ fontSize: 12, color: "var(--terra)", textDecoration: "none", fontFamily: "var(--font-display)", fontStyle: "italic" }}

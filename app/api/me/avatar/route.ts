@@ -92,7 +92,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     return NextResponse.json(
       {
         error: "STORAGE_WRITE_FAILED",
-        message: `保存头像失败: ${e instanceof Error ? e.message : "unknown"}`,
+        message: "保存头像失败，请稍后重试",
       },
       { status: 500 },
     );
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     return NextResponse.json(
       {
         error: "DB_UPDATE_FAILED",
-        message: e instanceof Error ? e.message : "更新头像记录失败",
+        message: "更新头像记录失败，请稍后重试",
       },
       { status: 500 },
     );

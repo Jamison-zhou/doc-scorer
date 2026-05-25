@@ -183,13 +183,17 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
     !searchDebounced &&
     hasSolution === "all" &&
     !showArchived &&
-    !standardModuleId;
+    !standardModuleId &&
+    page === 1;
 
+  const shouldFetch = !isInitial;
   const { data, error } = useSWR<ListResp>(
-    isInitial ? null : `/api/admin/cases?${qs.toString()}`,
+    shouldFetch ? `/api/admin/cases?${qs.toString()}` : null,
     swrFetcher,
     { revalidateOnFocus: false },
   );
+
+  const totalCount = shouldFetch ? (data?.total ?? initialTotal) : initialTotal;
 
   const items: CaseRow[] = isInitial
     ? initial
@@ -458,7 +462,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
       )}
 
       {/* Pagination */}
-      {!isInitial && data && data.total > 20 && (
+      {totalCount > 20 && (
         <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 16 }}>
           <button
             type="button"
@@ -470,12 +474,12 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
             ← 上一页
           </button>
           <span className="mono" style={{ fontSize: 12, color: "var(--ink-3)", alignSelf: "center" }}>
-            第 {page} 页 / 共 {Math.ceil(data.total / 20)} 页
+            第 {page} 页 / 共 {Math.ceil(totalCount / 20)} 页
           </span>
           <button
             type="button"
             className="at-btn"
-            disabled={page * 20 >= data.total}
+            disabled={page * 20 >= totalCount}
             onClick={() => setPage((p) => p + 1)}
             style={{ padding: "6px 14px", fontSize: 12 }}
           >
@@ -484,14 +488,9 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
         </div>
       )}
 
-      {!isInitial && data && data.total <= 20 && (
+      {totalCount <= 20 && (
         <div className="mono" style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
-          匹配 {data.total} 条,显示前 {items.length} 条
-        </div>
-      )}
-      {isInitial && initial.length === 20 && total > 20 && (
-        <div className="mono" style={{ marginTop: 10, fontSize: 11, color: "var(--ink-3)" }}>
-          仅显示最近 20 条 — 用筛选 / 搜索查看更多
+          匹配 {totalCount} 条,显示前 {items.length} 条
         </div>
       )}
 

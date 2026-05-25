@@ -78,7 +78,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       // M0 简化:报告 row.email 让 admin 自查。
       result.errors.push({
         line: -1,
-        message: `db error on email "${row.email}": ${e instanceof Error ? e.message : "unknown"}`,
+        message: `导入失败 (${row.email})，请检查数据或联系管理员`,
       });
     }
   }

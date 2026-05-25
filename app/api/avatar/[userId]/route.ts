@@ -23,6 +23,16 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   const { userId } = await ctx.params;
+  const sessionUserId = (session.user as { id?: string }).id;
+  const perms = (session.user as { permissions?: string[] }).permissions ?? [];
+  const canReadOthers =
+    session.user.role === "admin" ||
+    perms.includes("module:users") ||
+    perms.includes("module:cases");
+  if (userId !== sessionUserId && !canReadOthers) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
+
   const found = await findAvatarFile(userId);
   if (!found) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });

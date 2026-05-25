@@ -37,7 +37,7 @@ export function ProfileReadonlyCard({ user }: { user: UserProfileFields }) {
         ))}
       </dl>
 
-      <p className="me-footnote">邮箱、手机号、角色、配额由管理员维护;如需修改请联系管理员。</p>
+      <p className="me-footnote">邮箱、手机号由管理员维护;角色与每日配额见上方账号区与用量区块。</p>
     </div>
   );
 }

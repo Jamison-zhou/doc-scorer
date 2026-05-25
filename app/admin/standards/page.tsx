@@ -115,7 +115,7 @@ export default async function AdminStandardsPage() {
         <h3 style={{ marginBottom: 16 }}>
           模块引用 TOP 10
           <span className="right muted" style={{ fontWeight: 400, fontSize: 12 }}>
-            按源文件出现频次排序
+            按 reuse_count 引用频次排序
           </span>
         </h3>
         {data.topModules.length === 0 ? (
@@ -188,7 +188,7 @@ export default async function AdminStandardsPage() {
                   </Td>
                   <Td align="right">
                     <Link
-                      href="/admin/standard-modules"
+                      href="/admin/standard-modules?tab=candidates"
                       style={{ color: "var(--accent)", fontSize: 12 }}
                     >
                       审批 →
@@ -207,7 +207,7 @@ export default async function AdminStandardsPage() {
           → 标准模块管理 (CRUD)
         </Link>
         <span className="muted" style={{ fontSize: 12, marginLeft: 12 }}>
-          在此页进行模块新增 / 候选审批 / 版本管理
+          候选审批请在「标准模块管理 → 候选模式」tab 操作
         </span>
       </div>
     </div>

@@ -18,6 +18,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import { hasPermission } from "@/lib/platform/permissions";
 import { TopNav } from "@/components/business/TopNav";
 import { ReportView } from "./ReportView";
 import { VerificationReportView } from "./VerificationReportView";
@@ -86,6 +87,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
 
   const isOwner = run.user_id === session.user.id;
   const isAdmin = session.user.role === "admin";
+  const canViewAdminCase = hasPermission(session, "module:cases");
   if (!isOwner && !isAdmin) notFound();
 
   // 对比模式: URL ?compareWith= 优先; 否则若本 run 已关联 prev_run_id(提交新版本 / 同文件名兜底),
@@ -103,6 +105,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
   let compareRun: {
     id: string;
     detection_report: unknown;
+    holistic_report: unknown;
     completed_at: Date | null;
     file: { filename: string; uploaded_at: Date };
   } | null = null;
@@ -115,6 +118,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
         user_id: true,
         status: true,
         detection_report: true,
+        holistic_report: true,
         completed_at: true,
         file: { select: { filename: true, uploaded_at: true } },
       },
@@ -180,6 +184,8 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
         }
 
         const compareReport = compareRun?.detection_report as DetectionReport | null ?? null;
+        const currentHolistic = run.holistic_report as HolisticReviewReport | null;
+        const compareHolistic = compareRun?.holistic_report as HolisticReviewReport | null ?? null;
 
         return (
           <>
@@ -189,7 +195,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
               filename={run.file.filename}
               extractedText={run.extracted_text}
-              holisticReport={run.holistic_report as unknown as HolisticReviewReport | null}
+              holisticReport={currentHolistic}
               adoptionRate={run.adoption_rate ?? null}
               prevTotalIssues={prevTotalIssues}
               runVersion={runVersion}
@@ -204,16 +210,19 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
                 currentFilename={run.file.filename}
                 currentCompletedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
                 currentReport={report}
+                currentHolistic={currentHolistic}
                 compareRunId={compareRun.id}
                 compareFilename={compareRun.file.filename}
                 compareCompletedAt={(compareRun.completed_at ?? compareRun.file.uploaded_at).toISOString()}
                 compareReport={compareReport}
+                compareHolistic={compareHolistic}
               />
             )}
             {isOwner && (
               <SolutionAttachSection
                 runId={run.id}
                 lintPassed={(run.high_count ?? 0) === 0}
+                canViewAdminCase={canViewAdminCase}
                 initialCase={(() => {
                   const c = run.cases[0] ?? null;
                   if (!c) return null;

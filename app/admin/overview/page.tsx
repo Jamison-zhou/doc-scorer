@@ -93,42 +93,30 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     db.detectionRun.count({ where: { status: "completed", completed_at: { gte: prevFrom, lt: from } } }),
   ]);
 
-  // ── 通过率（需求维度）& 严重度 ──────────────────────────────────────────────
+  // ── 通过率（文档维度：completed run 且 high_count === 0）& 严重度 ─────────────
   const sevAgg = await db.$queryRaw<Array<{
-    total_reqs: bigint;
-    passed_reqs: bigint;
+    total_runs: bigint;
+    passed_runs: bigint;
     sum_high: bigint;
     sum_mid: bigint;
     sum_low: bigint;
   }>>`
     SELECT
-      COALESCE(SUM(rc.total_reqs), 0)::bigint AS total_reqs,
-      COALESCE(SUM(rc.passed_reqs), 0)::bigint AS passed_reqs,
+      COUNT(*)::bigint AS total_runs,
+      COUNT(*) FILTER (WHERE dr.high_count = 0)::bigint AS passed_runs,
       COALESCE(SUM(dr.high_count), 0)::bigint AS sum_high,
       COALESCE(SUM(dr.mid_count), 0)::bigint AS sum_mid,
       COALESCE(SUM(dr.low_count), 0)::bigint AS sum_low
     FROM "DetectionRun" dr
-    LEFT JOIN LATERAL (
-      SELECT
-        COUNT(*)::bigint AS total_reqs,
-        COUNT(*) FILTER (
-          WHERE NOT EXISTS (
-            SELECT 1 FROM jsonb_array_elements(theme->'items') AS item
-            WHERE item->>'severity' = 'high'
-          )
-        )::bigint AS passed_reqs
-      FROM jsonb_array_elements(dr.holistic_report->'themes') AS theme
-      WHERE theme->>'title' ~ '需求\s*[0-9]+'
-    ) rc ON dr.holistic_report IS NOT NULL
     WHERE dr.status = 'completed'
       AND dr.completed_at >= ${from}
       AND dr.completed_at <= ${now}
   `;
 
   const sevRow = sevAgg[0];
-  const totalReqs = Number(sevRow?.total_reqs ?? 0);
-  const passedReqs = Number(sevRow?.passed_reqs ?? 0);
-  const passRate = totalReqs > 0 ? passedReqs / totalReqs : null;
+  const totalRuns = Number(sevRow?.total_runs ?? 0);
+  const passedRuns = Number(sevRow?.passed_runs ?? 0);
+  const passRate = totalRuns > 0 ? passedRuns / totalRuns : null;
   const totalHigh = Number(sevRow?.sum_high ?? 0);
   const totalMid = Number(sevRow?.sum_mid ?? 0);
   const totalLow = Number(sevRow?.sum_low ?? 0);
@@ -169,33 +157,19 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
   const recheckPairs = Number(recheckRow?.recheck_pairs ?? 0);
   const recheckRate = totalPairs > 0 ? recheckPairs / totalPairs : null;
 
-  // ── 每日趋势：按需求维度计算通过率 ─────────────────────────────────────────
-  // 使用 D0 holistic_report.themes 中匹配"需求 N:"格式的主题
-  // 通过 = 该主题下无 high 级别 item；总数 = 所有需求主题数
+  // ── 每日趋势：按 completed run 计算通过率 (high_count === 0) ───────────────
   const dailyRows = await db.$queryRaw<Array<{
     day: Date;
-    total_reqs: bigint;
-    passed_reqs: bigint;
+    total_runs: bigint;
+    passed_runs: bigint;
     sum_issues: bigint;
   }>>`
     SELECT
       DATE_TRUNC('day', dr.completed_at) AS day,
-      COALESCE(SUM(req_counts.total_reqs), 0)::bigint AS total_reqs,
-      COALESCE(SUM(req_counts.passed_reqs), 0)::bigint AS passed_reqs,
+      COUNT(*)::bigint AS total_runs,
+      COUNT(*) FILTER (WHERE dr.high_count = 0)::bigint AS passed_runs,
       COALESCE(SUM(dr.total_issues), 0)::bigint AS sum_issues
     FROM "DetectionRun" dr
-    LEFT JOIN LATERAL (
-      SELECT
-        COUNT(*)::bigint AS total_reqs,
-        COUNT(*) FILTER (
-          WHERE NOT EXISTS (
-            SELECT 1 FROM jsonb_array_elements(theme->'items') AS item
-            WHERE item->>'severity' = 'high'
-          )
-        )::bigint AS passed_reqs
-      FROM jsonb_array_elements(dr.holistic_report->'themes') AS theme
-      WHERE theme->>'title' ~ '需求\s*[0-9]+'
-    ) req_counts ON dr.holistic_report IS NOT NULL
     WHERE dr.status = 'completed'
       AND dr.completed_at >= ${from}
       AND dr.completed_at <= ${now}
@@ -204,8 +178,8 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
   `;
 
   const dailyTrend: DailyPoint[] = dailyRows.map((r) => {
-    const total = Number(r.total_reqs);
-    const passed = Number(r.passed_reqs);
+    const total = Number(r.total_runs);
+    const passed = Number(r.passed_runs);
     const issues = Number(r.sum_issues);
     const d = new Date(r.day);
     const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -358,7 +332,7 @@ export default async function AdminOverviewPage({
             {fmtPct(s.passRate)}
           </div>
           <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
-            无需修正问题的需求占比
+            无需修正问题的文档占比 (high_count = 0)
           </div>
         </div>
 
@@ -412,7 +386,7 @@ export default async function AdminOverviewPage({
             <div>
               <div className="at-card-eyebrow">文档质量趋势</div>
               <div style={{ fontFamily: "var(--font-display)", fontSize: 18, marginTop: 4 }}>
-                通过率 & 平均问题数/需求
+                通过率 & 平均问题数/次
               </div>
             </div>
             <div style={{ display: "flex", gap: 14, alignItems: "center", fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--ink-3)" }}>
@@ -422,7 +396,7 @@ export default async function AdminOverviewPage({
               </span>
               <span>
                 <i style={{ display: "inline-block", width: 12, height: 0, borderTop: "1.5px dashed var(--ink-3)", marginRight: 5, verticalAlign: "middle" }} />
-                问题数/需求
+                问题数/次
               </span>
             </div>
           </div>

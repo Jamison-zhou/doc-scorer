@@ -16,6 +16,7 @@
  */
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 
@@ -76,7 +77,14 @@ interface Props {
 type TabKey = "modules" | "candidates";
 
 export function StandardModulesPanel(props: Props) {
-  const [tab, setTab] = React.useState<TabKey>("modules");
+  const searchParams = useSearchParams();
+  const tabFromUrl = searchParams.get("tab");
+  const [tab, setTab] = React.useState<TabKey>(
+    tabFromUrl === "candidates" ? "candidates" : "modules",
+  );
+  React.useEffect(() => {
+    if (tabFromUrl === "candidates") setTab("candidates");
+  }, [tabFromUrl]);
   const [drawer, setDrawer] = React.useState<
     | { kind: "module"; id: string }
     | { kind: "candidate"; id: string }

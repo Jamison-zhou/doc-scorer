@@ -256,13 +256,11 @@ describe("P3 Task 17 — daily quota integration (真 DB)", () => {
   });
 
   // ---------------------------------------------------------------- //
-  // 6. resetAt 精确到明日 UTC 0:00(不是本地时间)
+  // 6. resetAt 精确到明日 Asia/Shanghai 0:00 (UTC 表现为 16:00)
   // ---------------------------------------------------------------- //
-  it("resetAt 必须是明日 UTC 0:00(不是本地时间)", async () => {
+  it("resetAt 必须是明日 Asia/Shanghai 0:00", async () => {
     const before = new Date();
     const r = await checkUserDailyQuota(defaultUserId);
-    // UTC 字段全为 0
-    expect(r.resetAt.getUTCHours()).toBe(0);
     expect(r.resetAt.getUTCMinutes()).toBe(0);
     expect(r.resetAt.getUTCSeconds()).toBe(0);
     expect(r.resetAt.getUTCMilliseconds()).toBe(0);

@@ -27,14 +27,16 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   let cfg: ReturnType<typeof getConfig>;
   try { cfg = getConfig(); } catch (e) {
-    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "encryption key 未配置" });
+    console.error("[/api/admin/llm/[id]/test] getConfig failed:", e);
+    return NextResponse.json({ ok: false, error: "加密密钥未配置，请联系管理员" });
   }
 
   let apiKey: string;
   try {
     apiKey = decryptApiKey(c.api_key_encrypted, cfg.llmEncryption.key);
   } catch (e) {
-    return NextResponse.json({ ok: false, error: `解密失败:${e instanceof Error ? e.message : "unknown"}` });
+    console.error("[/api/admin/llm/[id]/test] decrypt failed:", e);
+    return NextResponse.json({ ok: false, error: "API 密钥解密失败，请检查加密配置" });
   }
 
   const baseUrl = c.base_url ?? (c.provider === "xiaomi"
@@ -63,9 +65,10 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     const latency_ms = Date.now() - t0;
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      console.error("[/api/admin/llm/[id]/test] upstream HTTP error:", res.status, text.slice(0, 500));
       return NextResponse.json({
         ok: false,
-        error: `HTTP ${res.status}: ${text.slice(0, 200)}`,
+        error: `上游服务返回 HTTP ${res.status}，请检查 base_url / model / api_key`,
         latency_ms,
       });
     }
@@ -74,9 +77,10 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return NextResponse.json({ ok: true, latency_ms, sample: sample.slice(0, 50) });
   } catch (e) {
     const latency_ms = Date.now() - t0;
+    console.error("[/api/admin/llm/[id]/test] fetch failed:", e);
     return NextResponse.json({
       ok: false,
-      error: e instanceof Error ? e.message : "unknown",
+      error: "连接测试失败，请检查网络或超时设置",
       latency_ms,
     });
   }

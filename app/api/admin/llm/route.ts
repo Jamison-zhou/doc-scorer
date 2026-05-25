@@ -108,8 +108,9 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   let cfg: ReturnType<typeof getConfig>;
   try { cfg = getConfig(); } catch (e) {
+    console.error("[/api/admin/llm] getConfig failed:", e);
     return NextResponse.json(
-      { error: "NO_ENCRYPTION_KEY", message: e instanceof Error ? e.message : "encryption key 未配置" },
+      { error: "NO_ENCRYPTION_KEY", message: "加密密钥未配置，请联系管理员" },
       { status: 500 },
     );
   }

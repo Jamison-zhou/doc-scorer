@@ -160,7 +160,8 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ userId: newUser.id }, { status: 201 });
   } catch (e) {
     if (e instanceof RegisterError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: 409 });
+      const status = e.code === "ROSTER_NOT_FOUND" ? 404 : 409;
+      return NextResponse.json({ error: e.code, message: e.message }, { status });
     }
     // Prisma P2002: unique constraint violation (并发注册同 email/phone)
     const err = e as { code?: string; meta?: { target?: string[] } };

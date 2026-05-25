@@ -336,6 +336,7 @@ function IssueCard({ runId, issue }: { runId: string; issue: Issue }) {
 
   return (
     <article
+      id={`issue-${issue.id}`}
       className="at-card"
       style={{
         display: "grid",
@@ -648,6 +649,15 @@ export function ReportView({
   const [sevFilter, setSevFilter] = React.useState<Set<Severity>>(new Set());
   const [midLowOpen, setMidLowOpen] = React.useState(false);
 
+  const handleJumpToAnchor = React.useCallback((issueId: string) => {
+    const target = document.getElementById(`issue-${issueId}`);
+    if (!target) return;
+    setMidLowOpen(true);
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, []);
+
   const issues = React.useMemo(() => allIssues(report), [report]);
   const highIssues = React.useMemo(() => issues.filter((i) => i.severity === "high"), [issues]);
   const midIssues = React.useMemo(() => issues.filter((i) => i.severity === "mid"), [issues]);
@@ -947,7 +957,11 @@ export function ReportView({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 16 }}>
             <h2 className="at-h2"><em>综合审稿报告</em></h2>
           </div>
-          <HolisticReviewView report={holisticReport} severityFilter={sevFilter} />
+          <HolisticReviewView
+            report={holisticReport}
+            severityFilter={sevFilter}
+            onJumpToAnchor={handleJumpToAnchor}
+          />
         </div>
       )}
 

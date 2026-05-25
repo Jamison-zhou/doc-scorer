@@ -305,11 +305,7 @@ export function UserTable({ initial, currentUserId }: Props) {
 
         <div className="tbl-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px", borderTop: "1px solid var(--line)", fontSize: 12, color: "var(--ink-3)" }}>
           <span>共 <b className="tnum" style={{ color: "var(--ink-2)" }}>{filtered.length}</b> 人 · 当前选中 <b className="tnum" style={{ color: "var(--ink-2)" }}>{selected ? 1 : 0}</b> 行</span>
-          <span style={{ display: "flex", gap: 4 }}>
-            <button className="pg x" type="button">‹</button>
-            <button className="pg on" type="button">1</button>
-            <button className="pg x" type="button">›</button>
-          </span>
+          <span className="mono" style={{ fontSize: 11 }}>全部显示，无分页</span>
         </div>
       </div>
 

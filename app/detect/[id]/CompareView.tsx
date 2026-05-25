@@ -16,6 +16,7 @@
 
 import * as React from "react";
 import type { DetectionReport, Issue, Severity } from "@/lib/domain/types";
+import type { HolisticReviewReport, ReviewItem } from "@/lib/domain/detectors/d0_holisticReview";
 
 interface Props {
   /** 当前 run(新版) */
@@ -23,11 +24,13 @@ interface Props {
   currentFilename: string;
   currentCompletedAt: string;
   currentReport: DetectionReport;
+  currentHolistic?: HolisticReviewReport | null;
   /** 对比 run(旧版) */
   compareRunId: string;
   compareFilename: string;
   compareCompletedAt: string;
   compareReport: DetectionReport;
+  compareHolistic?: HolisticReviewReport | null;
   onClose: () => void;
 }
 
@@ -41,6 +44,56 @@ type DiffTag = "resolved" | "unchanged" | "new";
 interface TaggedIssue {
   issue: Issue;
   tag: DiffTag;
+}
+
+interface TaggedHolisticItem {
+  theme: string;
+  item: ReviewItem;
+  tag: DiffTag;
+}
+
+function holisticItemKey(theme: string, item: ReviewItem): string {
+  return [
+    theme,
+    item.severity ?? "low",
+    item.title.slice(0, 80),
+    (item.evidence ?? "").slice(0, 60),
+  ].join("|");
+}
+
+function buildHolisticDiff(
+  oldReport: HolisticReviewReport,
+  newReport: HolisticReviewReport,
+): TaggedHolisticItem[] {
+  const allOld = oldReport.themes.flatMap((t) =>
+    t.items.map((item) => ({ theme: t.title, item })),
+  );
+  const allNew = newReport.themes.flatMap((t) =>
+    t.items.map((item) => ({ theme: t.title, item })),
+  );
+  const oldKeys = new Set(allOld.map(({ theme, item }) => holisticItemKey(theme, item)));
+  const newKeys = new Set(allNew.map(({ theme, item }) => holisticItemKey(theme, item)));
+  const result: TaggedHolisticItem[] = [];
+  for (const row of allOld) {
+    if (!newKeys.has(holisticItemKey(row.theme, row.item))) {
+      result.push({ ...row, tag: "resolved" });
+    }
+  }
+  for (const row of allNew) {
+    if (oldKeys.has(holisticItemKey(row.theme, row.item))) {
+      result.push({ ...row, tag: "unchanged" });
+    }
+  }
+  for (const row of allNew) {
+    if (!oldKeys.has(holisticItemKey(row.theme, row.item))) {
+      result.push({ ...row, tag: "new" });
+    }
+  }
+  return result;
+}
+
+function countHolisticItems(report?: HolisticReviewReport | null): number {
+  return report?.themes.reduce((n, t) => n + t.items.length, 0) ?? 0;
 }
 
 function buildDiff(oldReport: DetectionReport, newReport: DetectionReport): TaggedIssue[] {
@@ -134,6 +187,57 @@ function SummaryCard({
   );
 }
 
+function HolisticIssueRow({ ti }: { ti: TaggedHolisticItem }) {
+  const cfg = TAG_CONFIG[ti.tag];
+  const sev = ti.item.severity ?? "low";
+  const [expanded, setExpanded] = React.useState(false);
+  return (
+    <div
+      style={{
+        borderLeft: `3px solid ${cfg.color}`,
+        background: cfg.bg,
+        borderRadius: "0 var(--r) var(--r) 0",
+        marginBottom: 6,
+        padding: "10px 14px",
+        cursor: "pointer",
+      }}
+      onClick={() => setExpanded((v) => !v)}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{
+          fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: "var(--r)",
+          color: cfg.color, border: `1px solid ${cfg.border}`, background: "transparent",
+          whiteSpace: "nowrap",
+        }}>
+          {cfg.label}
+        </span>
+        <span style={{
+          fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: "var(--r)",
+          color: SEV_COLOR[sev],
+          border: `1px solid ${SEV_COLOR[sev]}`,
+          whiteSpace: "nowrap",
+        }}>
+          {sev === "high" ? "高" : sev === "mid" ? "中" : "低"}
+        </span>
+        <span style={{ fontSize: 11.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
+          {ti.theme}
+        </span>
+        <span style={{ fontSize: 13, color: "var(--ink)", fontWeight: 500, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {ti.item.title}
+        </span>
+        <span style={{ marginLeft: "auto", color: "var(--ink-4)", fontSize: 11 }}>{expanded ? "▲" : "▼"}</span>
+      </div>
+      {expanded && (ti.item.evidence || ti.item.consequence || ti.item.ask) && (
+        <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--ink-2)" }}>
+          {ti.item.evidence && <div style={{ marginBottom: 6 }}>证据：{ti.item.evidence}</div>}
+          {ti.item.consequence && <div style={{ marginBottom: 6 }}>后果：{ti.item.consequence}</div>}
+          {ti.item.ask && <div>需明确：{ti.item.ask}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function IssueRow({ ti }: { ti: TaggedIssue }) {
   const cfg = TAG_CONFIG[ti.tag];
   const [expanded, setExpanded] = React.useState(false);
@@ -200,24 +304,37 @@ export function CompareView({
   currentFilename,
   currentCompletedAt,
   currentReport,
+  currentHolistic,
   compareRunId,
   compareFilename,
   compareCompletedAt,
   compareReport,
+  compareHolistic,
   onClose,
 }: Props) {
+  const holisticMode =
+    countHolisticItems(currentHolistic) > 0 || countHolisticItems(compareHolistic) > 0;
+
   const diff = React.useMemo(
     () => buildDiff(compareReport, currentReport),
     [compareReport, currentReport],
   );
+  const holisticDiff = React.useMemo(
+    () =>
+      holisticMode && currentHolistic && compareHolistic
+        ? buildHolisticDiff(compareHolistic, currentHolistic)
+        : [],
+    [holisticMode, compareHolistic, currentHolistic],
+  );
 
-  const resolved  = diff.filter((d) => d.tag === "resolved");
-  const unchanged = diff.filter((d) => d.tag === "unchanged");
-  const introduced = diff.filter((d) => d.tag === "new");
+  const activeDiff = holisticMode ? holisticDiff : diff;
+  const resolved  = activeDiff.filter((d) => d.tag === "resolved");
+  const unchanged = activeDiff.filter((d) => d.tag === "unchanged");
+  const introduced = activeDiff.filter((d) => d.tag === "new");
 
   const [filter, setFilter] = React.useState<DiffTag | "all">("all");
 
-  const visible = filter === "all" ? diff : diff.filter((d) => d.tag === filter);
+  const visible = filter === "all" ? activeDiff : activeDiff.filter((d) => d.tag === filter);
 
   // order: 新引入 → 仍在 → 已解决
   const ordered = [...visible].sort((a, b) => {
@@ -233,6 +350,11 @@ export function CompareView({
           <h2 style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", margin: 0 }}>
             版本对比
           </h2>
+          {holisticMode && (
+            <p style={{ margin: "6px 0 0", fontSize: 11.5, color: "var(--ink-3)" }}>
+              基于综合审稿报告 (D0) 对比，与上方综述计数一致
+            </p>
+          )}
           <div style={{ marginTop: 8, display: "flex", gap: 16, flexWrap: "wrap" }}>
             <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
               <span style={{ color: "var(--ink-2)" }}>旧版:</span>{" "}
@@ -274,7 +396,7 @@ export function CompareView({
             className={`chip ${filter === f ? "on" : ""}`}
             onClick={() => setFilter(f)}
           >
-            {f === "all" ? `全部 ${diff.length}` :
+            {f === "all" ? `全部 ${activeDiff.length}` :
              f === "new" ? `新引入 ${introduced.length}` :
              f === "unchanged" ? `仍在 ${unchanged.length}` :
              `已解决 ${resolved.length}`}
@@ -289,9 +411,13 @@ export function CompareView({
         </div>
       ) : (
         <div>
-          {ordered.map((ti, idx) => (
-            <IssueRow key={`${ti.tag}-${ti.issue.id}-${idx}`} ti={ti} />
-          ))}
+          {holisticMode
+            ? (ordered as TaggedHolisticItem[]).map((ti, idx) => (
+                <HolisticIssueRow key={`${ti.tag}-${ti.theme}-${ti.item.title}-${idx}`} ti={ti} />
+              ))
+            : (ordered as TaggedIssue[]).map((ti, idx) => (
+                <IssueRow key={`${ti.tag}-${ti.issue.id}-${idx}`} ti={ti} />
+              ))}
         </div>
       )}
     </div>

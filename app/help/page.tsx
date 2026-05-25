@@ -129,7 +129,7 @@ export default async function HelpPage() {
           <Section id="revision" num="03" title="修订与验证模式">
             <p>看完报告改了文档后,把<b>修改后的版本重新上传</b>,系统会:</p>
             <ol>
-              <li>识别这是上一版的修订版 (按文件名匹配)</li>
+              <li>系统通过<b>上一版 run 关联</b>或 URL 参数 <code>?prev=</code> 识别修订版(同文件名更易自动匹配)</li>
               <li>自动进入<b>验证模式</b>:不全篇重新审,只检查上一版的老问题是否被解决</li>
               <li>给出"已解决 X/Y"的进度 + 评分变化</li>
             </ol>
@@ -146,10 +146,10 @@ export default async function HelpPage() {
           {/* §4 历史与对比 */}
           <Section id="history" num="04" title="历史与对比">
             <p>右上头像下拉点"<b>我的历史</b>"进入历史列表,看到所有以往的稿子:</p>
-            <Figure src="/help-screenshots/help-05-history.png" alt="历史页 — 含最新一份卡片 + 列表 + 状态筛选" />
+            <Figure src="/help-screenshots/help-05-history.png" alt="历史页 — 含最新一份卡片 + 列表 + 状态统计" />
             <ul>
               <li>顶部<b>「最新一份」</b>大卡片是上次提交的稿子, 可直接打开报告</li>
-              <li>下方筛选钮:全部 / 已完成 / 失败 — 点切换</li>
+              <li>下方<b>统计摘要</b>展示全部 / 已完成 / 失败数量(当前为只读,暂不支持点击筛选)</li>
               <li>列表显示:文件名 / 状态 / 高 中 低问题数 / 总问题数 / 提交时间</li>
               <li>同一份文档的多次修订会按版本顺序聚合 (第 1 版 / 第 2 版 / 第 3 版...)</li>
             </ul>
@@ -158,19 +158,22 @@ export default async function HelpPage() {
           {/* §5 配额与限制 */}
           <Section id="quota" num="05" title="配额与限制">
             <Subhead>每日配额</Subhead>
-            <p>系统对每个售前账号按日限额 (默认每日 20 次检测),顶部导航栏右上角的小标签会实时显示今日剩余次数。</p>
-            <Figure src="/help-screenshots/help-06-me.png" alt="账号设置页 — 今日配额 + 我的用量统计" />
+            <p>系统对每个售前账号按日限额 (默认每日 20 次检测)。顶部导航栏 pill 显示今日<b>已用/上限</b>;首页配额卡与<b>账号设置</b>页可查看剩余次数与个人用量。</p>
+            <Figure src="/help-screenshots/help-06-me.png" alt="账号设置页 — 头像、密码、今日配额与用量统计" />
             <ul>
               <li>跨日重置 (每日北京时间 00:00 清零)</li>
               <li>用完后当日不能再上传,提示"配额用尽"</li>
               <li>需要临时提额请联系管理员</li>
             </ul>
 
+            <Subhead>账号设置</Subhead>
+            <p>右上头像下拉 → <b>账号设置</b>,可更换头像、修改密码,并查看只读个人信息与用量统计。</p>
+
             <Subhead>文件限制</Subhead>
             <ul>
               <li>仅支持 .docx (Word 2007 以后版本); .doc / .pdf / .txt 暂不支持</li>
               <li>单文件 ≤ 10 MB</li>
-              <li>解析失败 (文件损坏或非标准格式) 会直接报错,不消耗配额</li>
+              <li>上传前格式/大小校验失败<b>不计入</b>配额;已进入检测流程后失败仍计 1 次</li>
             </ul>
           </Section>
 

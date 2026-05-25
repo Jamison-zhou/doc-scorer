@@ -95,11 +95,11 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
   try {
     form = await req.formData();
   } catch (e) {
+    console.error("[attach-solution] formData parse failed:", e);
     return NextResponse.json(
       {
         error: "INVALID_MULTIPART",
         message: "请求体不是合法的 multipart/form-data",
-        detail: e instanceof Error ? e.message : String(e),
       },
       { status: 400 },
     );

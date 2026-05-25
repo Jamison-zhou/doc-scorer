@@ -13,10 +13,12 @@ interface Props {
   currentFilename: string;
   currentCompletedAt: string;
   currentReport: DetectionReport;
+  currentHolistic?: import("@/lib/domain/detectors/d0_holisticReview").HolisticReviewReport | null;
   compareRunId: string;
   compareFilename: string;
   compareCompletedAt: string;
   compareReport: DetectionReport;
+  compareHolistic?: import("@/lib/domain/detectors/d0_holisticReview").HolisticReviewReport | null;
 }
 
 export function CompareShell(props: Props) {
