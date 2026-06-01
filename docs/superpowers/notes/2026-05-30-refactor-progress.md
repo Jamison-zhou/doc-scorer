@@ -199,6 +199,8 @@
 - Targeted detect report page model tests: passed.
 - Targeted user-table modal model tests: passed.
 - `npx tsc --noEmit`: passed (2026-06-01 wrap-up; test-only TS fixes in cases/sidebar/extractor tests).
+- `npm run test:db`: passed (2026-06-01; 5 files / 58 tests).
+- Dual-remote push (2026-06-01): `origin` Codeup + `github` https://github.com/Jamison-zhou/doc-scorer — branch `codex/refactor-lightweight-superpowers` @ `17b20b6`.
 - `npm test`: passed, 144 passed test files, 6 skipped true-DB suites, 940 passed tests, 69 skipped tests.
 - `npm run build`: passed.
 - `docs/testing.md`: documents default, true-DB, true-DB+LLM, and build gates.
