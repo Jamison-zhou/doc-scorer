@@ -22,43 +22,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { signIn } from "next-auth/react";
 import { EyeIcon, EyeOffIcon } from "@/components/ui/icons";
 import { useAuthShell } from "../AuthShellContext";
-
-const LOCKED_PREFIX = "ACCOUNT_LOCKED:";
-
-function formatLockoutMessage(raw: string): string {
-  const ms = Number.parseInt(raw.slice(LOCKED_PREFIX.length), 10);
-  if (!Number.isFinite(ms) || ms <= 0) return "账号已锁定,请稍后再试,或联系管理员。";
-  const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  return `账号已锁定,约 ${minutes} 分钟后再试,或联系管理员。`;
-}
-
-function mapError(rawError: string): string {
-  if (rawError.includes(LOCKED_PREFIX)) {
-    const idx = rawError.indexOf(LOCKED_PREFIX);
-    return formatLockoutMessage(rawError.slice(idx));
-  }
-  if (rawError === "CredentialsSignin") return "账号或密码不正确。";
-  return rawError;
-}
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
-const PHONE_RE = /^1[3-9]\d{9}$/;
-
-const loginSchema = z.object({
-  account: z
-    .string()
-    .min(1, { message: "请输入账号。" })
-    .refine((v) => EMAIL_RE.test(v.trim()) || PHONE_RE.test(v.trim()), {
-      message: "账号格式不正确,请检查后重试。",
-    }),
-  password: z.string().min(6, { message: "密码至少 6 位。" }),
-});
-
-type LoginFormValues = z.infer<typeof loginSchema>;
+import {
+  buildLoginCredentials,
+  loginSchema,
+  mapLoginError,
+  type LoginFormValues,
+} from "./loginFormModel";
 
 const inputStyle: React.CSSProperties = {
   fontFamily: "var(--font-sans)",
@@ -116,16 +88,9 @@ export default function LoginForm() {
     setError("");
     shell.setMode("submitting");
     try {
-      const trimmed = values.account.trim();
-      const normalized = EMAIL_RE.test(trimmed) ? trimmed.toLowerCase() : trimmed;
-      const res = await signIn("credentials", {
-        email: normalized,
-        password: values.password,
-        redirect: false,
-        callbackUrl,
-      });
+      const res = await signIn("credentials", buildLoginCredentials(values, callbackUrl));
       if (!res || res.error) {
-        setError(mapError(res?.error ?? "登录请求失败,请重试。"));
+        setError(mapLoginError(res?.error ?? "登录请求失败,请重试。"));
         shell.setMode("error");
         return;
       }

@@ -16,6 +16,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
+import {
+  filterAdminSidebarGroups,
+  formatAdminSidebarCount,
+  getAdminSidebarCounts,
+  getAdminSystemStatusView,
+  isAdminSidebarItemActive,
+} from "./adminSidebarModel";
 
 interface NavItem {
   id: string;
@@ -63,11 +70,6 @@ const I = {
   shield: <Ico d='<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' />,
 };
 
-function formatCount(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(n);
-}
-
 interface AdminSidebarProps {
   /** 当前用户的 permission 列表 (从 SSR session 注入). 空数组等于无权限 → 啥都不显示. */
   permissions: string[];
@@ -82,13 +84,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
     swrFetcher,
     { revalidateOnFocus: false, dedupingInterval: 60_000 },
   );
-  const loaded = data != null;
-  const counts = data ?? { users: 0, runs: 0, casesDraft: 0 };
-  const isAdmin = role === "admin";
-  const has = React.useCallback(
-    (perm?: string) => isAdmin || !perm || permissions.includes(perm),
-    [permissions, isAdmin],
-  );
+  const { loaded, counts } = getAdminSidebarCounts(data);
   const NAV: NavGroup[] = [
     {
       group: "概览",
@@ -118,7 +114,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
         { id: "users", label: "用户管理", href: "/admin/users", icon: I.users, badge: loaded ? counts.users : undefined, permission: "module:users" },
         { id: "role-reference", label: "角色权限对照", href: "/admin/role-reference", icon: I.shield, permission: "module:users" },
         { id: "roster", label: "员工花名册", href: "/admin/roster", icon: I.users, permission: "module:roster" },
-        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatCount(counts.runs) : undefined, permission: "module:runlogs" },
+        { id: "logs", label: "运行日志", href: "/admin/runlogs", icon: I.logs, badge: loaded ? formatAdminSidebarCount(counts.runs) : undefined, permission: "module:runlogs" },
       ],
     },
     {
@@ -139,17 +135,8 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
     },
   ];
 
-  function isActive(href?: string): boolean {
-    if (!href) return false;
-    if (href === "/admin") return pathname === "/admin";
-    return pathname === href || pathname.startsWith(href + "/");
-  }
-
   // 按权限过滤 NAV (空 group 也整组隐藏)
-  const filteredNav = NAV.map((grp) => ({
-    ...grp,
-    items: grp.items.filter((it) => has(it.permission)),
-  })).filter((grp) => grp.items.length > 0);
+  const filteredNav = filterAdminSidebarGroups(NAV, permissions, role);
 
   return (
     <aside className="sb" style={{
@@ -169,7 +156,7 @@ export function AdminSidebar({ permissions, role }: AdminSidebarProps) {
             padding: "0 10px 6px",
           }}>{grp.group}</div>
           {grp.items.map((it) => {
-            const active = isActive(it.href);
+            const active = isAdminSidebarItemActive(pathname, it.href);
             const klass = `sb-item ${active ? "active" : ""} ${it.p5 ? "muted" : ""}`;
             const inner = (
               <>
@@ -251,26 +238,9 @@ function SystemStatus() {
           queue?: { active?: number; pending?: number } | null;
         };
         if (cancelled) return;
-        if (data.db !== "ok") {
-          setLabel("数据库离线");
-          setDotColor("var(--high)");
-          return;
-        }
-        const busy =
-          data.queue != null &&
-          ((data.queue.active ?? 0) > 0 || (data.queue.pending ?? 0) > 0);
-        if (busy) {
-          setLabel("检测中");
-          setDotColor("var(--warn)");
-          return;
-        }
-        if (data.ok) {
-          setLabel("服务正常");
-          setDotColor("var(--ok)");
-          return;
-        }
-        setLabel("服务异常");
-        setDotColor("var(--high)");
+        const status = getAdminSystemStatusView(data);
+        setLabel(status.label);
+        setDotColor(status.dotColor);
       } catch {
         if (!cancelled) {
           setLabel("服务异常");

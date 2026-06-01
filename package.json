@@ -12,6 +12,8 @@
     "start:direct": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:db": "set RUN_DB_TESTS=1&& vitest run tests/integration/p3_auth.test.ts tests/integration/p3_quota.test.ts tests/integration/p4_register.test.ts tests/integration/p4_admin_users.test.ts app/api/me/password/route.test.ts",
+    "test:e2e": "set RUN_DB_TESTS=1&& vitest run tests/integration/p3_api.test.ts",
     "lint": "node scripts/with-node.cjs node_modules/next/dist/bin/next lint",
     "lint:strict": "node scripts/with-node.cjs node_modules/next/dist/bin/next lint --max-warnings 0",
     "db:up": "docker compose -f docker-compose.dev.yml up -d",

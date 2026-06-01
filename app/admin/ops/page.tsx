@@ -12,13 +12,21 @@ import { auth } from "@/lib/platform/auth";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import type { Session } from "next-auth";
+import {
+  buildOpsAiStatus,
+  calculateOpsFailRate,
+  calculateOpsLatencyPercentiles,
+  formatOpsErrorRatio,
+  formatOpsTokens,
+  getOpsCutoffs,
+  sumOpsErrorCounts,
+} from "./opsPageModel";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 30;
 
 async function fetchOpsData() {
-  const since30 = new Date(Date.now() - 30 * 86_400_000);
-  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const { since30, since24h } = getOpsCutoffs();
 
   const [
     activeLLM,
@@ -67,34 +75,9 @@ async function fetchOpsData() {
     `,
   ]);
 
-  // P50 / P95 计算
-  const elapsed = completedRuns30
-    .map((r) => r.completed_at!.getTime() - r.started_at!.getTime())
-    .sort((a, b) => a - b);
-  const pct = (p: number) =>
-    elapsed.length === 0 ? 0 : elapsed[Math.floor(elapsed.length * p)] ?? 0;
-  const p50 = pct(0.5);
-  const p95 = pct(0.95);
-  const failRate = runs30 > 0 ? (failedRuns30 / runs30) * 100 : 0;
-
-  // AI 配置状态
-  let aiStatus: { kind: "ok" | "warn" | "bad"; line: string };
-  if (!activeLLM) {
-    aiStatus = { kind: "bad", line: "未启用任何配置 — 检测流程无法运行" };
-  } else {
-    const protoLabel =
-      activeLLM.api_protocol === "anthropic" ? "Anthropic API" : "OpenAI 兼容";
-    const recentFail =
-      lastLLMCall && lastLLMCall.error
-        ? `· 最近一次调用失败 (${lastLLMCall.called_at
-            .toLocaleString("zh-CN", { hour12: false })
-            .slice(5, 16)})`
-        : "";
-    aiStatus = {
-      kind: recentFail ? "warn" : "ok",
-      line: `${activeLLM.name} · ${protoLabel} · ${activeLLM.model}${recentFail ? " " + recentFail : ""}`,
-    };
-  }
+  const { p50, p95 } = calculateOpsLatencyPercentiles(completedRuns30);
+  const failRate = calculateOpsFailRate(runs30, failedRuns30);
+  const aiStatus = buildOpsAiStatus(activeLLM, lastLLMCall);
 
   return {
     aiStatus,
@@ -119,10 +102,7 @@ export default async function AdminOpsPage() {
 
   const data = await fetchOpsData();
 
-  const totalErrors24h = data.errorsByStage24h.reduce(
-    (s, r) => s + Number(r.cnt),
-    0
-  );
+  const totalErrors24h = sumOpsErrorCounts(data.errorsByStage24h);
 
   return (
     <div className="page">
@@ -202,12 +182,12 @@ export default async function AdminOpsPage() {
           <MetricCell label="LLM 调用次数" value={data.llmCalls30.toLocaleString()} unit="次" />
           <MetricCell
             label="输入 Tokens"
-            value={fmtTokens(data.tokensIn30)}
+            value={formatOpsTokens(data.tokensIn30)}
             unit=""
           />
           <MetricCell
             label="输出 Tokens"
-            value={fmtTokens(data.tokensOut30)}
+            value={formatOpsTokens(data.tokensOut30)}
             unit=""
           />
         </div>
@@ -257,9 +237,7 @@ export default async function AdminOpsPage() {
                     {Number(r.cnt)}
                   </Td>
                   <Td align="right" muted>
-                    {totalErrors24h > 0
-                      ? `${Math.round((Number(r.cnt) / totalErrors24h) * 100)}%`
-                      : "—"}
+                    {formatOpsErrorRatio(r.cnt, totalErrors24h)}
                   </Td>
                 </tr>
               ))}
@@ -441,10 +419,4 @@ function Td({
       {children}
     </td>
   );
-}
-
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
 }

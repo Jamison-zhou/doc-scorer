@@ -8,7 +8,7 @@
  *      LLMCallTrace 写入并被聚合到 total_tokens
  *   2. token bucket consume 在每次 LLM 调用前被 await(确认集成点正确)
  *   3. uploadedFile 不存在 → status=failed + notifier
- *   4. parseDocument 抛(空 buffer → "Empty buffer") → status=failed + stage=parse
+ *   4. document ingestion 抛(空 buffer → "Empty buffer") → status=failed + stage=parse
  *   5. pipeline 抛 → status=failed + stage=pipeline
  *   6. processDetectionJob 永不 throw(吞所有异常,queue 框架视为成功)
  *
@@ -58,10 +58,10 @@ vi.mock("./storage", () => {
   };
 });
 
-// ---- mock parseDocument ----
-vi.mock("./docParser", () => {
+// ---- mock document ingestion ----
+vi.mock("./detection/documentIngestion", () => {
   return {
-    parseDocument: vi.fn(),
+    ingestDocumentForDetection: vi.fn(),
   };
 });
 
@@ -104,7 +104,7 @@ import {
 } from "./queueBootstrap";
 import { db } from "./db";
 import { getStorage } from "./storage";
-import { parseDocument } from "./docParser";
+import { ingestDocumentForDetection } from "./detection/documentIngestion";
 import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
 import { runVerificationPipeline } from "@/lib/domain/verificationPipeline";
 import { notifyAdmin } from "./notifier";
@@ -118,7 +118,7 @@ const mockTraceCreate = db.lLMCallTrace.create as unknown as ReturnType<typeof v
 const mockTraceAgg = db.lLMCallTrace.aggregate as unknown as ReturnType<typeof vi.fn>;
 const mockCaseUpsert = db.projectCase.upsert as unknown as ReturnType<typeof vi.fn>;
 const mockGetStorage = getStorage as unknown as ReturnType<typeof vi.fn>;
-const mockParse = parseDocument as unknown as ReturnType<typeof vi.fn>;
+const mockIngest = ingestDocumentForDetection as unknown as ReturnType<typeof vi.fn>;
 const mockPipeline = runDetectionPipelineFull as unknown as ReturnType<typeof vi.fn>;
 const mockVerificationPipeline = runVerificationPipeline as unknown as ReturnType<typeof vi.fn>;
 const mockNotify = notifyAdmin as unknown as ReturnType<typeof vi.fn>;
@@ -190,7 +190,7 @@ beforeEach(() => {
     exists: vi.fn(),
     resolveAbsolute: vi.fn(),
   });
-  mockParse.mockResolvedValue({ text: "需求一:用户管理。", format: "docx" });
+  mockIngest.mockResolvedValue({ text: "需求一:用户管理。", format: "docx" });
   mockPipeline.mockResolvedValue({
     report: {
       project_name: "测试",
@@ -372,8 +372,8 @@ describe("processDetectionJob — 失败路径(永不 throw)", () => {
     expect(mockNotify.mock.calls[0][0]).toBe("error");
   });
 
-  it("parseDocument 抛 Empty buffer → status=failed + stage=parse", async () => {
-    mockParse.mockRejectedValue(new Error("Empty buffer"));
+  it("document ingestion 抛 Empty buffer → status=failed + stage=parse", async () => {
+    mockIngest.mockRejectedValue(new Error("Empty buffer"));
     const bucket = makeNoopBucket();
     const client = makeMockClient();
 
@@ -389,8 +389,8 @@ describe("processDetectionJob — 失败路径(永不 throw)", () => {
     expect(mockNotify.mock.calls[0][1]).toMatch(/\(parse\)/);
   });
 
-  it("parseDocument 抛 Unsupported format → stage=parse", async () => {
-    mockParse.mockRejectedValue(new Error("Unsupported format: foo"));
+  it("document ingestion 抛 Unsupported format → stage=parse", async () => {
+    mockIngest.mockRejectedValue(new Error("Unsupported format: foo"));
     const bucket = makeNoopBucket();
     const client = makeMockClient();
     await processDetectionJob(JOB, {
@@ -762,14 +762,13 @@ describe("processDetectionJob — verification 分支 (Step 5b)", () => {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// 文本脱敏接入回归 (Task 2)
+// document ingestion 接入回归
 // ---------------------------------------------------------------------------
 
-describe("processDetectionJob — 文本脱敏接入", () => {
-  it("happy path: parseDocument 返含手机号的文本 → pipeline 收到脱敏后版本", async () => {
-    // parseDocument 返回含手机号的原始文本
-    mockParse.mockResolvedValue({
-      text: "用户 13912345678 上传文档",
+describe("processDetectionJob — document ingestion 接入", () => {
+  it("happy path: ingestion 返回的文本进入 pipeline", async () => {
+    mockIngest.mockResolvedValue({
+      text: "用户 139****5678 上传文档",
       images: [],
       textWithImageMarkers: undefined,
     });
@@ -803,19 +802,16 @@ describe("processDetectionJob — 文本脱敏接入", () => {
       tokenBucket: bucket,
     });
 
-    // pipeline 第一个参数应是脱敏后的文本，手机号已被 mask
     expect(capturedTexts).toHaveLength(1);
     expect(capturedTexts[0]).toBe("用户 139****5678 上传文档");
-    // 原始号码不应出现
     expect(capturedTexts[0]).not.toContain("13912345678");
   });
 
-  it("textWithImageMarkers 也脱敏: 含手机号的 textWithImageMarkers → pipeline 收到脱敏版本", async () => {
-    // parseDocument 返回 text 干净但 textWithImageMarkers 含手机号
-    mockParse.mockResolvedValue({
+  it("textWithImageMarkers 从 ingestion 返回后进入多模态 pipeline", async () => {
+    mockIngest.mockResolvedValue({
       text: "正常文档内容",
       images: [{ contentType: "image/png", dataBase64: "abc" }],
-      textWithImageMarkers: "附图说明 15099998888 联系人 [图片1]",
+      textWithImageMarkers: "附图说明 150****8888 联系人 [图片1]",
     });
 
     let capturedMultimodalOpts: { textWithImageMarkers?: string } | undefined;
@@ -847,7 +843,6 @@ describe("processDetectionJob — 文本脱敏接入", () => {
       tokenBucket: bucket,
     });
 
-    // textWithImageMarkers 也被脱敏
     expect(capturedMultimodalOpts).toBeDefined();
     expect(capturedMultimodalOpts!.textWithImageMarkers).toBe(
       "附图说明 150****8888 联系人 [图片1]"

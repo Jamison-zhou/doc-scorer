@@ -13,6 +13,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import {
+  buildPatternCandidateDeleteBody,
+  buildPatternCandidateInvalidInputBody,
+  buildPatternCandidateNotFoundBody,
+  buildPatternCandidateReviewUpdateData,
+  buildPatternCandidateUpdateBody,
+  parsePatternCandidatePatchStatus,
+  serializePatternCandidateDetail,
+} from "./patternCandidateDetailRouteModel";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
@@ -28,15 +37,10 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
       module: { select: { id: true, name: true, version: true, is_active: true } },
     },
   });
-  if (!c) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  if (!c) return NextResponse.json(buildPatternCandidateNotFoundBody(), { status: 404 });
 
   return NextResponse.json({
-    candidate: {
-      ...c,
-      created_at: c.created_at.toISOString(),
-      updated_at: c.updated_at.toISOString(),
-      reviewed_at: c.reviewed_at ? c.reviewed_at.toISOString() : null,
-    },
+    candidate: serializePatternCandidateDetail(c),
   });
 }
 
@@ -49,35 +53,20 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "INVALID_INPUT", message: "body must be JSON" }, { status: 400 });
+    return NextResponse.json(buildPatternCandidateInvalidInputBody("body must be JSON"), { status: 400 });
   }
-  const status = (body as { status?: string } | null)?.status;
-  if (status !== "rejected" && status !== "pending") {
-    return NextResponse.json(
-      { error: "INVALID_INPUT", message: "status must be 'rejected' or 'pending'; use /promote to promote" },
-      { status: 400 },
-    );
-  }
+  const parsed = parsePatternCandidatePatchStatus(body);
+  if (!parsed.ok) return NextResponse.json(parsed.body, { status: 400 });
 
   try {
     const updated = await db.patternCandidate.update({
       where: { id },
-      data: {
-        status,
-        reviewer_id: a.session.user.id,
-        reviewed_at: new Date(),
-      },
+      data: buildPatternCandidateReviewUpdateData(parsed.status!, a.session.user.id),
       select: { id: true, status: true, reviewed_at: true },
     });
-    return NextResponse.json({
-      ok: true,
-      candidate: {
-        ...updated,
-        reviewed_at: updated.reviewed_at ? updated.reviewed_at.toISOString() : null,
-      },
-    });
+    return NextResponse.json(buildPatternCandidateUpdateBody(updated));
   } catch {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    return NextResponse.json(buildPatternCandidateNotFoundBody(), { status: 404 });
   }
 }
 
@@ -87,8 +76,8 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
   const { id } = await ctx.params;
   try {
     await db.patternCandidate.delete({ where: { id } });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(buildPatternCandidateDeleteBody());
   } catch {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    return NextResponse.json(buildPatternCandidateNotFoundBody(), { status: 404 });
   }
 }

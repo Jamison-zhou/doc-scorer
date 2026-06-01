@@ -64,6 +64,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const PREFIX = "__test_admin_users_";
 const adminEmail = `${PREFIX}admin@example.com`;
 const presalesEmail = `${PREFIX}presales@example.com`;
+const describeDb = process.env.RUN_DB_TESTS === "1" ? describe : describe.skip;
 
 let adminId = "";
 let presalesId = "";
@@ -91,7 +92,7 @@ async function cleanupAll(): Promise<void> {
   });
 }
 
-describe("P4 Task 14 — admin users API (真 DB)", () => {
+describeDb("P4 Task 14 — admin users API (真 DB)", () => {
   beforeAll(async () => {
     await cleanupAll();
     // 真创建 admin + presales 测试账号 (helper 调用 auth 拿 session 时,id 必须存在)

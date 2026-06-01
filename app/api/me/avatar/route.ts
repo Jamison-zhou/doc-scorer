@@ -6,15 +6,27 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/platform/auth";
+import {
+  deleteAvatarFiles,
+  detectImageMagicBytes,
+  inferExtFromMime,
+  normalizeAvatarBuffer,
+  saveAvatar,
+  type AvatarExt,
+} from "@/lib/platform/avatarStorage";
 import { db } from "@/lib/platform/db";
 import {
-  AVATAR_MAX_BYTES,
-  saveAvatar,
-  deleteAvatarFiles,
-  inferExtFromMime,
-  detectImageMagicBytes,
-  normalizeAvatarBuffer,
-} from "@/lib/platform/avatarStorage";
+  buildAvatarDbError,
+  buildAvatarInvalidFormError,
+  buildAvatarProcessingError,
+  buildAvatarStorageError,
+  buildAvatarUpdateData,
+  buildAvatarUrl,
+  getAvatarFileBlocker,
+  getAvatarMagicBytesBlocker,
+  getAvatarMimeBlocker,
+  getAvatarSizeBlocker,
+} from "./avatarRouteModel";
 
 export async function POST(req: NextRequest): Promise<Response> {
   const session = await auth();
@@ -27,109 +39,55 @@ export async function POST(req: NextRequest): Promise<Response> {
   try {
     formData = await req.formData();
   } catch {
-    return NextResponse.json(
-      { error: "INVALID_FILE", message: "请求格式不对 (需要 multipart/form-data)" },
-      { status: 400 },
-    );
+    return NextResponse.json(buildAvatarInvalidFormError(), { status: 400 });
   }
 
   const file = formData.get("file");
-  if (!(file instanceof File)) {
-    return NextResponse.json(
-      { error: "INVALID_FILE", message: "缺少 file 字段或不是文件" },
-      { status: 400 },
-    );
-  }
+  const fileBlocker = getAvatarFileBlocker(file);
+  if (fileBlocker) return NextResponse.json(fileBlocker.body, { status: fileBlocker.status });
 
-  if (file.size > AVATAR_MAX_BYTES) {
-    return NextResponse.json(
-      {
-        error: "FILE_TOO_LARGE",
-        message: `头像不能超过 ${Math.round(AVATAR_MAX_BYTES / 1024 / 1024)} MB (当前 ${(file.size / 1024 / 1024).toFixed(2)} MB)`,
-      },
-      { status: 400 },
-    );
-  }
+  const avatarFile = file as File;
+  const sizeBlocker = getAvatarSizeBlocker(avatarFile.size);
+  if (sizeBlocker) return NextResponse.json(sizeBlocker.body, { status: sizeBlocker.status });
 
-  const mimeExt = inferExtFromMime(file.type);
-  if (!mimeExt) {
-    return NextResponse.json(
-      {
-        error: "UNSUPPORTED_FORMAT",
-        message: `头像只支持 jpg / png / webp (浏览器声明: ${file.type || "未知"})`,
-      },
-      { status: 400 },
-    );
-  }
+  const mimeExt = inferExtFromMime(avatarFile.type);
+  const mimeBlocker = getAvatarMimeBlocker(mimeExt, avatarFile.type);
+  if (mimeBlocker) return NextResponse.json(mimeBlocker.body, { status: mimeBlocker.status });
+  const declaredExt = mimeExt as AvatarExt;
 
-  const buffer = Buffer.from(await file.arrayBuffer());
+  const buffer = Buffer.from(await avatarFile.arrayBuffer());
   const actualExt = detectImageMagicBytes(buffer);
-  if (!actualExt) {
-    return NextResponse.json(
-      {
-        error: "MAGIC_BYTES_MISMATCH",
-        message: "文件实际内容不是合法的 jpg/png/webp 图片",
-      },
-      { status: 400 },
-    );
-  }
-  const norm = (e: string) => (e === "jpeg" ? "jpg" : e);
-  if (norm(mimeExt) !== norm(actualExt)) {
-    return NextResponse.json(
-      {
-        error: "MAGIC_BYTES_MISMATCH",
-        message: `文件声明的格式 (${mimeExt}) 跟实际内容 (${actualExt}) 不一致`,
-      },
-      { status: 400 },
-    );
-  }
+  const magicBlocker = getAvatarMagicBytesBlocker(declaredExt, actualExt);
+  if (magicBlocker) return NextResponse.json(magicBlocker.body, { status: magicBlocker.status });
+  const detectedExt = actualExt as AvatarExt;
 
   let normalized: Buffer;
   try {
-    normalized = await normalizeAvatarBuffer(buffer, actualExt);
+    normalized = await normalizeAvatarBuffer(buffer, detectedExt);
   } catch {
-    return NextResponse.json(
-      {
-        error: "IMAGE_PROCESS_FAILED",
-        message: "无法处理该图片，请换一张 jpg/png/webp 重试",
-      },
-      { status: 400 },
-    );
+    return NextResponse.json(buildAvatarProcessingError(), { status: 400 });
   }
 
-  const ts = Date.now();
-  const avatarUrl = `/api/avatar/${userId}?v=${ts}`;
+  const avatarUrl = buildAvatarUrl(userId, Date.now());
 
   try {
-    await saveAvatar(userId, actualExt, normalized);
-  } catch (e) {
-    return NextResponse.json(
-      {
-        error: "STORAGE_WRITE_FAILED",
-        message: "保存头像失败，请稍后重试",
-      },
-      { status: 500 },
-    );
+    await saveAvatar(userId, detectedExt, normalized);
+  } catch {
+    return NextResponse.json(buildAvatarStorageError(), { status: 500 });
   }
 
   try {
     await db.user.update({
       where: { id: userId },
-      data: { avatar_url: avatarUrl },
+      data: buildAvatarUpdateData(avatarUrl),
     });
-  } catch (e) {
+  } catch {
     try {
       await deleteAvatarFiles(userId);
     } catch {
       // 尽力删刚写入的文件
     }
-    return NextResponse.json(
-      {
-        error: "DB_UPDATE_FAILED",
-        message: "更新头像记录失败，请稍后重试",
-      },
-      { status: 500 },
-    );
+    return NextResponse.json(buildAvatarDbError(), { status: 500 });
   }
 
   return NextResponse.json({ ok: true, avatar_url: avatarUrl });

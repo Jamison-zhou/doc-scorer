@@ -25,84 +25,28 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { CaseCreateModal } from "./CaseCreateModal";
 import { ReviewMode } from "./ReviewMode";
+import {
+  buildCaseListApiQueryString,
+  buildCaseListKpis,
+  buildCaseListUrlQueryString,
+  CASE_LIST_HAS_SOLUTION_FILTERS,
+  CASE_LIST_OUTCOME_COLOR,
+  CASE_LIST_OUTCOME_FILTERS,
+  getCaseListOutcomeLabel,
+  getCaseListOutcomeTagClass,
+  isCaseListInitialRequest,
+  mapCaseListApiItems,
+  parseCaseListHasSolutionFilter,
+  parseCaseListOutcomeFilter,
+  relativeCaseTime,
+  type CaseListResponse,
+  type CaseRow,
+  type Outcome,
+  type OutcomeCounts,
+  type StandardModuleOption,
+} from "./caseListModel";
 
-type Outcome = "draft" | "standard" | "custom" | "failed";
-type Source = "auto" | "manual";
-
-export interface CaseRow {
-  id: string;
-  title: string;
-  client_name: string | null;
-  industry_tag: string | null;
-  outcome: Outcome;
-  source: Source;
-  created_at: string;
-  updated_at: string;
-  last_accessed_at: string | null;
-  archived_at: string | null;
-  has_solution: boolean;
-  has_run: boolean;
-  reviewer: { id: string; name: string; email: string | null } | null;
-  owner: { id: string; name: string; email: string | null } | null;
-  standard_module: { id: string; name: string } | null;
-}
-
-export interface OutcomeCounts {
-  all: number;
-  draft: number;
-  standard: number;
-  custom: number;
-  failed: number;
-}
-
-interface ListResp {
-  items: Array<{
-    id: string; title: string;
-    client_name: string | null; industry_tag: string | null;
-    outcome: Outcome; source: Source;
-    created_at: string; updated_at: string;
-    last_accessed_at: string | null; archived_at: string | null;
-    solution_id: string | null; requirement_run_id: string | null;
-    reviewer: { id: string; name: string; email: string | null } | null;
-    owner: { id: string; name: string; email: string | null } | null;
-    standard_module: { id: string; name: string } | null;
-  }>;
-  page: number; pageSize: number; total: number; archivedTotal: number;
-}
-
-interface StandardModuleOption {
-  id: string;
-  name: string;
-}
-
-/** 相对时间: "3 天前" 等 */
-function relativeTime(isoStr: string): string {
-  const diff = Date.now() - new Date(isoStr).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "刚刚";
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  const months = Math.floor(days / 30);
-  return `${months} 个月前`;
-}
-
-const OUTCOME_LABEL: Record<Outcome | "all", string> = {
-  all: "全部",
-  draft: "待复盘",
-  standard: "已用标准模块",
-  custom: "大量定制",
-  failed: "失败 / 被否",
-};
-
-const OUTCOME_COLOR: Record<Outcome, string> = {
-  draft: "var(--ink-3)",
-  standard: "var(--ok)",
-  custom: "var(--warn)",
-  failed: "var(--high)",
-};
+export type { CaseRow, OutcomeCounts } from "./caseListModel";
 
 interface Props {
   initial: CaseRow[];
@@ -116,21 +60,14 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
   const searchParams = useSearchParams();
 
   // #13 从 URL 初始化筛选状态
-  const initOutcome = (): Outcome | "all" => {
-    const v = searchParams.get("outcome");
-    if (v === "draft" || v === "standard" || v === "custom" || v === "failed") return v;
-    return "all";
-  };
-  const initHasSolution = (): "all" | "yes" | "no" => {
-    const v = searchParams.get("hasSol");
-    if (v === "yes" || v === "no") return v;
-    return "all";
-  };
-
-  const [outcomeFilter, setOutcomeFilter] = React.useState<Outcome | "all">(initOutcome);
+  const [outcomeFilter, setOutcomeFilter] = React.useState(() =>
+    parseCaseListOutcomeFilter(searchParams.get("outcome")),
+  );
   const [search, setSearch] = React.useState(searchParams.get("q") ?? "");
   const [searchDebounced, setSearchDebounced] = React.useState(searchParams.get("q") ?? "");
-  const [hasSolution, setHasSolution] = React.useState<"all" | "yes" | "no">(initHasSolution);
+  const [hasSolution, setHasSolution] = React.useState(() =>
+    parseCaseListHasSolutionFilter(searchParams.get("hasSol")),
+  );
   const [showArchived, setShowArchived] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [reviewModeOpen, setReviewModeOpen] = React.useState(false);
@@ -152,12 +89,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
 
   // #13 筛选变化时同步 URL (replace 不入 history) + 重置 page
   React.useEffect(() => {
-    const qs = new URLSearchParams();
-    if (outcomeFilter !== "all") qs.set("outcome", outcomeFilter);
-    if (searchDebounced) qs.set("q", searchDebounced);
-    if (hasSolution !== "all") qs.set("hasSol", hasSolution);
-    if (showArchived) qs.set("archived", "1");
-    const qstr = qs.toString();
+    const qstr = buildCaseListUrlQueryString({ outcomeFilter, searchDebounced, hasSolution, showArchived });
     router.replace(qstr ? `?${qstr}` : "?", { scroll: false });
     setPage(1);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,52 +100,34 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
     setPage(1);
   }, [standardModuleId]);
 
-  // 拼 query
-  const qs = new URLSearchParams();
-  if (outcomeFilter !== "all") qs.set("outcome", outcomeFilter);
-  if (searchDebounced) qs.set("search", searchDebounced);
-  if (hasSolution !== "all") qs.set("hasSolution", hasSolution === "yes" ? "true" : "false");
-  if (showArchived) qs.set("showArchived", "true");
-  if (standardModuleId) qs.set("standardModuleId", standardModuleId);
-  qs.set("pageSize", "20");
-  qs.set("page", String(page));
+  const apiQueryString = buildCaseListApiQueryString({
+    outcomeFilter,
+    searchDebounced,
+    hasSolution,
+    showArchived,
+    standardModuleId,
+    page,
+  });
 
-  const isInitial =
-    outcomeFilter === "all" &&
-    !searchDebounced &&
-    hasSolution === "all" &&
-    !showArchived &&
-    !standardModuleId &&
-    page === 1;
+  const isInitial = isCaseListInitialRequest({
+    outcomeFilter,
+    searchDebounced,
+    hasSolution,
+    showArchived,
+    standardModuleId,
+    page,
+  });
 
   const shouldFetch = !isInitial;
-  const { data, error } = useSWR<ListResp>(
-    shouldFetch ? `/api/admin/cases?${qs.toString()}` : null,
+  const { data, error } = useSWR<CaseListResponse>(
+    shouldFetch ? `/api/admin/cases?${apiQueryString}` : null,
     swrFetcher,
     { revalidateOnFocus: false },
   );
 
   const totalCount = shouldFetch ? (data?.total ?? initialTotal) : initialTotal;
 
-  const items: CaseRow[] = isInitial
-    ? initial
-    : (data?.items ?? []).map((r) => ({
-        id: r.id,
-        title: r.title,
-        client_name: r.client_name,
-        industry_tag: r.industry_tag,
-        outcome: r.outcome,
-        source: r.source,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-        last_accessed_at: r.last_accessed_at,
-        archived_at: r.archived_at,
-        has_solution: r.solution_id !== null,
-        has_run: r.requirement_run_id !== null,
-        reviewer: r.reviewer,
-        owner: r.owner,
-        standard_module: r.standard_module ?? null,
-      }));
+  const items: CaseRow[] = isInitial ? initial : mapCaseListApiItems(data?.items ?? []);
 
   const total = isInitial ? initialTotal : data?.total ?? 0;
   const archivedTotal = isInitial ? initialArchivedTotal : data?.archivedTotal ?? 0;
@@ -223,13 +137,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
     <div className="page">
       {/* KPI strip — 5 列 */}
       <section style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 14, marginBottom: 28 }}>
-        {[
-          { k: "全部案例", v: String(counts.all), unit: "篇", color: "var(--ink)" },
-          { k: "已用标准", v: String(counts.standard), unit: "占 " + (counts.all > 0 ? Math.round(counts.standard / counts.all * 100) : 0) + "%", color: "var(--sage)" },
-          { k: "大量定制", v: String(counts.custom), unit: "篇", color: "oklch(0.55 0.15 70)" },
-          { k: "待复盘", v: String(counts.draft), unit: "draft", color: "var(--ink-2)" },
-          { k: "失败 / 被否", v: String(counts.failed), unit: "需复盘", color: "var(--terra)" },
-        ].map((kpi) => (
+        {buildCaseListKpis(counts).map((kpi) => (
           <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
             <div className="at-card-eyebrow">{kpi.k}</div>
             <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums", color: kpi.color, marginTop: 6 }}>
@@ -287,7 +195,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
 
       {/* filter chips + search */}
       <section style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
-        {(["all", "draft", "standard", "custom", "failed"] as const).map((o) => (
+        {CASE_LIST_OUTCOME_FILTERS.map((o) => (
           <button
             key={o}
             type="button"
@@ -295,7 +203,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
             onClick={() => setOutcomeFilter(o)}
             style={{ padding: "8px 16px", fontSize: 12.5 }}
           >
-            {OUTCOME_LABEL[o]}
+            {getCaseListOutcomeLabel(o)}
             <span className="mono" style={{ fontSize: 11, opacity: 0.7, marginLeft: 4 }}>{counts[o]}</span>
           </button>
         ))}
@@ -315,7 +223,7 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
           </select>
         )}
         <div style={{ display: "flex", gap: 6 }}>
-          {(["all", "yes", "no"] as const).map((v) => (
+          {CASE_LIST_HAS_SOLUTION_FILTERS.map((v) => (
             <button
               key={v}
               type="button"
@@ -354,12 +262,6 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
           {items.map((r) => {
             const detailHref = `/admin/cases/${r.id}`;
             const isArchived = r.archived_at != null;
-            const TAG_CLASS: Record<Outcome, string> = {
-              draft: "at-tag-q",
-              standard: "at-tag-ok",
-              custom: "at-tag-mid",
-              failed: "at-tag-fail",
-            };
             return (
               <article
                 key={r.id}
@@ -388,7 +290,9 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
                 )}
                 <header style={{ display: "flex", justifyContent: "space-between", alignItems: "start" }}>
                   <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>{r.id.slice(0, 12)}</span>
-                  <span className={`at-tag ${TAG_CLASS[r.outcome]}`}>{OUTCOME_LABEL[r.outcome]}</span>
+                  <span className={`at-tag ${getCaseListOutcomeTagClass(r.outcome)}`}>
+                    {getCaseListOutcomeLabel(r.outcome)}
+                  </span>
                 </header>
                 <h3 style={{
                   fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 400,
@@ -518,21 +422,15 @@ export function CaseList({ initial, initialTotal, counts, initialArchivedTotal =
 }
 
 function OutcomeChip({ outcome }: { outcome: Outcome }) {
-  const TAG_CLASS: Record<Outcome, string> = {
-    draft: "at-tag-q",
-    standard: "at-tag-ok",
-    custom: "at-tag-mid",
-    failed: "at-tag-fail",
-  };
   return (
-    <span className={`at-tag ${TAG_CLASS[outcome]}`}>
-      {OUTCOME_LABEL[outcome]}
+    <span className={`at-tag ${getCaseListOutcomeTagClass(outcome)}`}>
+      {getCaseListOutcomeLabel(outcome)}
     </span>
   );
 }
 
-// Keep OUTCOME_COLOR for potential future use
-void OUTCOME_COLOR;
-void relativeTime;
+// Keep outcome color and relative time helpers for potential future use.
+void CASE_LIST_OUTCOME_COLOR;
+void relativeCaseTime;
 // OutcomeChip kept for potential table-view toggle
 void OutcomeChip;

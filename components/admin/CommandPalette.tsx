@@ -19,22 +19,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import type { SearchResult } from "@/app/api/admin/search/route";
-
-// ── 分组标签 ──────────────────────────────────────────────────────────────────
-
-const TYPE_LABEL: Record<SearchResult["type"], string> = {
-  user: "用户",
-  case: "案例",
-  file: "文件",
-  run: "运行记录",
-};
-
-const TYPE_ICON: Record<SearchResult["type"], string> = {
-  user: "👤",
-  case: "📋",
-  file: "📄",
-  run: "⚙️",
-};
+import {
+  buildCommandPaletteSearchUrl,
+  getCommandPaletteActiveTarget,
+  getCommandPaletteGroups,
+  getNextCommandPaletteIndex,
+  isCommandPaletteTrigger,
+} from "./commandPaletteModel";
 
 // ── 主组件 ───────────────────────────────────────────────────────────────────
 
@@ -75,9 +66,12 @@ export function CommandPalette() {
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const isMac = navigator.platform.toUpperCase().includes("MAC");
-      const trigger = isMac ? e.metaKey && e.key === "k" : e.ctrlKey && e.key === "k";
-      if (trigger) {
+      if (isCommandPaletteTrigger({
+        platform: navigator.platform,
+        key: e.key,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+      })) {
         e.preventDefault();
         openPalette();
       }
@@ -107,7 +101,8 @@ export function CommandPalette() {
   React.useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
-    if (!query.trim()) {
+    const searchUrl = buildCommandPaletteSearchUrl(query);
+    if (!searchUrl) {
       setResults([]);
       setLoading(false);
       return;
@@ -116,9 +111,7 @@ export function CommandPalette() {
     setLoading(true);
     debounceRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `/api/admin/search?q=${encodeURIComponent(query.trim())}&limit=20`,
-        );
+        const res = await fetch(searchUrl);
         if (res.ok) {
           const data = (await res.json()) as { results: SearchResult[] };
           setResults(data.results ?? []);
@@ -146,17 +139,17 @@ export function CommandPalette() {
     }
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, results.length - 1));
+      setActiveIndex((i) => getNextCommandPaletteIndex(i, "down", results.length));
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIndex((i) => Math.max(i - 1, 0));
+      setActiveIndex((i) => getNextCommandPaletteIndex(i, "up", results.length));
       return;
     }
     if (e.key === "Enter" && results.length > 0) {
       e.preventDefault();
-      const target = results[activeIndex];
+      const target = getCommandPaletteActiveTarget(results, activeIndex);
       if (target) {
         router.push(target.href);
         closePalette();
@@ -168,13 +161,7 @@ export function CommandPalette() {
   // ── 分组 ───────────────────────────────────────────────────────────────────
 
   const grouped = React.useMemo(() => {
-    const order: SearchResult["type"][] = ["user", "case", "file", "run"];
-    return order
-      .map((type) => ({
-        type,
-        items: results.filter((r) => r.type === type),
-      }))
-      .filter((g) => g.items.length > 0);
+    return getCommandPaletteGroups(results);
   }, [results]);
 
   // 扁平索引映射 (用于 activeIndex)
@@ -300,7 +287,7 @@ export function CommandPalette() {
             </div>
           )}
 
-          {grouped.map(({ type, items }) => (
+          {grouped.map(({ type, label, icon, items }) => (
             <div key={type}>
               {/* 分组标题 */}
               <div
@@ -314,7 +301,7 @@ export function CommandPalette() {
                   borderTop: "1px solid var(--line)",
                 }}
               >
-                {TYPE_LABEL[type]}
+                {label}
               </div>
 
               {items.map((item) => {
@@ -342,7 +329,7 @@ export function CommandPalette() {
                       color: "var(--ink)",
                     }}
                   >
-                    <span style={{ fontSize: 15, flexShrink: 0 }}>{TYPE_ICON[type]}</span>
+                    <span style={{ fontSize: 15, flexShrink: 0 }}>{icon}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span
                         style={{

@@ -18,6 +18,14 @@ import type {
   RequirementsBreakdown,
   BreakdownItem,
 } from "@/lib/domain/requirementsBreakdown";
+import {
+  buildBreakdownGenerateRequest,
+  extractBreakdownGenerateResult,
+  formatBreakdownGeneratedAt,
+  renderBreakdownHtml,
+  renderBreakdownMarkdown,
+  type BreakdownGenerateRequest,
+} from "./breakdownViewModel";
 
 interface Props {
   /**
@@ -29,13 +37,7 @@ interface Props {
    * 自定义生成请求 — conversions 模块走 POST /api/admin/conversions { runId }.
    * 优先级高于 caseId. 返回的 JSON 必须含 breakdown 或 output 字段.
    */
-  generateRequest?: {
-    url: string;
-    /** 默认 POST */
-    method?: "POST" | "PUT";
-    /** body (会 JSON.stringify) */
-    body?: unknown;
-  };
+  generateRequest?: BreakdownGenerateRequest;
   initial: RequirementsBreakdown | null;
   generatedAt: string | null;
   generatedBy: string | null;
@@ -62,19 +64,8 @@ export function BreakdownView({
     setBusy(true);
     setErr(null);
     try {
-      // 双路由支持: generateRequest 优先, 否则回落到 caseId 模式
-      let res: Response;
-      if (generateRequest) {
-        res = await fetch(generateRequest.url, {
-          method: generateRequest.method ?? "POST",
-          headers: { "Content-Type": "application/json" },
-          body: generateRequest.body ? JSON.stringify(generateRequest.body) : undefined,
-        });
-      } else if (caseId) {
-        res = await fetch(`/api/admin/cases/${caseId}/generate-breakdown`, { method: "POST" });
-      } else {
-        throw new Error("BreakdownView 缺少 generateRequest 或 caseId");
-      }
+      const request = buildBreakdownGenerateRequest({ generateRequest, caseId });
+      const res = await fetch(request.url, request.init);
       const j = (await res.json()) as {
         ok?: boolean;
         breakdown?: RequirementsBreakdown;
@@ -82,8 +73,7 @@ export function BreakdownView({
         error?: string;
         message?: string;
       };
-      const result = j.breakdown ?? j.output;
-      if (!res.ok || !result) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);
+      const result = extractBreakdownGenerateResult(j, res.ok, res.status);
       setBreakdown(result);
       setMeta({ at: new Date().toISOString(), by: "刚刚生成" });
     } catch (e) {
@@ -95,8 +85,8 @@ export function BreakdownView({
 
   async function copyRichText(): Promise<void> {
     if (!breakdown) return;
-    const md = renderMarkdown(breakdown);
-    const html = renderHtml(breakdown);
+    const md = renderBreakdownMarkdown(breakdown);
+    const html = renderBreakdownHtml(breakdown);
     try {
       // 优先 ClipboardItem 双格式 (Chrome/Edge),浏览器粘到云效富文本会用 HTML
       if (typeof window !== "undefined" && "ClipboardItem" in window) {
@@ -120,7 +110,7 @@ export function BreakdownView({
       <section className="panel" style={{ padding: 20, textAlign: "center" }}>
         <h3 style={{ margin: "0 0 6px 0", fontSize: 14, fontWeight: 600 }}>📋 B 级需求清单</h3>
         <p className="muted" style={{ fontSize: 12, marginTop: 0, marginBottom: 14 }}>
-          PM 拆给开发的"独立可交付需求 + 研发分工"清单,可一键复制富文本粘到云效。
+          PM 拆给开发的&quot;独立可交付需求 + 研发分工&quot;清单,可一键复制富文本粘到云效。
         </p>
         {err && <div className="banner danger" style={{ marginBottom: 12 }}>{err}</div>}
         <button
@@ -142,7 +132,7 @@ export function BreakdownView({
         <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>📋 B 级需求清单</h3>
         <span className="muted-2" style={{ fontSize: 11 }}>
           {breakdown.breakdown.length} 条需求 · 基线 <code>{breakdown.baseline_version}</code>
-          {meta.at && <> · 生成于 {meta.at.slice(0, 16).replace("T", " ")}</>}
+          {formatBreakdownGeneratedAt(meta.at) && <> · 生成于 {formatBreakdownGeneratedAt(meta.at)}</>}
           {meta.by && <> · {meta.by}</>}
         </span>
         <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
@@ -254,72 +244,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       </div>
     </div>
   );
-}
-
-/* ============ markdown / html 渲染 (用于剪贴板) ============ */
-
-function renderMarkdown(b: RequirementsBreakdown): string {
-  const lines: string[] = [];
-  lines.push(`# ${b.project_name} 需求清单`);
-  lines.push(`基线版本: ${b.baseline_version}`);
-  lines.push("");
-  for (const it of b.breakdown) {
-    lines.push(`## ${it.id}: ${it.title}`);
-    lines.push(`**版本号:** ${it.version}`);
-    lines.push("");
-    lines.push(`**需求背景:** ${it.background}`);
-    lines.push("");
-    lines.push(`**需求概述:** ${it.overview}`);
-    lines.push("");
-    lines.push("**功能详情:**");
-    lines.push(`- 模拟场景: ${it.scenarios}`);
-    lines.push(`- 功能点:`);
-    for (const fp of it.function_points) lines.push(`  - ${fp}`);
-    lines.push("");
-    lines.push("**优化建议与评估:**");
-    lines.push(`- 思考与建议: ${it.optimization.suggestions}`);
-    lines.push(`- 可行性评估: ${it.optimization.feasibility}`);
-    lines.push("");
-    if (it.exception_scenarios) {
-      lines.push(`**异常场景:** ${it.exception_scenarios}`);
-      lines.push("");
-    }
-    lines.push("**研发分工建议:**");
-    for (const d of it.dev_assignments) {
-      lines.push(`- ${d.module}:${d.task} - ${d.role_hint}`);
-    }
-    lines.push("");
-    lines.push("---");
-    lines.push("");
-  }
-  return lines.join("\n");
-}
-
-function renderHtml(b: RequirementsBreakdown): string {
-  const esc = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const parts: string[] = [];
-  parts.push(`<h1>${esc(b.project_name)} 需求清单</h1>`);
-  parts.push(`<p><b>基线版本:</b> ${esc(b.baseline_version)}</p>`);
-  for (const it of b.breakdown) {
-    parts.push(`<h2>${esc(it.id)}: ${esc(it.title)}</h2>`);
-    parts.push(`<p><b>版本号:</b> ${esc(it.version)}</p>`);
-    parts.push(`<p><b>需求背景:</b> ${esc(it.background)}</p>`);
-    parts.push(`<p><b>需求概述:</b> ${esc(it.overview)}</p>`);
-    parts.push(`<h3>功能详情</h3>`);
-    parts.push(`<p><b>模拟场景:</b> ${esc(it.scenarios)}</p>`);
-    parts.push(`<p><b>功能点:</b></p><ul>${it.function_points.map((fp) => `<li>${esc(fp)}</li>`).join("")}</ul>`);
-    parts.push(`<h3>优化建议与评估</h3>`);
-    parts.push(`<p><b>思考与建议:</b> ${esc(it.optimization.suggestions)}</p>`);
-    parts.push(`<p><b>可行性评估:</b> ${esc(it.optimization.feasibility)}</p>`);
-    if (it.exception_scenarios) {
-      parts.push(`<p><b>异常场景:</b> ${esc(it.exception_scenarios)}</p>`);
-    }
-    parts.push(`<h3>研发分工建议</h3>`);
-    parts.push(`<ul>${it.dev_assignments
-      .map((d) => `<li><b>${esc(d.module)}:</b> ${esc(d.task)} <code>${esc(d.role_hint)}</code></li>`)
-      .join("")}</ul>`);
-    parts.push(`<hr/>`);
-  }
-  return parts.join("\n");
 }

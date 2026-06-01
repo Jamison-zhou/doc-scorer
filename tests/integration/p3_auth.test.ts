@@ -68,6 +68,7 @@ const TEST_EMAIL_PRESALES = "presales+test@example.com";
 const TEST_EMAIL_ADMIN = "admin+test@example.com";
 const TEST_EMAIL_INACTIVE = "inactive+test@example.com";
 const TEST_PASSWORD = "test-password-123";
+const describeDb = process.env.RUN_DB_TESTS === "1" ? describe : describe.skip;
 
 /** cleanup helper：只动测试相关 email（绝不全表删） */
 async function cleanupTestRows(): Promise<void> {
@@ -81,7 +82,7 @@ async function cleanupTestRows(): Promise<void> {
   });
 }
 
-describe("P3 Task 16 — auth flow integration (真 DB)", () => {
+describeDb("P3 Task 16 — auth flow integration (真 DB)", () => {
   let presalesUserId: string;
   let adminUserId: string;
 

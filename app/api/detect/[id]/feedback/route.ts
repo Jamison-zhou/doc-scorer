@@ -57,43 +57,19 @@
  */
 
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import {
+  buildFeedbackSuccessBody,
+  buildIssueFeedbackUpsertArgs,
+  getFeedbackRunBlocker,
+  issueExistsInReport,
+  NO_STORE_HEADERS,
+  parseFeedbackBody,
+} from "./feedbackRouteModel";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
-}
-
-const FeedbackBody = z.object({
-  issue_id: z.string().min(1, "issue_id 不能为空"),
-  is_false_positive: z.boolean(),
-  note: z.string().max(500, "note 最长 500 字").optional(),
-});
-
-/** 在 detection_report 里找 issue_id 是否存在(global_warnings + requirement_groups[*].issues) */
-function issueExistsInReport(report: unknown, issueId: string): boolean {
-  if (!report || typeof report !== "object") return false;
-  const r = report as {
-    global_warnings?: Array<{ id?: unknown }>;
-    requirement_groups?: Array<{ issues?: Array<{ id?: unknown }> }>;
-  };
-
-  if (Array.isArray(r.global_warnings)) {
-    for (const i of r.global_warnings) {
-      if (i && typeof i === "object" && i.id === issueId) return true;
-    }
-  }
-  if (Array.isArray(r.requirement_groups)) {
-    for (const g of r.requirement_groups) {
-      if (g && Array.isArray(g.issues)) {
-        for (const i of g.issues) {
-          if (i && typeof i === "object" && i.id === issueId) return true;
-        }
-      }
-    }
-  }
-  return false;
 }
 
 export async function POST(req: Request, ctx: RouteContext): Promise<Response> {
@@ -102,7 +78,7 @@ export async function POST(req: Request, ctx: RouteContext): Promise<Response> {
   if (!session?.user?.id) {
     return NextResponse.json(
       { error: "UNAUTHORIZED", message: "未登录" },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
+      { status: 401, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -115,19 +91,12 @@ export async function POST(req: Request, ctx: RouteContext): Promise<Response> {
   } catch {
     return NextResponse.json(
       { error: "INVALID_BODY", message: "请求体不是合法 JSON" },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
-  const parsed = FeedbackBody.safeParse(raw);
+  const parsed = parseFeedbackBody(raw);
   if (!parsed.success) {
-    return NextResponse.json(
-      {
-        error: "INVALID_BODY",
-        message: "请求体校验失败",
-        details: parsed.error.flatten(),
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json(parsed.body, { status: 400, headers: NO_STORE_HEADERS });
   }
   const { issue_id, is_false_positive, note } = parsed.data;
 
@@ -141,30 +110,21 @@ export async function POST(req: Request, ctx: RouteContext): Promise<Response> {
   if (!run) {
     return NextResponse.json(
       { error: "NOT_FOUND", message: "记录不存在" },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
+      { status: 404, headers: NO_STORE_HEADERS },
     );
   }
 
   // 5. 权限检查:owner 或 admin
-  const isOwner = run.user_id === session.user.id;
-  const isAdmin = session.user.role === "admin";
-  if (!isOwner && !isAdmin) {
-    return NextResponse.json(
-      { error: "FORBIDDEN", message: "无权访问该记录" },
-      { status: 403, headers: { "Cache-Control": "no-store" } },
-    );
-  }
-
-  // 6. status 必须 completed
-  if (run.status !== "completed") {
-    return NextResponse.json(
-      {
-        error: "REPORT_NOT_READY",
-        message: "报告尚未生成完成,无法标记反馈",
-        status: run.status,
-      },
-      { status: 409, headers: { "Cache-Control": "no-store" } },
-    );
+  const blocker = getFeedbackRunBlocker({
+    run,
+    userId: session.user.id,
+    role: session.user.role,
+  });
+  if (blocker) {
+    return NextResponse.json(blocker.body, {
+      status: blocker.status,
+      headers: NO_STORE_HEADERS,
+    });
   }
 
   // 7. 验证 issue_id 存在于 report
@@ -175,39 +135,24 @@ export async function POST(req: Request, ctx: RouteContext): Promise<Response> {
         message: "issue_id 不存在于该报告",
         issue_id,
       },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
   // 8. upsert IssueFeedback
   const fb = await db.issueFeedback.upsert({
-    where: {
-      run_id_issue_id_user_id: {
-        run_id: id,
-        issue_id,
-        user_id: session.user.id,
-      },
-    },
-    update: {
-      is_false_positive,
-      note: note ?? null,
-    },
-    create: {
-      run_id: id,
-      issue_id,
-      user_id: session.user.id,
-      is_false_positive,
-      note: note ?? null,
-    },
+    ...buildIssueFeedbackUpsertArgs({
+      runId: id,
+      issueId: issue_id,
+      userId: session.user.id,
+      isFalsePositive: is_false_positive,
+      note,
+    }),
   });
 
   // 9. 返回
   return NextResponse.json(
-    {
-      feedbackId: fb.id,
-      isFalsePositive: fb.is_false_positive,
-      createdAt: fb.created_at.toISOString(),
-    },
-    { status: 200, headers: { "Cache-Control": "no-store" } },
+    buildFeedbackSuccessBody(fb),
+    { status: 200, headers: NO_STORE_HEADERS },
   );
 }

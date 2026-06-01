@@ -8,6 +8,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import * as model from "./llmActivateRouteModel";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
@@ -16,15 +17,12 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (!a.ok) return a.response;
   const { id } = await ctx.params;
 
-  const exists = await db.lLMConfig.findUnique({ where: { id }, select: { id: true } });
-  if (!exists) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  const exists = await db.lLMConfig.findUnique(model.buildLlmActivateLookupQuery(id));
+  if (!exists) return NextResponse.json(model.buildLlmActivateNotFoundBody(), { status: 404 });
 
   await db.$transaction([
-    db.lLMConfig.updateMany({ data: { is_active: false } }),
-    db.lLMConfig.update({
-      where: { id },
-      data: { is_active: true, updated_by: a.session.user.email ?? "admin" },
-    }),
+    db.lLMConfig.updateMany(model.buildLlmDeactivateAllArgs()),
+    db.lLMConfig.update(model.buildLlmActivateArgs(id, model.getLlmActivateUpdatedBy(a.session.user))),
   ]);
-  return NextResponse.json({ ok: true });
+  return NextResponse.json(model.buildLlmActivateSuccessBody());
 }

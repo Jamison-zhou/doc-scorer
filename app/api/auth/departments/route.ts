@@ -10,26 +10,21 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/platform/db";
 import { checkRateLimit } from "@/lib/platform/rateLimitMiddleware";
+import * as model from "./departmentsRouteModel";
 
 export async function GET(req: Request): Promise<Response> {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const rl = checkRateLimit({ key: `departments:${ip}`, max: 30, windowMs: 60_000 });
+  const ip = model.getDepartmentsClientIp(req.headers.get("x-forwarded-for"));
+  const rl = checkRateLimit({ key: model.getDepartmentsRateLimitKey(ip), max: 30, windowMs: 60_000 });
   if (!rl.allowed) {
-    const retryAfterSec = Math.ceil(rl.resetMs / 1000);
     return NextResponse.json(
-      { error: "RATE_LIMITED", message: "请求过于频繁，请稍后再试" },
-      { status: 429, headers: { "Retry-After": String(retryAfterSec) } },
+      model.buildDepartmentsRateLimitBody(),
+      { status: 429, headers: model.buildDepartmentsRateLimitHeaders(rl.resetMs) },
     );
   }
 
-  const rows = await db.employeeRoster.findMany({
-    where: { is_active: true },
-    distinct: ["department"],
-    select: { department: true },
-    orderBy: { department: "asc" },
-  });
+  const rows = await db.employeeRoster.findMany(model.buildDepartmentsQuery());
   return NextResponse.json(
-    { departments: rows.map((r) => r.department) },
-    { status: 200, headers: { "Cache-Control": "no-store" } },
+    model.buildDepartmentsBody(rows),
+    { status: 200, headers: model.buildDepartmentsNoStoreHeaders() },
   );
 }

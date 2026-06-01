@@ -23,6 +23,18 @@ import type {
   ReviewItem,
   ReviewTheme,
 } from "@/lib/domain/detectors/d0_holisticReview";
+import {
+  formatThemeItemCount,
+  getAuditedCleanSections,
+  getHolisticReviewCounts,
+  getReviewItemSeverityMeta,
+  getThemeAccentColor,
+  getVisibleReviewItems,
+  renderReviewHtml,
+  renderReviewMarkdown,
+  splitBoldSegments,
+  splitRichParagraphs,
+} from "./holisticReviewViewModel";
 
 interface Props {
   report: HolisticReviewReport;
@@ -32,53 +44,13 @@ interface Props {
   severityFilter?: Set<"high" | "mid" | "low">;
 }
 
-/**
- * 新 D0 prompt 的 6 个固定 theme 标题(spec §2.1 章节驱动原则)。
- * 用来检测哪些章节"审过但无问题",在报告顶部给出可见提示,
- * 避免售前看到从"二"跳到"五"误以为 AI 漏检。
- */
-const OFFICIAL_THEME_TITLES = [
-  "一、基础信息",
-  "二、系统部署清单",
-  "三、历史修改",
-  "四、总体需求描述",
-  "五、详细需求",
-  "六、需求确认表",
-] as const;
-
-const SEV_COLOR: Record<string, string> = {
-  high: "var(--high)",
-  mid: "oklch(0.55 0.14 80)", // 橙
-  low: "var(--ink-mute)",
-};
-const SEV_BG: Record<string, string> = {
-  high: "var(--high-soft)",
-  mid: "var(--mid-soft)",
-  low: "var(--low-soft)",
-};
-const SEV_LABEL: Record<string, string> = {
-  high: "严重",
-  mid: "中等",
-  low: "轻微",
-};
-
 export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: Props) {
-  const hasFilter = !!severityFilter && severityFilter.size > 0;
-  const totalItems = report.themes.reduce((n, t) => n + t.items.length, 0);
-  const filteredTotal = hasFilter
-    ? report.themes.reduce((n, t) => n + t.items.filter((i) => i.severity && severityFilter!.has(i.severity)).length, 0)
-    : totalItems;
+  const { hasFilter, totalItems, filteredTotal } = getHolisticReviewCounts(report, severityFilter);
   const [copied, setCopied] = React.useState(false);
 
   // 计算"已审过但无问题"的章节列表 (新 D0 prompt 的固定 themes 才有意义)。
   // 如果 themes 全是老格式(自由抽主题),则不显示此提示。
-  const presentTitles = new Set(report.themes.map((t) => t.title));
-  const isOfficialFormat = report.themes.some((t) =>
-    (OFFICIAL_THEME_TITLES as readonly string[]).includes(t.title),
-  );
-  const auditedClean = isOfficialFormat
-    ? OFFICIAL_THEME_TITLES.filter((t) => !presentTitles.has(t))
-    : [];
+  const auditedClean = getAuditedCleanSections(report);
 
   async function copyReview(): Promise<void> {
     const md = renderReviewMarkdown(report);
@@ -163,9 +135,7 @@ export function HolisticReviewView({ report, onJumpToAnchor, severityFilter }: P
       {/* 主题分组卡片 */}
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {report.themes.map((theme, ti) => {
-          const visibleItems = hasFilter
-            ? theme.items.filter((i) => i.severity && severityFilter!.has(i.severity))
-            : theme.items;
+          const visibleItems = getVisibleReviewItems(theme, severityFilter);
           if (visibleItems.length === 0) return null;
           return (
             <ThemeCard
@@ -222,13 +192,7 @@ function ThemeCard({
   onJumpToAnchor?: (issueId: string) => void;
 }) {
   // 该主题下最高 sev 决定卡片左条颜色（基于全量 items，不随过滤变）
-  const maxSev = theme.items.reduce<string>((max, i) => {
-    const order: Record<string, number> = { high: 3, mid: 2, low: 1 };
-    return (order[i.severity ?? "low"] ?? 0) > (order[max] ?? 0)
-      ? (i.severity ?? "low")
-      : max;
-  }, "low");
-  const accentColor = SEV_COLOR[maxSev] ?? SEV_COLOR.low!;
+  const accentColor = getThemeAccentColor(theme);
 
   return (
     <article
@@ -261,9 +225,7 @@ function ThemeCard({
           {theme.title}
         </h3>
         <span className="mono muted-2" style={{ fontSize: 11, marginLeft: "auto" }}>
-          {visibleItems.length === theme.items.length
-            ? `${theme.items.length} 条`
-            : `${visibleItems.length}/${theme.items.length} 条`}
+          {formatThemeItemCount(visibleItems.length, theme.items.length)}
         </span>
       </header>
       <div style={{ padding: "8px 18px" }}>
@@ -282,11 +244,7 @@ function ReviewItemRow({
   item: ReviewItem;
   onJumpToAnchor?: (issueId: string) => void;
 }) {
-  const sev = item.severity ?? "low";
-  const color = SEV_COLOR[sev] ?? SEV_COLOR.low!;
-  const bg = SEV_BG[sev] ?? SEV_BG.low!;
-  const sevLabel = SEV_LABEL[sev] ?? "—";
-  const firstAnchor = item.anchor_issue_ids?.[0];
+  const { color, background, label, firstAnchor } = getReviewItemSeverityMeta(item);
 
   return (
     <div
@@ -305,11 +263,11 @@ function ReviewItemRow({
             padding: "2px 6px",
             borderRadius: 3,
             color,
-            background: bg,
+            background,
             marginTop: 3,
           }}
         >
-          {sevLabel}
+          {label}
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* 问题陈述 (markdown 粗体支持) */}
@@ -331,7 +289,7 @@ function ReviewItemRow({
                 margin: "4px 0",
                 padding: "6px 10px",
                 borderLeft: `3px solid ${color}`,
-                background: bg,
+                background,
                 borderRadius: "0 var(--r) var(--r) 0",
                 fontSize: 12,
                 lineHeight: 1.6,
@@ -416,18 +374,18 @@ function ReviewItemRow({
  * D0 prompt 教 LLM 用 **xxx** 标关键词,这里只支持这一种语法,简单 + 安全。
  */
 function RichText({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const parts = splitBoldSegments(text);
   return (
     <>
-      {parts.map((p, i) => {
-        if (p.startsWith("**") && p.endsWith("**")) {
+      {parts.map((part, i) => {
+        if (part.bold) {
           return (
             <b key={i} style={{ fontWeight: 600, color: "var(--ink)" }}>
-              {p.slice(2, -2)}
+              {part.text}
             </b>
           );
         }
-        return <React.Fragment key={i}>{p}</React.Fragment>;
+        return <React.Fragment key={i}>{part.text}</React.Fragment>;
       })}
     </>
   );
@@ -440,10 +398,7 @@ function RichText({ text }: { text: string }) {
  * 用于 closing (D0 综述总评). 一段流水账 → 视觉分块, 但文字风格仍口语化.
  */
 function RichBlock({ text }: { text: string }) {
-  const paragraphs = text
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const paragraphs = splitRichParagraphs(text);
   if (paragraphs.length === 0) return null;
   return (
     <>
@@ -460,67 +415,4 @@ function RichBlock({ text }: { text: string }) {
       ))}
     </>
   );
-}
-
-/* ============ markdown / html 渲染 (用于剪贴板复制综述) ============ */
-
-const SEV_ZH: Record<string, string> = { high: "严重", mid: "中等", low: "轻微" };
-
-function stripMd(s: string): string {
-  return s.replace(/\*\*([^*]+)\*\*/g, "$1");
-}
-
-function renderReviewMarkdown(r: HolisticReviewReport): string {
-  const lines: string[] = [];
-  lines.push(`# 综合审稿报告`);
-  lines.push("");
-  for (const theme of r.themes) {
-    lines.push(`## ${theme.title}`);
-    lines.push("");
-    for (const item of theme.items) {
-      const sev = item.severity ? `[${SEV_ZH[item.severity] ?? item.severity}] ` : "";
-      lines.push(`### ${sev}${item.title}`);
-      if (item.evidence) lines.push(`> ${item.evidence}`);
-      if (item.consequence) lines.push(`- **后果:** ${item.consequence}`);
-      if (item.ask) lines.push(`- **需要明确:** ${item.ask}`);
-      lines.push("");
-    }
-  }
-  if (r.closing) {
-    lines.push(`## 总评`);
-    lines.push("");
-    lines.push(r.closing);
-  }
-  return lines.join("\n");
-}
-
-function renderReviewHtml(r: HolisticReviewReport): string {
-  const esc = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // markdown **bold** → <b>
-  const md = (s: string) => {
-    const parts = s.split(/(\*\*[^*]+\*\*)/g);
-    return parts.map((p) => p.startsWith("**") && p.endsWith("**")
-      ? `<b>${esc(p.slice(2, -2))}</b>`
-      : esc(p)
-    ).join("");
-  };
-  const parts: string[] = [];
-  parts.push(`<h1>综合审稿报告</h1>`);
-  for (const theme of r.themes) {
-    parts.push(`<h2>${esc(theme.title)}</h2>`);
-    for (const item of theme.items) {
-      const sev = item.severity ? `[${SEV_ZH[item.severity] ?? item.severity}] ` : "";
-      parts.push(`<h3>${esc(sev)}${md(item.title)}</h3>`);
-      if (item.evidence) parts.push(`<blockquote>${esc(item.evidence)}</blockquote>`);
-      if (item.consequence) parts.push(`<p><b>后果:</b> ${md(item.consequence)}</p>`);
-      if (item.ask) parts.push(`<p><b>需要明确:</b> ${md(item.ask)}</p>`);
-    }
-  }
-  if (r.closing) {
-    parts.push(`<h2>总评</h2>`);
-    parts.push(`<p>${md(r.closing)}</p>`);
-  }
-  return parts.join("\n");
-  void stripMd; // 保留 markdown 段使用 (避免 lint 警告)
 }

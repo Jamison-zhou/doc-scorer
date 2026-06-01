@@ -9,24 +9,23 @@ import * as React from "react";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { useModalShortcuts } from "@/components/ui/useModalShortcuts";
+import {
+  buildRosterDepartments,
+  buildRosterKpis,
+  filterRosterRows,
+  getRosterCounts,
+  getRosterPagination,
+  normalizeRosterSearch,
+  PAGE_SIZE,
+  parseRosterBatchRows,
+  ROSTER_STATUS_FILTERS,
+  type RosterResponse,
+  type RosterRow,
+  type RosterStatusFilter,
+} from "./rosterTableModel";
 
-interface Row {
-  id: string;
-  department: string;
-  name: string;
-  is_active: boolean;
-  created_at: string;
-  user: { id: string; email: string | null; name: string; last_login_at: string | null } | null;
-}
-
-interface Resp {
-  items: Row[];
-}
-
-const PAGE_SIZE = 20;
-
-export function RosterTable({ initial }: { initial: Row[] }) {
-  const { data, mutate } = useSWR<Resp>("/api/admin/roster", swrFetcher, {
+export function RosterTable({ initial }: { initial: RosterRow[] }) {
+  const { data, mutate } = useSWR<RosterResponse>("/api/admin/roster", swrFetcher, {
     fallbackData: { items: initial },
     revalidateOnFocus: false,
   });
@@ -39,61 +38,30 @@ export function RosterTable({ initial }: { initial: Row[] }) {
   const [search, setSearch] = React.useState("");
   const [searchDebounced, setSearchDebounced] = React.useState("");
   const [deptFilter, setDeptFilter] = React.useState<string>("all");
-  const [statusFilter, setStatusFilter] = React.useState<"all" | "active" | "disabled" | "registered" | "unregistered">("all");
+  const [statusFilter, setStatusFilter] = React.useState<RosterStatusFilter>("all");
   const [page, setPage] = React.useState(1);
 
   React.useEffect(() => {
-    const t = setTimeout(() => setSearchDebounced(search.trim().toLowerCase()), 200);
+    const t = setTimeout(() => setSearchDebounced(normalizeRosterSearch(search)), 200);
     return () => clearTimeout(t);
   }, [search]);
 
   // 部门列表: 用完整部门字符串作为 distinct 选项 (业务上一条记录就是一个完整部门)
-  const departments = React.useMemo(() => {
-    const m = new Map<string, number>();
-    items.forEach((r) => {
-      m.set(r.department, (m.get(r.department) ?? 0) + 1);
-    });
-    return Array.from(m, ([name, count]) => ({ name, count })).sort((a, b) =>
-      a.name.localeCompare(b.name, "zh-CN"),
-    );
-  }, [items]);
+  const departments = React.useMemo(() => buildRosterDepartments(items), [items]);
 
   const filtered = React.useMemo(() => {
-    return items.filter((r) => {
-      // 状态
-      if (statusFilter === "active" && !r.is_active) return false;
-      if (statusFilter === "disabled" && r.is_active) return false;
-      if (statusFilter === "registered" && !r.user) return false;
-      if (statusFilter === "unregistered" && r.user) return false;
-      // 部门: 严格匹配完整部门字符串
-      if (deptFilter !== "all" && r.department !== deptFilter) return false;
-      // 搜索
-      if (searchDebounced) {
-        const blob = `${r.department} ${r.name} ${r.user?.email ?? ""}`.toLowerCase();
-        if (!blob.includes(searchDebounced)) return false;
-      }
-      return true;
-    });
+    return filterRosterRows(items, { statusFilter, deptFilter, searchDebounced });
   }, [items, statusFilter, deptFilter, searchDebounced]);
 
   React.useEffect(() => {
     setPage(1);
   }, [searchDebounced, deptFilter, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const { totalPages, safePage, pageItems } = getRosterPagination(filtered, page);
 
-  const counts = React.useMemo(() => {
-    let active = 0, registered = 0;
-    items.forEach((r) => {
-      if (r.is_active) active++;
-      if (r.user) registered++;
-    });
-    return { total: items.length, active, registered };
-  }, [items]);
+  const counts = React.useMemo(() => getRosterCounts(items), [items]);
 
-  async function toggleActive(r: Row) {
+  async function toggleActive(r: RosterRow) {
     await fetch(`/api/admin/roster/${r.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -101,7 +69,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
     });
     void mutate();
   }
-  async function del(r: Row) {
+  async function del(r: RosterRow) {
     if (!confirm(r.user ? `${r.name} 已注册账号,删除会标记为停用(可恢复)` : `彻底删除 ${r.department} / ${r.name}?一旦删除无法恢复`)) return;
     await fetch(`/api/admin/roster/${r.id}`, { method: "DELETE" });
     void mutate();
@@ -111,11 +79,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
     <div className="page">
       {/* KPI strip */}
       <section style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginBottom: 22 }}>
-        {[
-          { k: "总人数", v: String(counts.total), unit: "条", color: "var(--ink)" },
-          { k: "在职", v: String(counts.active), unit: "个", color: "var(--sage)" },
-          { k: "已注册账号", v: String(counts.registered), unit: "个", color: "var(--terra)" },
-        ].map((kpi) => (
+        {buildRosterKpis(counts).map((kpi) => (
           <div key={kpi.k} className="at-card" style={{ padding: "18px 22px" }}>
             <div className="at-card-eyebrow">{kpi.k}</div>
             <div style={{ fontFamily: "var(--font-display)", fontSize: 48, fontWeight: 400, lineHeight: 1, letterSpacing: "-0.03em", color: kpi.color, marginTop: 6 }}>
@@ -180,15 +144,7 @@ export function RosterTable({ initial }: { initial: Row[] }) {
           ))}
         </select>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {(
-            [
-              ["all", "全部"],
-              ["active", "在职"],
-              ["disabled", "停用"],
-              ["registered", "已注册"],
-              ["unregistered", "未注册"],
-            ] as const
-          ).map(([k, lbl]) => (
+          {ROSTER_STATUS_FILTERS.map(([k, lbl]) => (
             <button
               key={k}
               type="button"
@@ -357,10 +313,7 @@ function BatchModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
   const [err, setErr] = React.useState<string | null>(null);
   const containerRef = useModalShortcuts<HTMLDivElement>({ open: true, onClose });
   async function save() {
-    const rows = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
-      const [department, name] = l.split(/[,\t]/).map((s) => s?.trim());
-      return department && name ? { department, name } : null;
-    }).filter((x): x is { department: string; name: string } => x !== null);
+    const rows = parseRosterBatchRows(text);
     if (rows.length === 0) { setErr("没有有效行(每行格式:部门,姓名)"); return; }
     setBusy(true); setErr(null);
     try {

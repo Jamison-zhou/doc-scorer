@@ -9,33 +9,16 @@
  */
 
 import * as React from "react";
-import type { LLMConfigItem } from "./LLMConfigView";
+import type { LLMConfigItem } from "./llmConfigTypes";
 import { useModalShortcuts } from "@/components/ui/useModalShortcuts";
-
-// ============================================================
-// 服务商预设
-// ============================================================
-
-export interface ProviderPreset {
-  id: string;
-  label: string;
-  protocol: "openai" | "anthropic";
-  baseUrl: string;
-  modelHint: string;
-}
-
-export const PROVIDER_PRESETS: ProviderPreset[] = [
-  { id: "openai", label: "OpenAI", protocol: "openai", baseUrl: "https://api.openai.com/v1", modelHint: "gpt-4o / gpt-4o-mini" },
-  { id: "anthropic", label: "Anthropic", protocol: "anthropic", baseUrl: "https://api.anthropic.com", modelHint: "claude-opus-4-7 / claude-sonnet-4-6" },
-  { id: "azure", label: "Azure OpenAI", protocol: "openai", baseUrl: "", modelHint: "(填部署名,base_url 必填)" },
-  { id: "deepseek", label: "深度求索 DeepSeek", protocol: "openai", baseUrl: "https://api.deepseek.com/v1", modelHint: "deepseek-chat / deepseek-reasoner" },
-  { id: "qwen", label: "阿里通义 Qwen", protocol: "openai", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", modelHint: "qwen-max / qwen-plus" },
-  { id: "zhipu", label: "智谱 GLM", protocol: "openai", baseUrl: "https://open.bigmodel.cn/api/paas/v4", modelHint: "glm-4 / glm-4-flash" },
-  { id: "moonshot", label: "月之暗面 Moonshot", protocol: "openai", baseUrl: "https://api.moonshot.cn/v1", modelHint: "moonshot-v1-32k" },
-  { id: "xiaomi", label: "小米 MiMo", protocol: "openai", baseUrl: "", modelHint: "mimo-v2.5-pro" },
-  { id: "doubao", label: "字节豆包 Doubao", protocol: "openai", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", modelHint: "doubao-pro-32k" },
-  { id: "custom", label: "自定义 (手填)", protocol: "openai", baseUrl: "", modelHint: "" },
-];
+import {
+  PROVIDER_PRESETS,
+  applyLLMConfigPreset,
+  buildLLMConfigSaveRequest,
+  getInitialLLMConfigFormState,
+  getLLMConfigPresetHint,
+  type LLMConfigFormState,
+} from "./llmConfigFormModel";
 
 // ============================================================
 // 关闭按钮图标 (局部用)
@@ -58,29 +41,19 @@ export interface FormModalProps {
 }
 
 export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
-  // initialPresetId: 如果 initial.provider 命中预设就回显,否则 "custom"
-  const initialPresetId = React.useMemo(() => {
-    if (!initial) return "openai";
-    const hit = PROVIDER_PRESETS.find((p) => p.id === initial.provider);
-    return hit ? hit.id : "custom";
-  }, [initial]);
+  const initialState = React.useMemo(() => getInitialLLMConfigFormState(initial), [initial]);
 
-  const [name, setName] = React.useState(initial?.name ?? "");
-  const [presetId, setPresetId] = React.useState<string>(initialPresetId);
-  // 当选 "custom" 时,provider 可手填;否则 = presetId
-  const [customProvider, setCustomProvider] = React.useState<string>(
-    initial && !PROVIDER_PRESETS.find((p) => p.id === initial.provider) ? initial.provider : "",
-  );
-  const [apiProtocol, setApiProtocol] = React.useState<"openai" | "anthropic">(
-    (initial?.api_protocol as "openai" | "anthropic") ?? "openai",
-  );
-  const [baseUrl, setBaseUrl] = React.useState(initial?.base_url ?? "");
-  const [apiKey, setApiKey] = React.useState("");
-  const [model, setModel] = React.useState(initial?.model ?? "");
-  const [temperature, setTemperature] = React.useState(initial?.temperature ?? 0);
-  const [timeoutMs, setTimeoutMs] = React.useState(initial?.timeout_ms ?? 30_000);
-  const [retries, setRetries] = React.useState(initial?.retries ?? 2);
-  const [supportsVision, setSupportsVision] = React.useState(initial?.supports_vision ?? false);
+  const [name, setName] = React.useState(initialState.name);
+  const [presetId, setPresetId] = React.useState<string>(initialState.presetId);
+  const [customProvider, setCustomProvider] = React.useState<string>(initialState.customProvider);
+  const [apiProtocol, setApiProtocol] = React.useState<"openai" | "anthropic">(initialState.apiProtocol);
+  const [baseUrl, setBaseUrl] = React.useState(initialState.baseUrl);
+  const [apiKey, setApiKey] = React.useState(initialState.apiKey);
+  const [model, setModel] = React.useState(initialState.model);
+  const [temperature, setTemperature] = React.useState(initialState.temperature);
+  const [timeoutMs, setTimeoutMs] = React.useState(initialState.timeoutMs);
+  const [retries, setRetries] = React.useState(initialState.retries);
+  const [supportsVision, setSupportsVision] = React.useState(initialState.supportsVision);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -88,57 +61,52 @@ export function FormModal({ mode, initial, onClose, onSaved }: FormModalProps) {
 
   // 选预设时自动填 base_url + 协议 (新建场景才覆盖,编辑场景不主动覆盖避免覆盖用户原值)
   function applyPreset(id: string): void {
-    setPresetId(id);
-    const preset = PROVIDER_PRESETS.find((p) => p.id === id);
-    if (!preset) return;
-    if (id === "custom") {
-      // 切到 custom: 保留 customProvider 让用户编辑
-      return;
-    }
-    // 切到非 custom 预设: 清空 customProvider, 避免编辑模式残留旧值导致 UI 困惑
-    setCustomProvider("");
-    setApiProtocol(preset.protocol);
-    if (mode === "create" || !baseUrl) {
-      setBaseUrl(preset.baseUrl);
-    }
+    setFormState(applyLLMConfigPreset(getFormState(), id, mode));
   }
 
-  const effectiveProvider = presetId === "custom" ? customProvider.trim() : presetId;
-  const presetHint = PROVIDER_PRESETS.find((p) => p.id === presetId)?.modelHint ?? "";
+  function getFormState(): LLMConfigFormState {
+    return {
+      name,
+      presetId,
+      customProvider,
+      apiProtocol,
+      baseUrl,
+      apiKey,
+      model,
+      temperature,
+      timeoutMs,
+      retries,
+      supportsVision,
+    };
+  }
+
+  function setFormState(next: LLMConfigFormState): void {
+    setName(next.name);
+    setPresetId(next.presetId);
+    setCustomProvider(next.customProvider);
+    setApiProtocol(next.apiProtocol);
+    setBaseUrl(next.baseUrl);
+    setApiKey(next.apiKey);
+    setModel(next.model);
+    setTemperature(next.temperature);
+    setTimeoutMs(next.timeoutMs);
+    setRetries(next.retries);
+    setSupportsVision(next.supportsVision);
+  }
+
+  const presetHint = getLLMConfigPresetHint(presetId);
 
   async function submit(): Promise<void> {
     setErr(null);
-    if (!name.trim()) return setErr("配置名称必填");
-    if (!effectiveProvider) return setErr("服务商必填(选预设或填自定义名称)");
-    if (!model.trim()) return setErr("模型必填");
-    if (mode === "create" && apiKey.length < 8) return setErr("API 密钥至少 8 位");
+    const save = buildLLMConfigSaveRequest(mode, initial, getFormState());
+    if ("error" in save) return setErr(save.error);
 
     setBusy(true);
     try {
-      const url = mode === "create" ? "/api/admin/llm" : `/api/admin/llm/${initial!.id}`;
-      const method = mode === "create" ? "POST" : "PATCH";
-      const body: Record<string, unknown> = {
-        provider: effectiveProvider,
-        api_protocol: apiProtocol,
-        base_url: baseUrl || undefined,
-        model: model.trim(),
-        temperature,
-        timeout_ms: timeoutMs,
-        retries,
-        supports_vision: supportsVision,
-      };
-      if (mode === "create") {
-        body.name = name.trim();
-        body.api_key = apiKey;
-      } else {
-        // edit:name 改了才传 (避免触发自身重复检查); api_key 留空保留
-        if (name.trim() !== initial!.name) body.name = name.trim();
-        if (apiKey) body.api_key = apiKey;
-      }
-      const res = await fetch(url, {
-        method,
+      const res = await fetch(save.request.url, {
+        method: save.request.method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(save.request.body),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };

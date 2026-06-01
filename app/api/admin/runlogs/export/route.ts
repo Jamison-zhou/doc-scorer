@@ -7,17 +7,11 @@ import { type NextRequest } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import { parseRunlogsListParams, buildRunlogsWhere } from "@/lib/platform/runlogsQuery";
-
-const MAX = 5000;
-
-function csvEscape(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  let s = String(v);
-  // CSV 公式注入防护：字段开头若是 Excel 公式触发字符，前面加单引号
-  if (/^[=+\-@]/.test(s)) s = `'${s}`;
-  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
+import {
+  RUNLOG_EXPORT_MAX,
+  buildRunlogsCsv,
+  buildRunlogsExportHeaders,
+} from "../runlogsRouteModel";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const a = await requirePermission("action:runlog_export");
@@ -29,7 +23,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const items = await db.detectionRun.findMany({
     where,
     orderBy: { started_at: "desc" },
-    take: MAX,
+    take: RUNLOG_EXPORT_MAX,
     select: {
       id: true,
       status: true,
@@ -48,35 +42,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     },
   });
 
-  const headers = [
-    "run_id", "status", "started_at", "completed_at", "elapsed_s",
-    "filename", "file_kb", "user", "total_issues", "high", "mid", "low",
-    "llm_calls", "tokens_in", "tokens_out", "error",
-  ];
-  const lines = [headers.join(",")];
-  for (const r of items) {
-    const elapsedS =
-      r.started_at && r.completed_at
-        ? ((r.completed_at.getTime() - r.started_at.getTime()) / 1000).toFixed(1)
-        : "";
-    lines.push([
-      r.id, r.status,
-      r.started_at?.toISOString() ?? "",
-      r.completed_at?.toISOString() ?? "",
-      elapsedS,
-      r.file?.filename ?? "",
-      r.file ? Math.round(r.file.size / 1024) : "",
-      r.user ? r.user.name + (r.user.email ? `<${r.user.email}>` : "") : "",
-      r.total_issues, r.high_count, r.mid_count, r.low_count,
-      r.llm_calls, r.total_tokens_input, r.total_tokens_output,
-      r.error_message,
-    ].map(csvEscape).join(","));
-  }
-  const csv = "﻿" + lines.join("\r\n");
+  const csv = buildRunlogsCsv(items);
   return new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="runlogs-${new Date().toISOString().slice(0, 10)}.csv"`,
-    },
+    headers: buildRunlogsExportHeaders(),
   });
 }

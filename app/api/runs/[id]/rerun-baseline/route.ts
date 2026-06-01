@@ -26,13 +26,14 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { ensureQueue } from "@/lib/platform/queueBootstrap";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
+import * as rerunModel from "../runRerunRouteModel";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
 export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    return NextResponse.json(rerunModel.buildRerunUnauthorizedBody(), { status: 401 });
   }
 
   const { id } = await ctx.params;
@@ -43,14 +44,12 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     select: { id: true, user_id: true, file_id: true },
   });
   if (!source) {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    return NextResponse.json(rerunModel.buildRerunNotFoundBody(), { status: 404 });
   }
 
   // 2. 鉴权: owner 或 admin
-  const isOwner = source.user_id === session.user.id;
-  const isAdmin = (session.user as { role?: string }).role === "admin";
-  if (!isOwner && !isAdmin) {
-    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  if (!rerunModel.canAccessRunRerun(source, session.user)) {
+    return NextResponse.json(rerunModel.buildRerunForbiddenBody(), { status: 403 });
   }
 
   // 3. 验证 file 还在（记录存在即可，软删也 OK）
@@ -60,7 +59,7 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   });
   if (!file) {
     return NextResponse.json(
-      { error: "FILE_GONE", message: "原文件已不存在，无法重新评审" },
+      rerunModel.buildRerunFileGoneBody("baseline"),
       { status: 410 },
     );
   }
@@ -69,48 +68,28 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const quota = await checkUserDailyQuota(source.user_id);
   if (!quota.allowed) {
     return NextResponse.json(
-      {
-        error: "QUOTA_EXCEEDED",
-        message: "今日检测配额已用完",
-        used: quota.used,
-        limit: quota.limit,
-        resetAt: quota.resetAt.toISOString(),
-      },
+      rerunModel.buildRerunQuotaExceededBody(quota),
       { status: 429 },
     );
   }
 
   // 4. 创建新 run：复用 file_id，设 prev_run_id + force_full_review=true
   const newRun = await db.detectionRun.create({
-    data: {
-      user_id: source.user_id,
-      file_id: source.file_id,
-      status: "queued",
-      prev_run_id: source.id,      // 保持修订链
-      force_full_review: true,     // 强制走 baseline pipeline
-    },
+    data: rerunModel.buildRerunCreateData(source, "baseline"),
     select: { id: true },
   });
 
   // 5. 入队
   try {
     const queue = ensureQueue();
-    await queue.enqueue({
-      runId: newRun.id,
-      userId: source.user_id,
-      fileId: source.file_id,
-    });
+    await queue.enqueue(rerunModel.buildRerunQueuePayload(newRun.id, source));
   } catch (e) {
     console.error("[rerun-baseline] enqueue failed", { runId: newRun.id, error: e });
     return NextResponse.json(
-      {
-        error: "INTERNAL_ERROR",
-        message: "服务异常，请稍后重试",
-        runId: newRun.id,
-      },
+      rerunModel.buildRerunEnqueueErrorBody("baseline", newRun.id),
       { status: 500 },
     );
   }
 
-  return NextResponse.json({ runId: newRun.id });
+  return NextResponse.json(rerunModel.buildRerunSuccessBody("baseline", newRun.id));
 }

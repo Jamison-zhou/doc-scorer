@@ -16,16 +16,17 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Avatar } from "./Avatar";
-
-type Role =
-  | "presales"
-  | "product"
-  | "product_new"
-  | "region_pm"
-  | "standards_pm"
-  | "pm"
-  | "director"
-  | "admin";
+import type { Role } from "./users/userTableTypes";
+import {
+  buildUserDetailDeleteConfirmMessage,
+  buildUserDetailNamePatch,
+  buildUserDetailQuotaPatch,
+  formatUserDetailDate,
+  getUserDetailContact,
+  getUserDetailRoleLabel,
+  parseUserDetailResetPassword,
+  type UserDetailPatch,
+} from "./userDetailHeaderModel";
 
 interface UserData {
   id: string;
@@ -39,18 +40,6 @@ interface UserData {
   last_login_at: Date | null;
   created_at: Date;
 }
-
-const ROLE_LABEL: Record<Role, string> = {
-  admin: "管理员",
-  director: "总监",
-  pm: "PM",
-  // legacy 已合并到 pm,保留以防显示
-  product: "PM",
-  product_new: "PM",
-  region_pm: "PM",
-  standards_pm: "PM",
-  presales: "售前",
-};
 
 interface Props {
   user: UserData;
@@ -69,7 +58,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
   React.useEffect(() => setQuota(user.daily_quota), [user.daily_quota]);
   React.useEffect(() => setName(user.name), [user.name]);
 
-  async function patch(p: Partial<UserData>): Promise<void> {
+  async function patch(p: UserDetailPatch): Promise<void> {
     setErr(null);
     setBusy(true);
     try {
@@ -92,7 +81,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
 
   async function deleteUser(): Promise<void> {
     if (isMe) return;
-    if (!confirm(`确定停用 ${user.name} (${user.email}) ?\n用户将无法登录,数据保留。`)) return;
+    if (!confirm(buildUserDetailDeleteConfirmMessage(user))) return;
     setBusy(true);
     setErr(null);
     try {
@@ -119,8 +108,8 @@ export function UserDetailHeader({ user, isMe }: Props) {
         const j = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(j.message ?? `HTTP ${res.status}`);
       }
-      const j = (await res.json()) as { initial_password?: string };
-      const pw = typeof j.initial_password === "string" ? j.initial_password : null;
+      const j = (await res.json()) as { initial_password?: unknown };
+      const pw = parseUserDetailResetPassword(j);
       setTempPw(pw);
       setShowResetPw(true);
     } catch (e) {
@@ -153,7 +142,10 @@ export function UserDetailHeader({ user, isMe }: Props) {
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              onBlur={() => name !== user.name && name.trim() && patch({ name: name.trim() })}
+              onBlur={() => {
+                const payload = buildUserDetailNamePatch(name, user.name);
+                if (payload) patch(payload);
+              }}
               disabled={isMe}
               style={{
                 fontSize: 20,
@@ -178,7 +170,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
             {isMe && <span className="self-tag">自己</span>}
             <span className={`role-pill ${user.role}`}>
               <span className="d" />
-              {ROLE_LABEL[user.role]}
+              {getUserDetailRoleLabel(user.role)}
             </span>
             <span className={`badge ${user.is_active ? "ok" : "queue"}`} style={{ marginLeft: 4 }}>
               <span className="d" />
@@ -188,7 +180,7 @@ export function UserDetailHeader({ user, isMe }: Props) {
 
           <div style={{ display: "grid", gridTemplateColumns: "auto auto auto auto", columnGap: 28, rowGap: 8, fontSize: 12.5, marginTop: 12 }}>
             <Field k="邮箱">
-              <span className="mono">{user.email ?? user.phone ?? "(无)"}</span>
+              <span className="mono">{getUserDetailContact(user)}</span>
             </Field>
             <Field k="每日配额">
               {quota === null ? (
@@ -205,7 +197,10 @@ export function UserDetailHeader({ user, isMe }: Props) {
                     step={50}
                     min={0}
                     onChange={(e) => setQuota(Number(e.target.value))}
-                    onBlur={() => quota !== user.daily_quota && quota !== null && Number.isFinite(quota) && patch({ daily_quota: quota })}
+                    onBlur={() => {
+                      const payload = buildUserDetailQuotaPatch(quota, user.daily_quota);
+                      if (payload) patch(payload);
+                    }}
                     style={{ width: 70, textAlign: "right" }}
                   />
                   <span className="muted-2 mono" style={{ fontSize: 11 }}>/日</span>
@@ -214,10 +209,10 @@ export function UserDetailHeader({ user, isMe }: Props) {
               )}
             </Field>
             <Field k="最近登录">
-              <span className="mono">{user.last_login_at ? fmtFull(user.last_login_at) : "从未登录"}</span>
+              <span className="mono">{user.last_login_at ? formatUserDetailDate(user.last_login_at) : "从未登录"}</span>
             </Field>
             <Field k="创建时间">
-              <span className="mono">{fmtFull(user.created_at)}</span>
+              <span className="mono">{formatUserDetailDate(user.created_at)}</span>
             </Field>
           </div>
 
@@ -337,9 +332,4 @@ function ResetPwOverlay({ user, pw, onClose }: { user: UserData; pw: string; onC
       </div>
     </div>
   );
-}
-
-function fmtFull(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }

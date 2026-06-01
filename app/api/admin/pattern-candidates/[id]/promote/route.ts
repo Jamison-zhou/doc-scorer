@@ -24,6 +24,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import * as promoteModel from "./patternCandidatePromoteRouteModel";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
@@ -36,10 +37,10 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     where: { id },
     select: { id: true, name: true, content: true, status: true, promoted_to: true },
   });
-  if (!candidate) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  if (!candidate) return NextResponse.json(promoteModel.buildPatternCandidateNotFoundBody(), { status: 404 });
   if (candidate.status === "promoted" || candidate.promoted_to) {
     return NextResponse.json(
-      { error: "ALREADY_PROMOTED", module_id: candidate.promoted_to },
+      promoteModel.buildPatternCandidateAlreadyPromotedBody(candidate.promoted_to),
       { status: 409 },
     );
   }
@@ -51,36 +52,24 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   });
   if (dup) {
     return NextResponse.json(
-      { error: "NAME_CONFLICT", message: `已存在同名标准模块: ${candidate.name}`, module_id: dup.id },
+      promoteModel.buildPatternCandidateNameConflictBody(candidate.name, dup.id),
       { status: 409 },
     );
   }
 
-  const promotedBy = a.session.user.email ?? a.session.user.id;
+  const promotedBy = promoteModel.getPatternCandidatePromotedBy(a.session.user);
 
   const result = await db.$transaction(async (tx) => {
     const mod = await tx.standardModule.create({
-      data: {
-        name: candidate.name,
-        version: "v1.0",
-        description: candidate.name,
-        content: candidate.content,
-        is_active: true,
-        promoted_by: promotedBy,
-      },
+      data: promoteModel.buildStandardModuleCreateData(candidate, promotedBy),
       select: { id: true },
     });
     await tx.patternCandidate.update({
       where: { id: candidate.id },
-      data: {
-        status: "promoted",
-        promoted_to: mod.id,
-        reviewer_id: a.session.user.id,
-        reviewed_at: new Date(),
-      },
+      data: promoteModel.buildPatternCandidatePromoteUpdateData(mod.id, a.session.user.id),
     });
     return mod;
   });
 
-  return NextResponse.json({ ok: true, module_id: result.id }, { status: 201 });
+  return NextResponse.json(promoteModel.buildPatternCandidatePromotionSuccessBody(result.id), { status: 201 });
 }

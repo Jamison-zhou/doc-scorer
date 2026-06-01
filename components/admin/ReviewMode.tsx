@@ -3,8 +3,13 @@
 import * as React from "react";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
 import { ModulePicker } from "./ModulePicker";
-
-type Outcome = "standard" | "custom" | "failed";
+import {
+  REVIEW_OUTCOME_OPTIONS,
+  buildReviewModePatch,
+  getReviewModeIssueChips,
+  getReviewModeKeyAction,
+  type ReviewOutcome,
+} from "./reviewModeModel";
 
 interface QueueItem {
   id: string;
@@ -23,17 +28,11 @@ interface Props {
   onClose: (didSave: boolean) => void;
 }
 
-const OUTCOME_LABEL: Record<Outcome, string> = {
-  standard: "已用标准模块",
-  custom: "大量定制",
-  failed: "失败 / 被否",
-};
-
 export function ReviewMode({ onClose }: Props) {
   const [queue, setQueue] = React.useState<QueueItem[]>([]);
   const [index, setIndex] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
-  const [outcome, setOutcome] = React.useState<Outcome | null>(null);
+  const [outcome, setOutcome] = React.useState<ReviewOutcome | null>(null);
   const [moduleId, setModuleId] = React.useState<string | null>(null);
   const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -62,17 +61,14 @@ export function ReviewMode({ onClose }: Props) {
   // 键盘快捷键
   React.useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      // 如果焦点在 input/textarea 里，除 Enter 外不触发
-      const tag = (e.target as HTMLElement).tagName;
-      const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON" || tag === "SELECT";
-
-      if (e.key === "Enter" && !inInput) { e.preventDefault(); handleSave(); }
-      if ((e.key === " " || e.key === "ArrowRight") && !inInput) { e.preventDefault(); handleSkip(); }
-      if (e.key === "ArrowLeft" && !inInput) { e.preventDefault(); handlePrev(); }
-      if (e.key === "1" && !inInput) setOutcome("standard");
-      if (e.key === "2" && !inInput) setOutcome("custom");
-      if (e.key === "3" && !inInput) setOutcome("failed");
-      if (e.key === "Escape") onClose(savedCount > 0);
+      const action = getReviewModeKeyAction(e.key, (e.target as HTMLElement).tagName);
+      if (!action) return;
+      if ("preventDefault" in action) e.preventDefault();
+      if (action.type === "save") handleSave();
+      if (action.type === "skip") handleSkip();
+      if (action.type === "previous") handlePrev();
+      if (action.type === "outcome") setOutcome(action.outcome);
+      if (action.type === "close") onClose(savedCount > 0);
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -86,11 +82,7 @@ export function ReviewMode({ onClose }: Props) {
       const res = await fetch(`/api/admin/cases/${current.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          outcome,
-          outcome_note: note.trim() || undefined,
-          standard_module_id: moduleId,
-        }),
+        body: JSON.stringify(buildReviewModePatch(outcome, note, moduleId)),
       });
       if (!res.ok) return;  // silent skip on error, don't advance
       const newCount = savedCount + 1;
@@ -199,12 +191,7 @@ export function ReviewMode({ onClose }: Props) {
           )}
           {run && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {[
-                { label: "高", n: run.high_count ?? 0, color: "var(--high)" },
-                { label: "中", n: run.mid_count ?? 0, color: "var(--warn)" },
-                { label: "低", n: run.low_count ?? 0, color: "var(--ink-3)" },
-                { label: "共", n: run.total_issues ?? 0, color: "var(--ink-2)" },
-              ].map(({ label, n, color }) => (
+              {getReviewModeIssueChips(run).map(({ label, n, color }) => (
                 <span
                   key={label}
                   style={{
@@ -233,16 +220,16 @@ export function ReviewMode({ onClose }: Props) {
               复盘结论 <span className="mono" style={{ opacity: .4, fontSize: 10 }}>1/2/3</span>
             </label>
             <div style={{ display: "flex", gap: 8 }}>
-              {(["standard", "custom", "failed"] as Outcome[]).map((o, i) => (
+              {REVIEW_OUTCOME_OPTIONS.map((option) => (
                 <button
-                  key={o}
+                  key={option.value}
                   type="button"
-                  className={`at-btn ${outcome === o ? "at-btn-active" : ""}`}
-                  onClick={() => setOutcome(o)}
+                  className={`at-btn ${outcome === option.value ? "at-btn-active" : ""}`}
+                  onClick={() => setOutcome(option.value)}
                   disabled={busy}
                   style={{ flex: 1, padding: "8px 0", fontSize: 12.5 }}
                 >
-                  {i + 1}. {OUTCOME_LABEL[o]}
+                  {option.shortcut}. {option.label}
                 </button>
               ))}
             </div>

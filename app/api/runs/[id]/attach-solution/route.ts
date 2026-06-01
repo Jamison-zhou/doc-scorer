@@ -34,19 +34,19 @@ import { db } from "@/lib/platform/db";
 import { getStorage, FileTooLargeError } from "@/lib/platform/storage";
 import { isDocxPkZip } from "@/lib/platform/docxValidation";
 import { notifyAdmin } from "@/lib/platform/notifier";
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-
-function readMaxUploadBytes(): number {
-  const raw = process.env.MAX_UPLOAD_BYTES;
-  if (!raw) return 10 * 1024 * 1024;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 10 * 1024 * 1024;
-}
+import {
+  buildProjectCaseCreateData,
+  buildSolutionCreateData,
+  buildUploadedSolutionFileData,
+  DOCX_MIME,
+  formatAttachSolutionFileId,
+  getAttachSolutionRunBlocker,
+  isSupportedSolutionDocx,
+  readMaxAttachSolutionUploadBytes,
+} from "./attachSolutionRouteModel";
 
 function makeFileId(): string {
-  return randomUUID().replace(/-/g, "");
+  return formatAttachSolutionFileId(randomUUID());
 }
 
 type RouteCtx = { params: Promise<{ id: string }> };
@@ -73,22 +73,11 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
     },
   });
   if (!run) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
-  if (!isAdmin && run.user_id !== userId) {
-    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-  }
-  if (run.status !== "completed") {
-    return NextResponse.json(
-      { error: "RUN_NOT_COMPLETED", message: "需求检测未完成,无法挂方案" },
-      { status: 400 },
-    );
+  const blocker = getAttachSolutionRunBlocker({ run, userId, isAdmin });
+  if (blocker) {
+    return NextResponse.json(blocker.body, { status: blocker.status });
   }
   const existingCase = run.cases[0] ?? null;
-  if (existingCase?.solution_id) {
-    return NextResponse.json(
-      { error: "SOLUTION_ALREADY_ATTACHED", message: "该案例已有方案,先在 admin 解绑再换" },
-      { status: 409 },
-    );
-  }
 
   // 2. multipart 解析
   let form: FormData;
@@ -112,9 +101,7 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
     );
   }
 
-  const isDocxByMime = file.type === DOCX_MIME;
-  const isDocxByName = /\.docx$/i.test(file.name);
-  if (!isDocxByMime && !isDocxByName) {
+  if (!isSupportedSolutionDocx(file)) {
     return NextResponse.json(
       {
         error: "INVALID_FILE_TYPE",
@@ -126,7 +113,7 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
     );
   }
 
-  const maxBytes = readMaxUploadBytes();
+  const maxBytes = readMaxAttachSolutionUploadBytes();
   if (file.size > maxBytes) {
     return NextResponse.json(
       { error: "FILE_TOO_LARGE", message: "文件超过大小限制", size: file.size, maxBytes },
@@ -170,22 +157,17 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
   let caseId: string;
   try {
     uploaded = await db.uploadedFile.create({
-      data: {
-        id: fileId,
-        user_id: userId,
-        filename: file.name,
-        size: file.size,
-        mime_type: file.type || DOCX_MIME,
-        storage_path: storagePath,
-      },
+      data: buildUploadedSolutionFileData({
+        fileId,
+        userId,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type,
+        storagePath,
+      }),
     });
     solution = await db.solution.create({
-      data: {
-        user_id: userId,
-        file_id: uploaded.id,
-        title: file.name.replace(/\.docx?$/i, ""),
-        source: "paired",
-      },
+      data: buildSolutionCreateData(userId, uploaded.id, file.name),
     });
 
     if (existingCase) {
@@ -198,13 +180,7 @@ export async function POST(req: Request, ctx: RouteCtx): Promise<Response> {
     } else {
       // 没归档过(可能 high_count > 0,售前手动想存) → 新建 auto case
       const c = await db.projectCase.create({
-        data: {
-          requirement_run_id: runId,
-          solution_id: solution.id,
-          title: run.file.filename.replace(/\.docx?$/i, ""),
-          source: "auto",
-          outcome: "draft",
-        },
+        data: buildProjectCaseCreateData(runId, solution.id, run.file.filename),
         select: { id: true },
       });
       caseId = c.id;

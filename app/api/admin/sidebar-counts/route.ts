@@ -10,6 +10,12 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
+import {
+  buildSidebarCountsBody,
+  getSidebarCountsFallbackBody,
+  getSidebarCountsSince,
+  sidebarCountsCacheHeaders,
+} from "./sidebarCountsRouteModel";
 
 export const revalidate = 60;
 
@@ -18,7 +24,7 @@ export async function GET(): Promise<Response> {
   if (!a.ok) return a.response;
 
   try {
-    const since = new Date(Date.now() - 30 * 86_400_000);
+    const since = getSidebarCountsSince(30);
     const result = await db.$queryRaw<
       Array<{ users: bigint; runs: bigint; cases_draft: bigint }>
     >`
@@ -27,20 +33,15 @@ export async function GET(): Promise<Response> {
         (SELECT COUNT(*) FROM "DetectionRun" WHERE started_at >= ${since})               AS runs,
         (SELECT COUNT(*) FROM "ProjectCase" WHERE outcome = 'draft')                     AS cases_draft
     `;
-    const row = result[0];
     return NextResponse.json(
-      {
-        users: Number(row?.users ?? 0n),
-        runs: Number(row?.runs ?? 0n),
-        casesDraft: Number(row?.cases_draft ?? 0n),
-      },
-      { headers: { "Cache-Control": "private, max-age=60" } },
+      buildSidebarCountsBody(result[0]),
+      { headers: sidebarCountsCacheHeaders },
     );
   } catch {
     // DB 挂了时返回全 0 fallback,不让 sidebar 崩
     return NextResponse.json(
-      { users: 0, runs: 0, casesDraft: 0 },
-      { headers: { "Cache-Control": "private, max-age=60" } },
+      getSidebarCountsFallbackBody(),
+      { headers: sidebarCountsCacheHeaders },
     );
   }
 }

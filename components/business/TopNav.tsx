@@ -14,6 +14,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { AnimatedSparkle } from "@/components/ui/AnimatedSparkle";
 
@@ -50,6 +51,7 @@ function avatarText(name: string, email: string): string {
 }
 
 export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: Props) {
+  const pathname = usePathname() ?? "";
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
@@ -75,7 +77,7 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
       style={{
         position: "sticky",
         top: 0,
-        zIndex: 30,
+        zIndex: 40,
         background: "oklch(0.97 0.012 75 / 0.85)",
         WebkitBackdropFilter: "blur(12px)",
         backdropFilter: "blur(12px)",
@@ -217,6 +219,25 @@ export function TopNav({ userName, userEmail, userRole, userAvatarUrl, quota }: 
                   {ROLE_LABEL[userRole]}
                 </div>
               </div>
+
+              {pathname !== "/" && (
+                <Link
+                  href="/"
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  style={{
+                    display: "block",
+                    padding: "9px 14px",
+                    fontSize: 12.5,
+                    color: "var(--ink)",
+                    textDecoration: "none",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--hover)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  → 主页（上传/报告）
+                </Link>
+              )}
 
               <Link
                 href="/me"

@@ -19,55 +19,26 @@ import * as React from "react";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ChangeMagnitude } from "@/lib/domain/changeDetector";
-
-const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPT = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const POLL_INTERVAL_MS = 2000;
-
-type Phase =
-  | { kind: "idle" }
-  | { kind: "selected"; file: File }
-  | { kind: "preflight"; file: File }
-  | { kind: "large_change"; file: File; magnitude: ChangeMagnitude }
-  | { kind: "uploading"; file: File }
-  | { kind: "queued"; runId: string; filename: string }
-  | { kind: "running"; runId: string; filename: string }
-  | { kind: "failed"; runId: string; filename: string; errorMessage: string };
-
-const STATUS_TEXT: Record<"queued" | "running", string> = {
-  queued: "已排队,等待开始…",
-  running: "正在跑 全文复核 + 数值校对,大约 30 秒…",
-};
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(2)} MB`;
-}
-
-function mapApiError(json: { error?: string; message?: string; used?: number; limit?: number; maxBytes?: number }): string {
-  switch (json.error) {
-    case "QUOTA_EXCEEDED":
-      return `今日检测配额已用完(${json.used ?? "?"} / ${json.limit ?? "?"}),次日 0 点重置`;
-    case "FILE_TOO_LARGE":
-      return `文件超过 ${json.maxBytes ? formatBytes(json.maxBytes) : "上限"}`;
-    case "INVALID_FILE_TYPE":
-      return "只支持 .docx 文件";
-    case "MISSING_FILE":
-      return "请先选择文件";
-    case "UNAUTHORIZED":
-      return "登录已过期,请重新登录";
-    default:
-      return json.message ?? "上传失败,请重试";
-  }
-}
-
-interface DropzoneProps {
-  /** 报告页"提交新版本"链路传入 — 上一稿 runId, 写到 form 里给后端关联 */
-  prevRunId?: string;
-  /** 配合 prevRunId 显示 banner — 上一稿文件名 */
-  prevFilename?: string;
-}
+import {
+  DocIcon,
+  DropzoneFailedView,
+  DropzoneLargeChangeDialog,
+  DropzonePreflightView,
+  DropzoneProgressView,
+  DropzoneRevisionBanner,
+  UploadIcon,
+} from "./DropzoneStatusViews";
+import {
+  ACCEPT,
+  getActiveFile,
+  formatBytes,
+  isUploadingPhase,
+  mapApiError,
+  POLL_INTERVAL_MS,
+  validateDocxFile,
+  type DropzonePhase,
+  type DropzoneProps,
+} from "./dropzoneModel";
 
 function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
   const router = useRouter();
@@ -75,18 +46,15 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
   // URL ?prev=<id> 兜底 (Server 端没传 prevRunId 时, client 自己读 query)
   const effectivePrev = prevRunId ?? searchParams?.get("prev") ?? undefined;
 
-  const [phase, setPhase] = React.useState<Phase>({ kind: "idle" });
+  const [phase, setPhase] = React.useState<DropzonePhase>({ kind: "idle" });
   const [dragActive, setDragActive] = React.useState(false);
   const [errorHint, setErrorHint] = React.useState<string | null>(null);
 
   function selectFile(file: File) {
     setErrorHint(null);
-    if (!/\.docx$/i.test(file.name)) {
-      setErrorHint("只支持 .docx 文件");
-      return;
-    }
-    if (file.size > MAX_BYTES) {
-      setErrorHint(`文件超过 ${formatBytes(MAX_BYTES)} 上限(当前 ${formatBytes(file.size)})`);
+    const validationError = validateDocxFile(file);
+    if (validationError) {
+      setErrorHint(validationError);
       return;
     }
     setPhase({ kind: "selected", file });
@@ -217,231 +185,49 @@ function DropzoneInner({ prevRunId, prevFilename }: DropzoneProps = {}) {
 
   /* ---------- preflight (轻量预检中) ---------- */
   if (phase.kind === "preflight") {
-    return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 14,
-          minHeight: 320,
-          padding: "20px 0",
-          textAlign: "center",
-        }}
-      >
-        <Spinner />
-        <p style={{ fontSize: 14, fontWeight: 500, color: "var(--ink)", margin: 0 }}>
-          正在对比版本差异…
-        </p>
-      </div>
-    );
+    return <DropzonePreflightView />;
   }
 
   /* ---------- large_change Modal ---------- */
   if (phase.kind === "large_change") {
     const { file, magnitude } = phase;
     return (
-      <div
-        style={{
-          padding: "20px 0 8px",
-        }}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="lc-title"
-          style={{
-            background: "var(--bg-card, oklch(1 0 0))",
-            border: "1.5px solid oklch(0.82 0.06 55)",
-            borderRadius: "var(--r-md)",
-            padding: "20px 22px",
-          }}
-        >
-          <p
-            id="lc-title"
-            style={{
-              margin: "0 0 10px",
-              fontSize: 15,
-              fontWeight: 700,
-              color: "var(--ink)",
-            }}
-          >
-            检测到大幅修订
-          </p>
-          <p
-            style={{
-              margin: "0 0 14px",
-              fontSize: 13,
-              color: "var(--ink-2)",
-              lineHeight: 1.6,
-            }}
-          >
-            系统判断本次修改幅度较大（{magnitude.reason}），建议「重新评审」获得完整评估。
-            如果你认为只是小幅修订，也可以选择「修订验证」（仅核查上版问题是否修复）。
-          </p>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button
-              className="at-btn btn ghost"
-              type="button"
-              onClick={reset}
-            >
-              取消
-            </button>
-            <button
-              className="at-btn btn ghost"
-              type="button"
-              onClick={() => doUpload(file, false)}
-            >
-              修订验证(快)
-            </button>
-            <button
-              className="at-btn at-btn-solid btn primary"
-              type="button"
-              onClick={() => doUpload(file, true)}
-            >
-              重新评审(完整)
-              <span className="at-btn-arrow">→</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <DropzoneLargeChangeDialog
+        file={file}
+        magnitude={magnitude}
+        onCancel={reset}
+        onVerification={(targetFile) => void doUpload(targetFile, false)}
+        onFullReview={(targetFile) => void doUpload(targetFile, true)}
+      />
     );
   }
 
   /* ---------- progress (queued/running) ---------- */
   if (phase.kind === "queued" || phase.kind === "running") {
-    return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 14,
-          minHeight: 320,
-          padding: "20px 0",
-          textAlign: "center",
-        }}
-      >
-        <Spinner />
-        <div>
-          <p
-            style={{
-              fontSize: 14,
-              fontWeight: 500,
-              color: "var(--ink)",
-              margin: 0,
-            }}
-          >
-            {STATUS_TEXT[phase.kind]}
-          </p>
-          <p
-            className="mono"
-            style={{
-              fontSize: 11,
-              color: "var(--ink-3)",
-              marginTop: 6,
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {phase.filename}
-          </p>
-        </div>
-      </div>
-    );
+    return <DropzoneProgressView status={phase.kind} filename={phase.filename} />;
   }
 
   /* ---------- failed ---------- */
   if (phase.kind === "failed") {
     return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 14,
-          minHeight: 320,
-          padding: "20px 0",
-          textAlign: "center",
-        }}
-      >
-        <div
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: "50%",
-            background: "var(--terra-soft)",
-            border: "1px solid oklch(0.85 0.08 35)",
-            display: "grid",
-            placeItems: "center",
-            color: "var(--terra)",
-            fontWeight: 700,
-            fontSize: 18,
-          }}
-          aria-hidden
-        >
-          !
-        </div>
-        <div style={{ textAlign: "center" }}>
-          <p style={{ fontSize: 14, fontWeight: 500, color: "var(--terra)", margin: 0 }}>
-            检测失败
-          </p>
-          <p
-            className="mono"
-            style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}
-          >
-            {phase.filename}
-          </p>
-          <p style={{ fontSize: 12.5, color: "var(--ink-2)", marginTop: 10, maxWidth: 420 }}>
-            {phase.errorMessage}
-          </p>
-        </div>
-        <button className="at-btn" type="button" onClick={reset}>
-          重新上传
-        </button>
-      </div>
+      <DropzoneFailedView
+        filename={phase.filename}
+        errorMessage={phase.errorMessage}
+        onReset={reset}
+      />
     );
   }
 
   /* ---------- idle / selected / uploading ---------- */
   // At this point phase.kind can only be "idle" | "selected" | "uploading"
-  const file = phase.kind === "selected" || phase.kind === "uploading" ? phase.file : null;
-  const isUploading = phase.kind === "uploading";
+  const file = getActiveFile(phase);
+  const isUploading = isUploadingPhase(phase);
 
   return (
     <div>
       {/* 修订版 banner — 仅 effectivePrev 存在时显示 */}
       {effectivePrev && (
-        <div
-          role="status"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "10px 14px",
-            marginBottom: 12,
-            background: "var(--sage-soft)",
-            border: "1px solid oklch(0.80 0.05 175)",
-            borderRadius: "var(--r-md)",
-            fontSize: 12.5,
-            color: "var(--sage)",
-            lineHeight: 1.5,
-          }}
-        >
-          <span style={{ fontFamily: "var(--font-display)", fontStyle: "italic", fontSize: 16, flexShrink: 0 }}>✦</span>
-          <span style={{ flex: 1 }}>
-            <b style={{ fontWeight: 600 }}>修订版上传</b>
-            {prevFilename && (
-              <>
-                {" · "}
-                <span className="mono" style={{ color: "var(--ink-2)" }}>{prevFilename}</span>
-              </>
-            )}
-            {" · "}系统将核对上版问题是否已修复
-          </span>
-        </div>
+        <DropzoneRevisionBanner prevFilename={prevFilename} />
       )}
 
       <label
@@ -559,43 +345,5 @@ export function Dropzone(props: DropzoneProps = {}) {
     >
       <DropzoneInner {...props} />
     </Suspense>
-  );
-}
-
-/* ---------- atoms ---------- */
-function Spinner() {
-  return (
-    <div
-      style={{
-        width: 28,
-        height: 28,
-        border: "2px solid var(--line)",
-        borderTopColor: "var(--terra)",
-        borderRadius: "50%",
-        animation: "ds-spin 0.8s linear infinite",
-      }}
-      role="progressbar"
-      aria-label="处理中"
-    />
-  );
-}
-
-function UploadIcon() {
-  return (
-    <svg width={56} height={56} viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 16V4" />
-      <path d="m7 9 5-5 5 5" />
-      <path d="M5 20h14" />
-    </svg>
-  );
-}
-
-function DocIcon() {
-  return (
-    <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke="var(--terra)" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-      <path d="M14 3v5h5" />
-      <path d="M9 14h6M9 17h4" />
-    </svg>
   );
 }

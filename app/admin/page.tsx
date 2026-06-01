@@ -13,75 +13,23 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { hasPermission } from "@/lib/platform/permissions";
-import { resolveDateRange, type RangePreset } from "@/lib/platform/dateRange";
 import { OverviewFilters } from "@/components/admin/OverviewFilters";
 import { ThroughputChartClient } from "./ThroughputChartClient";
+import {
+  buildAdminHomeAiStatus,
+  buildAdminHomeDailyCounts,
+  buildAdminHomeSparkPath,
+  buildAdminHomeSparkSlice,
+  resolveAdminHomeWindow,
+} from "./adminHomeModel";
 import type { Session } from "next-auth";
 
 // 用了 searchParams → 必须 dynamic
 export const dynamic = "force-dynamic";
 
-interface DailyCount {
-  day: string; // "MM-DD"
-  count: number;
-}
-
-const VALID_PRESETS: RangePreset[] = ["week", "month", "quarter", "year", "custom"];
-
-/**
- * 解析 searchParams 得到数据窗口边界。
- * 默认 "month" — 本月 1 日 00:00 至现在。
- */
-function resolveWindow(params: Record<string, string | string[] | undefined>): {
-  monthStart: Date;
-  monthEnd: Date;
-  prevMonthStart: Date;
-  prevMonthEnd: Date;
-  monthLabel: string;
-  daysInMonth: number;
-  year: number;
-  month: number;
-  preset: RangePreset;
-} {
-  const rawPreset = (Array.isArray(params.range) ? params.range[0] : params.range) ?? "month";
-  const preset: RangePreset = VALID_PRESETS.includes(rawPreset as RangePreset)
-    ? (rawPreset as RangePreset)
-    : "month";
-
-  let monthStart: Date;
-  let monthEnd: Date;
-
-  if (preset === "custom") {
-    const startStr = (Array.isArray(params.start) ? params.start[0] : params.start) ?? "";
-    const endStr = (Array.isArray(params.end) ? params.end[0] : params.end) ?? "";
-    monthStart = startStr ? new Date(startStr) : resolveDateRange("month").start;
-    monthEnd = endStr ? new Date(endStr) : new Date();
-  } else {
-    const resolved = resolveDateRange(preset);
-    monthStart = resolved.start;
-    monthEnd = resolved.end;
-  }
-
-  // 上一同等时间窗口 (用于环比):偏移一个周期
-  const windowMs = monthEnd.getTime() - monthStart.getTime();
-  const prevMonthStart = new Date(monthStart.getTime() - windowMs);
-  const prevMonthEnd = monthStart;
-
-  // 日历维度 (仅用于趋势柱状图 X 轴)
-  const SH_OFFSET_MS = 8 * 60 * 60 * 1000;
-  const shView = new Date(monthStart.getTime() + SH_OFFSET_MS);
-  const year = shView.getUTCFullYear();
-  const month0 = shView.getUTCMonth(); // 0-11
-  const daysInMonth = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
-  const month = month0 + 1;
-  const monthLabel = `${year}-${String(month).padStart(2, "0")}`;
-
-  return { monthStart, monthEnd, prevMonthStart, prevMonthEnd, monthLabel, daysInMonth, year, month, preset };
-}
-
 async function fetchOverview(params: Record<string, string | string[] | undefined>) {
   const { monthStart, monthEnd, prevMonthStart, prevMonthEnd, monthLabel, daysInMonth, year, month, preset } =
-    resolveWindow(params);
+    resolveAdminHomeWindow(params);
 
   const [
     runsMonth,
@@ -133,29 +81,8 @@ async function fetchOverview(params: Record<string, string | string[] | undefine
   const passedCount = completedRuns.filter((r) => (r.high_count ?? 1) === 0).length;
   const passRate = completedRuns.length > 0 ? (passedCount / completedRuns.length) * 100 : null;
 
-  // 当月每日 run 数 (1 号 → 月末)
-  const dayMap = new Map(runsByDay.map((r) => [r.d, Number(r.n)]));
-  const days: DailyCount[] = [];
-  for (let dayIdx = 1; dayIdx <= daysInMonth; dayIdx++) {
-    const key = `${year}-${String(month).padStart(2, "0")}-${String(dayIdx).padStart(2, "0")}`;
-    const label = `${String(month).padStart(2, "0")}-${String(dayIdx).padStart(2, "0")}`;
-    days.push({ day: label, count: dayMap.get(key) ?? 0 });
-  }
-
-  // AI 配置状态
-  let aiStatus: { kind: "ok" | "warn" | "bad"; line: string };
-  if (!activeLLM) {
-    aiStatus = { kind: "bad", line: "未启用任何配置 — 检测流程无法运行" };
-  } else {
-    const protoLabel = activeLLM.api_protocol === "anthropic" ? "Anthropic API" : "OpenAI 兼容";
-    const recentFail = lastLLMCall && lastLLMCall.error
-      ? `· 最近一次调用失败 (${lastLLMCall.called_at.toLocaleString("zh-CN", { hour12: false }).slice(5, 16)})`
-      : "";
-    aiStatus = {
-      kind: recentFail ? "warn" : "ok",
-      line: `${activeLLM.name} · ${protoLabel} · ${activeLLM.model}${recentFail ? " " + recentFail : ""}`,
-    };
-  }
+  const days = buildAdminHomeDailyCounts(runsByDay, year, month, daysInMonth);
+  const aiStatus = buildAdminHomeAiStatus(activeLLM, lastLLMCall);
 
   return {
     runsMonth,
@@ -197,8 +124,7 @@ export default async function AdminHome({
   const data = await fetchOverview(searchParams);
   const max = Math.max(...data.days.map((d) => d.count), 1);
   // 月初进入时趋势数据少,sparkline 取本月已有的天数 (最多 13 天)
-  const sparkSlice = data.days.slice(-Math.min(13, data.daysInMonth)).map((d) => d.count);
-  const sparkMax = Math.max(...sparkSlice, 1);
+  const { sparkSlice, sparkMax } = buildAdminHomeSparkSlice(data.days, data.daysInMonth);
 
   return (
     <div className="page" style={{ padding: "28px 36px 80px", maxWidth: 1320 }}>
@@ -372,13 +298,6 @@ export default async function AdminHome({
 
 /* ---- 子组件 ---- */
 
-function sparkPath(pts: number[], w = 100, h = 28): string {
-  const mn = Math.min(...pts), mx = Math.max(...pts), rng = mx - mn || 1;
-  return pts
-    .map((p, i) => `${i ? "L" : "M"} ${(i / Math.max(pts.length - 1, 1)) * w} ${h - ((p - mn) / rng) * h}`)
-    .join(" ");
-}
-
 function KpiCard({
   label,
   num,
@@ -422,7 +341,7 @@ function KpiCard({
         </span>
         <svg viewBox="0 0 100 28" width="100" height="28">
           <path
-            d={sparkPath(spark)}
+            d={buildAdminHomeSparkPath(spark)}
             fill="none"
             stroke={sparkColor}
             strokeWidth="1.6"

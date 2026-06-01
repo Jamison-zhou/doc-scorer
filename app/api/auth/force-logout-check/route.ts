@@ -8,27 +8,26 @@
 import { NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { isSessionForceLoggedOut } from "@/lib/platform/forceLogout";
+import * as model from "./forceLogoutCheckRouteModel";
 
 export async function GET(req: Request): Promise<Response> {
-  const secret = process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET;
-  if (!secret) {
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
-
-  const token = await getToken({
-    req,
-    secret,
-    secureCookie: process.env.NODE_ENV === "production",
+  const secret = model.getForceLogoutCheckSecret({
+    NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
+    AUTH_SECRET: process.env.AUTH_SECRET,
   });
-  const userId = token?.uid as string | undefined;
-  const iat = token?.iat;
-  if (!userId || typeof iat !== "number") {
-    return NextResponse.json({ ok: false }, { status: 401 });
+  if (!secret) {
+    return NextResponse.json(model.buildForceLogoutCheckMissingSecretBody(), { status: 500 });
   }
 
-  const forced = await isSessionForceLoggedOut(userId, iat);
-  if (forced) {
-    return NextResponse.json({ ok: false, forced: true }, { status: 401 });
+  const token = await getToken(model.buildForceLogoutCheckTokenOptions(req, secret, process.env.NODE_ENV));
+  const identity = model.getForceLogoutCheckIdentity(token);
+  if (!identity.ok) {
+    return NextResponse.json(identity.body, { status: identity.status });
   }
-  return NextResponse.json({ ok: true });
+
+  const forced = await isSessionForceLoggedOut(identity.userId, identity.iat);
+  if (forced) {
+    return NextResponse.json(model.buildForceLogoutCheckForcedBody(), { status: 401 });
+  }
+  return NextResponse.json(model.buildForceLogoutCheckSuccessBody());
 }

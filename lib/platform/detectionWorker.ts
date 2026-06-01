@@ -7,8 +7,7 @@
  * ----
  * 单 job 全流程编排:
  *   1. DB.status: queued → running(更新 started_at)
- *   2. storage.read 拿 docx/pdf/txt buffer
- *   3. parseDocument 抽文本(P1)
+ *   2. ingestDocumentForDetection 拿 docx/pdf/txt buffer,抽文本并脱敏
  *   4. createLLMFromActiveConfig / 测试 llmFactory 拿基础 LLM client
  *   5. bindLLMToRun 包装 LLM client:
  *      - 每次 call 前 await llmTokenBucket.consume(1) 全局限流(spec §1.3)
@@ -42,7 +41,7 @@
 
 import { db } from "./db";
 import { getStorage } from "./storage";
-import { parseDocument } from "./docParser";
+import { ingestDocumentForDetection } from "./detection/documentIngestion";
 import { runDetectionPipelineFull } from "@/lib/domain/pipeline";
 import {
   createLLMFromActiveConfig,
@@ -59,7 +58,6 @@ import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 import { runVerificationPipeline } from "@/lib/domain/verificationPipeline";
-import { sanitizeText, totalRedacted } from "./textSanitizer";
 
 export interface ProcessDetectionJobOptions {
   /**
@@ -176,28 +174,7 @@ export async function processDetectionJob(
     const file = await db.uploadedFile.findUnique({ where: { id: job.fileId } });
     if (!file) throw new Error(`UploadedFile ${job.fileId} not found`);
 
-    // Step 3:storage.read
-    const buf = await storage.read(file.storage_path);
-
-    // Step 4:parseDocument(P1)
-    // P1 parseDocument 接受 filename(按扩展名分派),不是 mime type
-    const parsed = await parseDocument(buf, file.filename);
-
-    // Step 4b: 文本脱敏 (送 LLM 前 mask 手机号/邮箱/身份证/座机)
-    // 防止用户文档中的客户/员工敏感信息被发送到外部 LLM 服务造成泄露。
-    // extracted_text 字段也存脱敏后版本(DB 不留敏感数据,原文仅在 storage docx)。
-    const sanitized = sanitizeText(parsed.text);
-    if (totalRedacted(sanitized) > 0) {
-      const c = sanitized.redactedCount;
-      // eslint-disable-next-line no-console
-      console.log(
-        `[detectionWorker] text sanitized run=${job.runId}: phone=${c.phone} landline=${c.landline} idCard=${c.idCard} email=${c.email}`,
-      );
-    }
-    parsed.text = sanitized.text;
-    if (parsed.textWithImageMarkers) {
-      parsed.textWithImageMarkers = sanitizeText(parsed.textWithImageMarkers).text;
-    }
+    const parsed = await ingestDocumentForDetection({ storage, file, runId: job.runId });
 
     // Step 5:LLM client + token bucket + trace 包装
     const baseLlm = await (options.llmFactory ?? createLLMFromActiveConfig)();

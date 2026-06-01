@@ -11,6 +11,10 @@
 
 import { describe, it, expect } from "vitest";
 import { runD0HolisticReview } from "./d0_holisticReview";
+import {
+  D0_HOLISTIC_CONTRACT_VERSION,
+  D0_HOLISTIC_JSON_SCHEMA,
+} from "../llmContracts/d0HolisticReview";
 import { MockLLMClient } from "@/lib/platform/llm";
 import type { Issue } from "../types";
 import type { LLMCallOptions, LLMVisionImage } from "@/lib/platform/llm";
@@ -180,6 +184,8 @@ describe("runD0HolisticReview", () => {
     expect(result).not.toBeNull();
     expect(captured).toHaveLength(1);
     expect(captured[0]!.images).toEqual(images);
+    expect(captured[0]!.jsonSchema).toBe(D0_HOLISTIC_JSON_SCHEMA);
+    expect(captured[0]!.traceContext?.contractVersion).toBe(D0_HOLISTIC_CONTRACT_VERSION);
     // 同时 user prompt 末尾应带"附图"提示
     expect(captured[0]!.user).toContain("附图 (2 张)");
   });

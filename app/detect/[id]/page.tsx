@@ -15,7 +15,6 @@
  */
 
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { hasPermission } from "@/lib/platform/permissions";
@@ -29,6 +28,16 @@ import type { DetectionReport } from "@/lib/domain/types";
 import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
 import type { ScoreBreakdown } from "@/lib/domain/scoring";
 import type { VerificationReport } from "@/lib/domain/verificationTypes";
+import { FailedView } from "./ReportPageParts";
+import {
+  buildReportCompletedIso,
+  buildSolutionAttachInitialCase,
+  canUseCompareRun,
+  getReportPageMode,
+  isReportProgressStatus,
+  normalizeCompareWithParam,
+  selectEffectiveCompareId,
+} from "./reportPageModel";
 
 export const metadata = {
   title: "检测报告 · doc-scorer",
@@ -42,7 +51,7 @@ interface PageProps {
 export default async function ReportPage({ params, searchParams }: PageProps) {
   const { id } = await params;
   const sp = await searchParams;
-  const compareWithId = typeof sp.compareWith === "string" ? sp.compareWith.trim() : null;
+  const compareWithId = normalizeCompareWithParam(sp.compareWith, id);
   const session = await auth();
   if (!session?.user?.id) notFound();
 
@@ -92,15 +101,11 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
 
   // 对比模式: URL ?compareWith= 优先; 否则若本 run 已关联 prev_run_id(提交新版本 / 同文件名兜底),
   // 自动拉上一版并排对比 —— 避免仅依赖客户端跳转带参导致对比区丢失。
-  const explicitCompare =
-    compareWithId && compareWithId !== id ? compareWithId : null;
-  const fallbackCompare =
-    !explicitCompare &&
-    run.prev_run_id &&
-    run.prev_run_id !== id
-      ? run.prev_run_id
-      : null;
-  const effectiveCompareId = explicitCompare ?? fallbackCompare;
+  const effectiveCompareId = selectEffectiveCompareId({
+    explicitCompareId: compareWithId,
+    prevRunId: run.prev_run_id ?? null,
+    currentRunId: id,
+  });
 
   let compareRun: {
     id: string;
@@ -124,7 +129,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
       },
     });
     // 权限: 只允许看自己的 run 或 admin 看任意
-    if (cr && cr.status === "completed" && cr.detection_report && (cr.user_id === session.user.id || isAdmin)) {
+    if (canUseCompareRun(cr, { viewerUserId: session.user.id, isAdmin })) {
       compareRun = cr;
     }
   }
@@ -144,6 +149,11 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
 
   // 修订链版本号:worker 落库时算好,这里直接读单字段(替代之前 N 次串行查询)
   const runVersion = run.version_number;
+  const pageMode = getReportPageMode({
+    status: run.status,
+    hasVerificationReport: Boolean(verificationReport),
+    hasDetectionReport: Boolean(report),
+  });
 
   return (
     <>
@@ -154,20 +164,20 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
         userAvatarUrl={profile?.avatar_url}
       />
       {(() => {
-        if (run.status === "queued" || run.status === "running") {
+        if (pageMode === "progress" && isReportProgressStatus(run.status)) {
           return <ProgressView runId={run.id} initialStatus={run.status} initialStage={run.stage} />;
         }
-        if (run.status === "failed") {
+        if (pageMode === "failed") {
           return <FailedView runId={run.id} errorMessage={run.error_message ?? "未知错误"} />;
         }
 
         // 验证模式: verification_report 存在时渲染 VerificationReportView
-        if (verificationReport) {
+        if (pageMode === "verification" && verificationReport) {
           return (
             <VerificationReportView
               runId={run.id}
               runVersion={runVersion}
-              completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+              completedAt={buildReportCompletedIso(run.completed_at, run.file.uploaded_at)}
               filename={run.file.filename}
               verificationReport={verificationReport}
               scoreBreakdown={(run.score_breakdown as unknown as ScoreBreakdown | null) ?? null}
@@ -179,7 +189,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
           );
         }
 
-        if (!report) {
+        if (pageMode === "missing-report" || !report) {
           return <FailedView runId={run.id} errorMessage="报告数据缺失,请联系管理员" />;
         }
 
@@ -192,7 +202,7 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
             <ReportView
               runId={run.id}
               report={report}
-              completedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+              completedAt={buildReportCompletedIso(run.completed_at, run.file.uploaded_at)}
               filename={run.file.filename}
               extractedText={run.extracted_text}
               holisticReport={currentHolistic}
@@ -208,12 +218,12 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
               <CompareShell
                 currentRunId={run.id}
                 currentFilename={run.file.filename}
-                currentCompletedAt={(run.completed_at ?? run.file.uploaded_at).toISOString()}
+                currentCompletedAt={buildReportCompletedIso(run.completed_at, run.file.uploaded_at)}
                 currentReport={report}
                 currentHolistic={currentHolistic}
                 compareRunId={compareRun.id}
                 compareFilename={compareRun.file.filename}
-                compareCompletedAt={(compareRun.completed_at ?? compareRun.file.uploaded_at).toISOString()}
+                compareCompletedAt={buildReportCompletedIso(compareRun.completed_at, compareRun.file.uploaded_at)}
                 compareReport={compareReport}
                 compareHolistic={compareHolistic}
               />
@@ -223,85 +233,12 @@ export default async function ReportPage({ params, searchParams }: PageProps) {
                 runId={run.id}
                 lintPassed={(run.high_count ?? 0) === 0}
                 canViewAdminCase={canViewAdminCase}
-                initialCase={(() => {
-                  const c = run.cases[0] ?? null;
-                  if (!c) return null;
-                  return {
-                    id: c.id,
-                    outcome: c.outcome,
-                    solution: c.solution
-                      ? {
-                          id: c.solution.id,
-                          title: c.solution.title,
-                          source: c.solution.source,
-                          filename: c.solution.file?.filename ?? null,
-                        }
-                      : null,
-                  };
-                })()}
+                initialCase={buildSolutionAttachInitialCase(run.cases)}
               />
             )}
           </>
         );
       })()}
     </>
-  );
-}
-
-function FailedView({ runId, errorMessage }: { runId: string; errorMessage: string }) {
-  return (
-    <main>
-      <div style={{ maxWidth: 720, margin: "0 auto", padding: "64px 24px" }}>
-      <div
-        style={{
-          background: "oklch(0.97 0.04 30)",
-          border: "1px solid oklch(0.85 0.10 30)",
-          borderRadius: "var(--r-md)",
-          padding: "48px 32px",
-          textAlign: "center",
-        }}
-      >
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            margin: "0 auto",
-            borderRadius: "50%",
-            background: "oklch(0.92 0.08 30)",
-            display: "grid",
-            placeItems: "center",
-            color: "var(--danger)",
-            fontWeight: 700,
-            fontSize: 22,
-          }}
-          aria-hidden
-        >
-          !
-        </div>
-        <h1
-          style={{
-            marginTop: 14,
-            fontSize: 18,
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
-            color: "var(--danger)",
-          }}
-        >
-          检测失败
-        </h1>
-        <p className="mono" style={{ marginTop: 6, fontSize: 11, color: "var(--ink-3)" }}>
-          {runId}
-        </p>
-        <p style={{ marginTop: 16, fontSize: 13, color: "var(--ink-2)", maxWidth: 480, margin: "16px auto 0" }}>
-          {errorMessage}
-        </p>
-        <div style={{ marginTop: 22, display: "flex", gap: 8, justifyContent: "center" }}>
-          <Link href="/" className="btn">
-            回首页
-          </Link>
-        </div>
-      </div>
-      </div>
-    </main>
   );
 }

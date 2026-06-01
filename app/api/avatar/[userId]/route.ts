@@ -12,44 +12,43 @@
 import { NextResponse, type NextRequest } from "next/server";
 import * as fs from "fs/promises";
 import { auth } from "@/lib/platform/auth";
-import { findAvatarFile, AVATAR_EXT_TO_MIME } from "@/lib/platform/avatarStorage";
+import { findAvatarFile } from "@/lib/platform/avatarStorage";
+import * as model from "./avatarReadRouteModel";
 
 type RouteCtx = { params: Promise<{ userId: string }> };
 
 export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const session = await auth();
   if (!session?.user) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    return NextResponse.json(model.buildAvatarReadUnauthorizedBody(), { status: 401 });
   }
 
   const { userId } = await ctx.params;
   const sessionUserId = (session.user as { id?: string }).id;
   const perms = (session.user as { permissions?: string[] }).permissions ?? [];
-  const canReadOthers =
-    session.user.role === "admin" ||
-    perms.includes("module:users") ||
-    perms.includes("module:cases");
-  if (userId !== sessionUserId && !canReadOthers) {
-    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  const accessBlocker = model.getAvatarReadAccessBlocker({
+    targetUserId: userId,
+    sessionUserId,
+    role: session.user.role,
+    permissions: perms,
+  });
+  if (accessBlocker) {
+    return NextResponse.json(accessBlocker.body, { status: accessBlocker.status });
   }
 
   const found = await findAvatarFile(userId);
   if (!found) {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    return NextResponse.json(model.buildAvatarReadNotFoundBody(), { status: 404 });
   }
 
   let buf: Buffer;
   try {
     buf = await fs.readFile(found.absPath);
   } catch {
-    return NextResponse.json({ error: "READ_FAILED" }, { status: 500 });
+    return NextResponse.json(model.buildAvatarReadFailedBody(), { status: 500 });
   }
 
   return new NextResponse(buf as unknown as BodyInit, {
-    headers: {
-      "Content-Type": AVATAR_EXT_TO_MIME[found.ext],
-      // 短缓存 — 用户刚改头像, 1 分钟内别让浏览器拿旧图; user.avatar_url 带 ?v= 是主要的 cache bust
-      "Cache-Control": "private, max-age=60",
-    },
+    headers: model.buildAvatarReadHeaders(found.ext),
   });
 }

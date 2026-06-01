@@ -29,7 +29,7 @@
 - **认证**：NextAuth v5 (Credentials provider · bcrypt 12 rounds · JWT session)
 - **LLM**：OpenAI 兼容协议（Xiaomi MiMo / Moonshot Kimi）+ Anthropic 协议
 - **文档解析**：mammoth (docx) · pdf-parse (pdf)
-- **测试**：vitest 4 (47 文件 / 526 用例 / 0 fail)
+- **测试**：vitest 4（默认 144 文件 / 940 用例 / 0 fail；6 个真 DB 套件默认跳过）
 - **部署**：Docker + nginx + 单机 docker-compose
 
 ---
@@ -84,7 +84,9 @@ npm run dev
 ## 测试
 
 ```bash
-npm test                                                      # 全套：47 文件 / 526 用例（mock LLM）
+npm test                                                      # 快速默认套件（mock LLM，真 DB 套件默认跳过）
+npm run test:db                                              # 真 DB 集成套件
+npm run test:e2e                                             # 真 DB + 真 LLM E2E（消耗 token）
 
 # 真实 LLM 回归（消耗 token，慎跑）
 node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runRegression.ts
@@ -98,6 +100,8 @@ node scripts/with-node.cjs node_modules/tsx/dist/cli.mjs scripts/runVarianceChec
 - D0 prompt：18 单测（schema 解析 + sanitize + stage match）
 - RBAC：permissions.test.ts（hasPermission 5 分支 + admin 兜底）
 - 集成测试：tests/integration/* (auth flow / admin API / RBAC 路径映射 / supertest cookie jar 端到端)
+
+测试矩阵和真 DB 前置条件见 [docs/testing.md](docs/testing.md)。
 
 ---
 

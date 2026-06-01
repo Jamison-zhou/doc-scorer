@@ -7,14 +7,25 @@
  */
 
 import Link from "next/link";
+import { auth } from "@/lib/platform/auth";
+import { db } from "@/lib/platform/db";
+import { TopNav } from "@/components/business/TopNav";
 import { AnimatedSparkle } from "@/components/ui/AnimatedSparkle";
 
 export const metadata = {
   title: "关于 · doc-scorer",
 };
 
-export default function AboutPage() {
-  return (
+export default async function AboutPage() {
+  const session = await auth();
+  const profile = session?.user?.id
+    ? await db.user.findUnique({
+        where: { id: session.user.id },
+        select: { avatar_url: true },
+      })
+    : null;
+
+  const content = (
     <div
       style={{
         minHeight: "100vh",
@@ -145,6 +156,22 @@ export default function AboutPage() {
       </div>
     </div>
   );
+
+  if (session?.user) {
+    return (
+      <>
+        <TopNav
+          userName={session.user.name ?? "用户"}
+          userEmail={session.user.email ?? ""}
+          userRole={session.user.role ?? "presales"}
+          userAvatarUrl={profile?.avatar_url}
+        />
+        <main>{content}</main>
+      </>
+    );
+  }
+
+  return content;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

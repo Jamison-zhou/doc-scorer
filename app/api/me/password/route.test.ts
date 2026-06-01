@@ -37,6 +37,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const PREFIX = "__test_me_password_";
 const TEST_EMAIL = `${PREFIX}user@example.com`;
 const OLD_PASSWORD = "OldPass1"; // 符合强度: ≥8位 + 字母 + 数字
+const describeDb = process.env.RUN_DB_TESTS === "1" ? describe : describe.skip;
 
 let testUserId = "";
 
@@ -54,7 +55,7 @@ async function cleanupAll(): Promise<void> {
   });
 }
 
-describe("POST /api/me/password — 自服务改密 (真 DB)", () => {
+describeDb("POST /api/me/password — 自服务改密 (真 DB)", () => {
   beforeAll(async () => {
     await cleanupAll();
     const hash = await bcrypt.hash(OLD_PASSWORD, 10);

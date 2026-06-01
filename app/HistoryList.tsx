@@ -17,157 +17,34 @@ import * as React from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/platform/swrFetcher";
+import { HistoryCaseCell } from "./HistoryCaseCell";
+import {
+  buildCaseByRunId,
+  CASES_LIMIT,
+  filterHistoryRunsByStatus,
+  formatHistoryRelativeTime,
+  historyAtTagClass,
+  historyBadgeClass,
+  STATUS_LBL,
+  type HistoryListProps,
+  type HistoryRun,
+  type MyCasesItem,
+  type MyCasesResp,
+} from "./historyListModel";
 
-type Status = "queued" | "running" | "completed" | "failed";
+export type { HistoryRun } from "./historyListModel";
 
-export interface HistoryRun {
-  runId: string;
-  projectName: string;
-  status: Status;
-  uploadedAt: string;
-  severity?: { high: number; mid: number; low: number };
-  totalIssues?: number;
-  versionNumber?: number;
-  mode?: "baseline" | "verification";
-  adoptionRate?: number | null;
-  prevRunId?: string | null;
-  forceFullReview?: boolean;
-  verifyStats?: { resolved: number; total: number } | null;
-  score?: number | null;
-  grade?: "A" | "B" | "C" | "D" | string | null;
-}
-
-interface Props {
-  runs: HistoryRun[];
-  /** SSR 初始 runs (props.runs 同步给 SWR initialData) */
-  limit?: number;
-  /** 客户端按状态筛选 (/history) */
-  statusFilter?: Status;
-  /** 筛选后无结果时的提示 */
-  emptyFilterLabel?: string;
-}
-
-const STATUS_LBL: Record<Status, string> = {
-  completed: "已完成",
-  running: "进行中",
-  queued: "排队中",
-  failed: "失败",
-};
-
-function badgeClass(s: Status): string {
-  return s === "completed" ? "ok" : s === "running" ? "run" : s === "queued" ? "queue" : "fail";
-}
-
-function atTagClass(s: Status): string {
-  return s === "completed"
-    ? "at-tag at-tag-ok"
-    : s === "running"
-      ? "at-tag at-tag-q"
-      : s === "queued"
-        ? "at-tag at-tag-q"
-        : "at-tag at-tag-fail";
-}
-
-interface MyCasesItem {
-  caseId: string;
-  runId: string | null;
-  title: string;
-  outcome: "draft" | "standard" | "custom" | "failed";
-  hasSolution: boolean;
-  createdAt: string;
-}
-
-interface MyCasesResp {
-  items: MyCasesItem[];
-  hasMore: boolean;
-  nextCursor?: string;
-}
-
-const CASE_OUTCOME_LBL: Record<string, string> = {
-  draft: "待复盘",
-  standard: "已用标准模块",
-  custom: "大量定制",
-  failed: "失败 / 被否",
-};
-const CASE_OUTCOME_COLOR: Record<string, string> = {
-  draft: "var(--ink-3)",
-  standard: "var(--ok)",
-  custom: "var(--warn)",
-  failed: "var(--high)",
-};
-
-function CaseCell({
-  run,
-  caseInfo,
-}: {
-  run: HistoryRun;
-  caseInfo: MyCasesItem | null;
-}) {
-  if (!caseInfo) {
-    if (run.status !== "completed") {
-      return <span className="muted-2" style={{ fontSize: 11 }}>—</span>;
-    }
-    if (run.severity && run.severity.high > 0) {
-      return (
-        <span className="muted-2" style={{ fontSize: 11 }} title="还有高级别问题未修复,所以没有自动归档为案例">
-          未归档
-        </span>
-      );
-    }
-    return <span className="muted-2" style={{ fontSize: 11 }}>—</span>;
-  }
-  // 链接到检测详情(售前能进),不能链接到管理后台案例详情(售前会被拒)
-  return (
-    <Link
-      href={`/detect/${run.runId}`}
-      style={{ textDecoration: "none", display: "inline-flex", gap: 6, alignItems: "center" }}
-      onClick={(e) => e.stopPropagation()}
-      title="已归档为案例(点击查看检测报告)"
-    >
-      <span
-        style={{
-          padding: "1px 6px",
-          fontSize: 10.5,
-          fontWeight: 500,
-          borderRadius: "var(--r)",
-          color: CASE_OUTCOME_COLOR[caseInfo.outcome],
-          border: `1px solid ${CASE_OUTCOME_COLOR[caseInfo.outcome]}`,
-        }}
-      >
-        {CASE_OUTCOME_LBL[caseInfo.outcome]}
-      </span>
-      {caseInfo.hasSolution && (
-        <span title="已挂方案" style={{ color: "var(--ok)", fontSize: 11 }}>
-          📎
-        </span>
-      )}
-    </Link>
-  );
-}
-
-function fmtRelative(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 60_000) return "刚刚";
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} 分钟前`;
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} 小时前`;
-  if (ms < 30 * 86_400_000) return `${Math.floor(ms / 86_400_000)} 天前`;
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-export function HistoryList({ runs: initial, limit = 100, statusFilter, emptyFilterLabel }: Props) {
+export function HistoryList({ runs: initial, limit = 100, statusFilter, emptyFilterLabel }: HistoryListProps) {
   const { data, mutate } = useSWR<{ runs: HistoryRun[] }>(
     `/api/history?limit=${limit}`,
     swrFetcher,
     { fallbackData: { runs: initial }, revalidateOnFocus: false },
   );
   const allRuns = data?.runs ?? initial;
-  const runs = statusFilter ? allRuns.filter((r) => r.status === statusFilter) : allRuns;
+  const runs = filterHistoryRunsByStatus(allRuns, statusFilter);
 
   // P5 Phase A / #21: 拉当前用户的 case 列表 → 按 runId 索引,在行尾显示 chip
   // cursor pagination: 默认 20 条,"加载更多" 追加
-  const CASES_LIMIT = 20;
   const [caseItems, setCaseItems] = React.useState<MyCasesItem[]>([]);
   const [casesCursor, setCasesCursor] = React.useState<string | undefined>(undefined);
   const [casesHasMore, setCasesHasMore] = React.useState(false);
@@ -204,13 +81,7 @@ export function HistoryList({ runs: initial, limit = 100, statusFilter, emptyFil
     }
   }
 
-  const caseByRunId = React.useMemo(() => {
-    const m = new Map<string, MyCasesItem>();
-    caseItems.forEach((c) => {
-      if (c.runId) m.set(c.runId, c);
-    });
-    return m;
-  }, [caseItems]);
+  const caseByRunId = React.useMemo(() => buildCaseByRunId(caseItems), [caseItems]);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [flash, setFlash] = React.useState<string | null>(null);
   // #7 版本对比: 第一次点"对比"记为 baseRunId,第二次点另一行跳转
@@ -334,7 +205,7 @@ export function HistoryList({ runs: initial, limit = 100, statusFilter, emptyFil
                   </td>
                   <td>
                     {/* keep legacy badge class for any existing style consumers + add at-tag */}
-                    <span className={`badge ${badgeClass(r.status)} ${atTagClass(r.status)}`}>
+                    <span className={`badge ${historyBadgeClass(r.status)} ${historyAtTagClass(r.status)}`}>
                       <span className="d" />
                       {STATUS_LBL[r.status]}
                     </span>
@@ -436,14 +307,14 @@ export function HistoryList({ runs: initial, limit = 100, statusFilter, emptyFil
                     </span>
                   </td>
                   <td>
-                    <CaseCell run={r} caseInfo={caseByRunId.get(r.runId) ?? null} />
+                    <HistoryCaseCell run={r} caseInfo={caseByRunId.get(r.runId) ?? null} />
                   </td>
                   <td
                     className="mono-cell mono"
                     style={{ textAlign: "right", fontSize: 11 }}
                     title={new Date(r.uploadedAt).toLocaleString("zh-CN")}
                   >
-                    {fmtRelative(r.uploadedAt)}
+                    {formatHistoryRelativeTime(r.uploadedAt)}
                   </td>
                   <td style={{ textAlign: "right" }}>
                     <div

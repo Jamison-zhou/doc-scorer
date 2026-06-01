@@ -10,17 +10,18 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
+import * as model from "./meOnboardRouteModel";
 
 export async function POST() {
   const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const userId = model.getOnboardUserId(session);
+  if (!userId) {
+    return NextResponse.json(model.buildOnboardUnauthorizedBody(), {
+      status: model.getOnboardUnauthorizedStatus(),
+    });
   }
 
-  await db.user.updateMany({
-    where: { id: session.user.id, onboarded_at: null },
-    data: { onboarded_at: new Date() },
-  });
+  await db.user.updateMany(model.buildOnboardUpdateManyArgs(userId, new Date()));
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json(model.buildOnboardSuccessBody());
 }

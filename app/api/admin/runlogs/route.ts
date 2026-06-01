@@ -12,48 +12,7 @@ import {
   buildRunlogsWhere,
   countRunlogsByStatus,
 } from "@/lib/platform/runlogsQuery";
-
-function serializeRun(r: {
-  id: string;
-  started_at: Date | null;
-  completed_at: Date | null;
-  status: string;
-  high_count: number | null;
-  mid_count: number | null;
-  low_count: number | null;
-  llm_calls: number | null;
-  total_tokens_input: number | null;
-  total_tokens_output: number | null;
-  error_message: string | null;
-  version_number: number | null;
-  verification_report: unknown;
-  score: number | null;
-  grade: string | null;
-  user: { id: string; name: string; email: string | null } | null;
-  file: { filename: string } | null;
-}) {
-  return {
-    id: r.id,
-    started_at: r.started_at?.toISOString() ?? null,
-    completed_at: r.completed_at?.toISOString() ?? null,
-    user_name: r.user?.name ?? "—",
-    user_email: r.user?.email ?? "",
-    user_id: r.user?.id ?? "",
-    filename: r.file?.filename ?? "(已删)",
-    status: r.status,
-    high_count: r.high_count,
-    mid_count: r.mid_count,
-    low_count: r.low_count,
-    llm_calls: r.llm_calls,
-    tokens_input: r.total_tokens_input,
-    tokens_output: r.total_tokens_output,
-    error_message: r.error_message,
-    version_number: r.version_number,
-    verification_report: Boolean(r.verification_report),
-    score: r.score,
-    grade: r.grade,
-  };
-}
+import { serializeRunlogRow } from "./runlogsRouteModel";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const a = await requirePermission("module:runlogs");
@@ -80,7 +39,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   ]);
 
   return NextResponse.json({
-    items: items.map(serializeRun),
+    items: items.map(serializeRunlogRow),
     page: params.page,
     pageSize: params.pageSize,
     total,

@@ -16,38 +16,13 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-
-const PATH_LABEL: Record<string, string> = {
-  "": "管理后台",
-  admin: "概览",
-  users: "用户管理",
-  runlogs: "运行日志",
-  dictionaries: "字典维护",
-  llm: "AI 配置",
-  samples: "样本与回归",
-  detectors: "检测项健康度",
-  snapshots: "配置快照",
-  usage: "用量与账单",
-  maintenance: "数据清理与维护",
-  quotas: "配额",
-  cases: "项目案例库",
-  "standard-modules": "标准系统",
-  roster: "员工花名册",
-  settings: "系统设置",
-  "role-reference": "角色权限对照",
-};
-
-function deriveSectionName(pathname: string): string {
-  const segs = pathname.split("/").filter(Boolean);
-  if (segs.length <= 1) return "概览";
-  const last = segs[segs.length - 1];
-  return PATH_LABEL[last] ?? last;
-}
-
-function avatarText(name: string, email: string): string {
-  const src = name || email || "?";
-  return src.slice(0, 2).toUpperCase();
-}
+import {
+  ADMIN_TOP_BAR_PERIODS,
+  ADMIN_TOP_BAR_SEARCH_TITLE,
+  deriveAdminSectionName,
+  getAdminAvatarText,
+  isAdminTopBarActivePeriod,
+} from "./adminTopBarModel";
 
 interface Props {
   userName: string;
@@ -58,8 +33,8 @@ interface Props {
 
 export function AdminTopBar({ userName, userEmail, userAvatarUrl }: Props) {
   const pathname = usePathname() ?? "";
-  const sectionName = deriveSectionName(pathname);
-  const av = avatarText(userName, userEmail);
+  const sectionName = deriveAdminSectionName(pathname);
+  const av = getAdminAvatarText(userName, userEmail);
 
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -121,7 +96,7 @@ export function AdminTopBar({ userName, userEmail, userAvatarUrl }: Props) {
 
       {/* 本周 / 本月 / 本季 pill buttons (装饰性,仅在概览页直观展示范围切换入口) */}
       <div style={{ display: "flex", gap: 4, marginRight: 10 }}>
-        {(["本周", "本月", "本季"] as const).map((label) => (
+        {ADMIN_TOP_BAR_PERIODS.map((label) => (
           <button
             key={label}
             type="button"
@@ -133,19 +108,19 @@ export function AdminTopBar({ userName, userEmail, userAvatarUrl }: Props) {
               fontWeight: 500,
               border: "1px solid var(--line)",
               borderRadius: "999px",
-              background: label === "本月" ? "var(--ink)" : "oklch(1 0 0 / 0.6)",
-              color: label === "本月" ? "var(--paper)" : "var(--ink-2)",
+              background: isAdminTopBarActivePeriod(label) ? "var(--ink)" : "oklch(1 0 0 / 0.6)",
+              color: isAdminTopBarActivePeriod(label) ? "var(--paper)" : "var(--ink-2)",
               cursor: "pointer",
               transition: "all 180ms",
             }}
             onMouseEnter={(e) => {
-              if (label !== "本月") {
+              if (!isAdminTopBarActivePeriod(label)) {
                 e.currentTarget.style.background = "var(--paper)";
                 e.currentTarget.style.borderColor = "var(--ink)";
               }
             }}
             onMouseLeave={(e) => {
-              if (label !== "本月") {
+              if (!isAdminTopBarActivePeriod(label)) {
                 e.currentTarget.style.background = "oklch(1 0 0 / 0.6)";
                 e.currentTarget.style.borderColor = "var(--line)";
               }
@@ -160,7 +135,7 @@ export function AdminTopBar({ userName, userEmail, userAvatarUrl }: Props) {
       <button
         type="button"
         onClick={() => window.dispatchEvent(new CustomEvent("openCmdPalette"))}
-        title="全局搜索 (⌘K / Ctrl+K)"
+        title={ADMIN_TOP_BAR_SEARCH_TITLE}
         style={{
           display: "flex",
           alignItems: "center",

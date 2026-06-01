@@ -9,43 +9,17 @@
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/platform/permissions";
 import { DEFAULT_PERMISSIONS, MODULE_PERMISSIONS, ACTION_PERMISSIONS } from "@/lib/platform/permissions";
+import {
+  ROLE_REFERENCE_ACTIVE_ROLES,
+  buildRoleReferencePermissionSets,
+  getRoleReferencePermissionLabel,
+  getRoleReferenceRoleLabel,
+  getRoleReferenceShortKey,
+  hasRoleReferencePermission,
+  type RoleReferenceActiveRole,
+} from "./roleReferenceModel";
 
 export const dynamic = "force-dynamic";
-
-// 展示的 4 个活跃角色
-const ACTIVE_ROLES = ["admin", "director", "pm", "presales"] as const;
-type ActiveRole = (typeof ACTIVE_ROLES)[number];
-
-const ROLE_LABELS: Record<ActiveRole, string> = {
-  admin: "管理员",
-  director: "总监",
-  pm: "PM",
-  presales: "售前",
-};
-
-const PERM_LABELS: Record<string, string> = {
-  "module:overview": "业务总览",
-  "module:standards": "标准系统管理",
-  "module:cases": "项目案例库",
-  "module:runlogs": "运行日志",
-  "module:samples": "样本与回归",
-  "module:roster": "员工花名册",
-  "module:users": "用户管理",
-  "module:llm": "AI 配置",
-  "module:snapshots": "配置快照",
-  "module:usage": "用量统计",
-  "module:maintenance": "数据维护",
-  "module:settings": "系统设置",
-  "module:conversions": "需求转换",
-  "action:user_create": "新建用户",
-  "action:user_delete": "删除用户",
-  "action:user_reset_password": "重置密码",
-  "action:llm_edit": "编辑 AI 配置",
-  "action:llm_test": "测试 AI 配置",
-  "action:case_export": "导出案例",
-  "action:runlog_export": "导出运行日志",
-  "action:maintenance_purge": "数据清理(不可逆)",
-};
 
 export default async function RoleReferencePage() {
   const a = await requirePermission("module:users");
@@ -55,14 +29,10 @@ export default async function RoleReferencePage() {
   const actionPerms = Object.values(ACTION_PERMISSIONS);
 
   // Build a set per active role for fast lookup
-  const permSets = Object.fromEntries(
-    ACTIVE_ROLES.map((r) => [r, new Set<string>(DEFAULT_PERMISSIONS[r] ?? [])]),
-  ) as Record<ActiveRole, Set<string>>;
+  const permSets = buildRoleReferencePermissionSets(DEFAULT_PERMISSIONS);
 
-  function hasIt(role: ActiveRole, perm: string): boolean {
-    // admin always has everything
-    if (role === "admin") return true;
-    return permSets[role].has(perm);
+  function hasIt(role: RoleReferenceActiveRole, perm: string): boolean {
+    return hasRoleReferencePermission(role, perm, permSets);
   }
 
   return (
@@ -135,7 +105,7 @@ export default async function RoleReferencePage() {
               >
                 权限
               </th>
-              {ACTIVE_ROLES.map((role) => (
+              {ROLE_REFERENCE_ACTIVE_ROLES.map((role) => (
                 <th
                   key={role}
                   style={{
@@ -145,7 +115,7 @@ export default async function RoleReferencePage() {
                   }}
                 >
                   <div style={{ color: "var(--ink)", fontFamily: "var(--font-display)", fontSize: 14, fontWeight: 400, letterSpacing: 0 }}>
-                    {ROLE_LABELS[role]}
+                    {getRoleReferenceRoleLabel(role)}
                   </div>
                   <div
                     style={{
@@ -165,25 +135,25 @@ export default async function RoleReferencePage() {
           </thead>
           <tbody>
             {/* 模块入口 */}
-            <SectionRow label="模块入口" colSpan={ACTIVE_ROLES.length + 1} />
+            <SectionRow label="模块入口" colSpan={ROLE_REFERENCE_ACTIVE_ROLES.length + 1} />
             {modulePerms.map((perm) => (
               <PermRow
                 key={perm}
                 perm={perm}
-                label={PERM_LABELS[perm] ?? perm}
-                roles={ACTIVE_ROLES}
+                label={getRoleReferencePermissionLabel(perm)}
+                roles={ROLE_REFERENCE_ACTIVE_ROLES}
                 hasIt={hasIt}
               />
             ))}
 
             {/* 操作权限 */}
-            <SectionRow label="操作权限" colSpan={ACTIVE_ROLES.length + 1} />
+            <SectionRow label="操作权限" colSpan={ROLE_REFERENCE_ACTIVE_ROLES.length + 1} />
             {actionPerms.map((perm) => (
               <PermRow
                 key={perm}
                 perm={perm}
-                label={PERM_LABELS[perm] ?? perm}
-                roles={ACTIVE_ROLES}
+                label={getRoleReferencePermissionLabel(perm)}
+                roles={ROLE_REFERENCE_ACTIVE_ROLES}
                 hasIt={hasIt}
               />
             ))}
@@ -236,10 +206,10 @@ function PermRow({
 }: {
   perm: string;
   label: string;
-  roles: readonly ActiveRole[];
-  hasIt: (role: ActiveRole, perm: string) => boolean;
+  roles: readonly RoleReferenceActiveRole[];
+  hasIt: (role: RoleReferenceActiveRole, perm: string) => boolean;
 }) {
-  const shortKey = perm.replace(/^(module|action):/, "");
+  const shortKey = getRoleReferenceShortKey(perm);
   return (
     <tr style={{ borderTop: "1px solid var(--line)" }}>
       <td

@@ -10,34 +10,26 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
-import { historyRunSelect, mapRunToHistoryRun } from "@/lib/platform/historyMapper";
+import {
+  buildHistoryNoStoreHeaders,
+  buildHistoryQuery,
+  buildHistoryRunsBody,
+  parseHistoryLimitParam,
+} from "./historyRouteModel";
 
 export async function GET(req: Request): Promise<Response> {
   const a = await requireUser();
   if (!a.ok) return a.response;
 
   const url = new URL(req.url);
-  const rawLimit = url.searchParams.get("limit");
-  let limit = 100;
-  if (rawLimit !== null && rawLimit !== "") {
-    const n = Number.parseInt(rawLimit, 10);
-    if (!Number.isFinite(n) || n < 1) {
-      return NextResponse.json(
-        { error: "INVALID_INPUT", message: "limit 必须是正整数" },
-        { status: 400 },
-      );
-    }
-    limit = Math.min(n, 100);
+  const parsedLimit = parseHistoryLimitParam(url.searchParams.get("limit"));
+  if (!parsedLimit.ok) {
+    return NextResponse.json(parsedLimit.body, { status: parsedLimit.status });
   }
 
-  const runs = await db.detectionRun.findMany({
-    where: { user_id: a.session.user.id, file: { deleted_at: null } },
-    orderBy: { file: { uploaded_at: "desc" } },
-    take: limit,
-    select: historyRunSelect,
-  });
+  const runs = await db.detectionRun.findMany(
+    buildHistoryQuery(a.session.user.id, parsedLimit.limit),
+  );
 
-  const out = runs.map(mapRunToHistoryRun);
-
-  return NextResponse.json({ runs: out }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(buildHistoryRunsBody(runs), { headers: buildHistoryNoStoreHeaders() });
 }

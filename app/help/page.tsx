@@ -14,7 +14,14 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { TopNav } from "@/components/business/TopNav";
 import { checkUserDailyQuota } from "@/lib/platform/rateLimit";
-import { quotaRemainingValue } from "@/lib/platform/quotaDisplay";
+import {
+  HELP_FIGURES,
+  HELP_NAV_ITEMS,
+  HELP_SECTIONS,
+  buildHelpNavHref,
+  buildHelpTopNavQuota,
+} from "./helpPageModel";
+import { Figure, Note, Q, Section, Step, Subhead, anchorStyle } from "./helpPageParts";
 
 export const metadata = {
   title: "帮助 · doc-scorer",
@@ -36,7 +43,7 @@ export default async function HelpPage() {
         userEmail={session.user.email ?? ""}
         userRole={session.user.role ?? "presales"}
         userAvatarUrl={profile?.avatar_url}
-        quota={{ used: quota.used, limit: quota.limit, remaining: quotaRemainingValue(quota.used, quota.limit) }}
+        quota={buildHelpTopNavQuota(quota)}
       />
       <main>
         <div style={{ maxWidth: 880, margin: "0 auto", padding: "32px 24px 80px" }}>
@@ -66,21 +73,20 @@ export default async function HelpPage() {
           >
             <div className="at-card-eyebrow" style={{ marginBottom: 10 }}>目录</div>
             <ol style={{ margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: 2, color: "var(--ink-2)" }}>
-              <li><a href="#quickstart" style={anchorStyle}>快速上手 (30 秒入门)</a></li>
-              <li><a href="#report" style={anchorStyle}>检测报告怎么读</a></li>
-              <li><a href="#revision" style={anchorStyle}>修订与验证模式</a></li>
-              <li><a href="#history" style={anchorStyle}>历史与对比</a></li>
-              <li><a href="#quota" style={anchorStyle}>配额与限制</a></li>
-              <li><a href="#faq" style={anchorStyle}>常见问题</a></li>
+              {HELP_NAV_ITEMS.map((item) => (
+                <li key={item.id}>
+                  <a href={buildHelpNavHref(item.id)} style={anchorStyle}>{item.navLabel}</a>
+                </li>
+              ))}
             </ol>
           </nav>
 
           {/* §1 快速上手 */}
-          <Section id="quickstart" num="01" title="快速上手">
+          <Section item={HELP_SECTIONS.quickstart}>
             <p>登录后看到的就是<b>主操作台</b>。三件事:</p>
             <Step n={1} title="拖入或选择 .docx 文件">
               <p>页面正中央的大方框是上传区。把售前同事填好的需求确认单 (.docx) 拖进去,或点击选择文件:</p>
-              <Figure src="/help-screenshots/help-02-home.png" alt="业务端首页 — 上传区 + 配额 + 历史卡片" />
+              <Figure {...HELP_FIGURES.home} />
               <Note>限 .docx 格式 (Word 2007 以后), 单文件 ≤ 10 MB。</Note>
             </Step>
             <Step n={2} title="等待检测完成">
@@ -89,12 +95,12 @@ export default async function HelpPage() {
             </Step>
             <Step n={3} title="查看报告">
               <p>检测完成后跳转到报告页,看到评分 + 严重度分布 + 整篇审稿意见:</p>
-              <Figure src="/help-screenshots/help-03-report-top.png" alt="报告页顶部 — 评分 75/B 级 + 严重度分布" />
+              <Figure {...HELP_FIGURES.reportTop} />
             </Step>
           </Section>
 
           {/* §2 报告解读 */}
-          <Section id="report" num="02" title="检测报告怎么读">
+          <Section item={HELP_SECTIONS.report}>
             <p>报告页分三大块:</p>
 
             <Subhead>① 评分圆环 (左上)</Subhead>
@@ -122,31 +128,31 @@ export default async function HelpPage() {
               <li>问题描述</li>
               <li>AI 给的具体改写建议</li>
             </ul>
-            <Figure src="/help-screenshots/help-04-d0-themes.png" alt="综合审稿报告区 — D0 主题分组展开后, 看到具体问题与改写建议" />
+            <Figure {...HELP_FIGURES.d0Themes} />
           </Section>
 
           {/* §3 修订与验证模式 */}
-          <Section id="revision" num="03" title="修订与验证模式">
+          <Section item={HELP_SECTIONS.revision}>
             <p>看完报告改了文档后,把<b>修改后的版本重新上传</b>,系统会:</p>
             <ol>
               <li>系统通过<b>上一版 run 关联</b>或 URL 参数 <code>?prev=</code> 识别修订版(同文件名更易自动匹配)</li>
               <li>自动进入<b>验证模式</b>:不全篇重新审,只检查上一版的老问题是否被解决</li>
-              <li>给出"已解决 X/Y"的进度 + 评分变化</li>
+              <li>给出&quot;已解决 X/Y&quot;的进度 + 评分变化</li>
             </ol>
 
             <Subhead>什么时候不进入验证模式</Subhead>
             <ul>
-              <li>文档变化超过 30% (大改) — 系统会弹"建议重新评审"对话框,你可以选验证或重新评审</li>
+              <li>文档变化超过 30% (大改) — 系统会弹&quot;建议重新评审&quot;对话框,你可以选验证或重新评审</li>
               <li>上一版没成功完成检测 (失败 / 中断的稿子不能作为修订基线)</li>
-              <li>你点了"重新评审"按钮强制全审</li>
+              <li>你点了&quot;重新评审&quot;按钮强制全审</li>
             </ul>
-            <Note>验证模式只看老问题,不发现新问题。如果你大改了内容,建议主动选"重新评审"。</Note>
+            <Note>验证模式只看老问题,不发现新问题。如果你大改了内容,建议主动选&quot;重新评审&quot;。</Note>
           </Section>
 
           {/* §4 历史与对比 */}
-          <Section id="history" num="04" title="历史与对比">
-            <p>右上头像下拉点"<b>我的历史</b>"进入历史列表,看到所有以往的稿子:</p>
-            <Figure src="/help-screenshots/help-05-history.png" alt="历史页 — 含最新一份卡片 + 列表 + 状态统计" />
+          <Section item={HELP_SECTIONS.history}>
+            <p>右上头像下拉点&quot;<b>我的历史</b>&quot;进入历史列表,看到所有以往的稿子:</p>
+            <Figure {...HELP_FIGURES.history} />
             <ul>
               <li>顶部<b>「最新一份」</b>大卡片是上次提交的稿子, 可直接打开报告</li>
               <li>下方<b>统计标签</b>可点击按状态筛选 (全部 / 已完成 / 进行中 / 失败等), URL 会同步 <code>?status=</code></li>
@@ -157,13 +163,13 @@ export default async function HelpPage() {
           </Section>
 
           {/* §5 配额与限制 */}
-          <Section id="quota" num="05" title="配额与限制">
+          <Section item={HELP_SECTIONS.quota}>
             <Subhead>每日配额</Subhead>
             <p>系统对每个售前账号按日限额 (默认每日 20 次检测)。顶部导航栏 pill 显示今日<b>已用/上限</b>;首页配额卡与<b>账号设置</b>页可查看剩余次数与个人用量。</p>
-            <Figure src="/help-screenshots/help-06-me.png" alt="账号设置页 — 头像、密码、今日配额与用量统计" />
+            <Figure {...HELP_FIGURES.me} />
             <ul>
               <li>跨日重置 (每日北京时间 00:00 清零)</li>
-              <li>用完后当日不能再上传,提示"配额用尽"</li>
+              <li>用完后当日不能再上传,提示&quot;配额用尽&quot;</li>
               <li>需要临时提额请联系管理员</li>
             </ul>
 
@@ -179,7 +185,7 @@ export default async function HelpPage() {
           </Section>
 
           {/* §6 常见问题 */}
-          <Section id="faq" num="06" title="常见问题">
+          <Section item={HELP_SECTIONS.faq}>
             <Q q="文件解析失败怎么办?">
               <p>常见原因:</p>
               <ul>
@@ -193,7 +199,7 @@ export default async function HelpPage() {
               <p>不一定。评分会根据文档长度和问题密度综合计算,长且问题多的稿子打分会更严格。D 级是提示这份稿子<b>值得回头大改</b>, 不代表内容本身没价值。看清具体的高严重度问题、逐条改完, 往往能升到 B 级以上。</p>
             </Q>
             <Q q="为什么有些问题我标了「误报」, 下次还会复现?">
-              <p>误报反馈目前用于改进系统提示词, 不会立刻影响后续检测 (每次检测独立运行, AI 不会"记住"上次的误报标记)。误报反馈会被 PM 团队定期复核, 改进后再批量生效。</p>
+              <p>误报反馈目前用于改进系统提示词, 不会立刻影响后续检测 (每次检测独立运行, AI 不会&quot;记住&quot;上次的误报标记)。误报反馈会被 PM 团队定期复核, 改进后再批量生效。</p>
             </Q>
             <Q q="可以批量上传多份文档吗?">
               <p>当前只支持单文件上传。如有批量需求请联系管理员。</p>
@@ -215,158 +221,5 @@ export default async function HelpPage() {
         </div>
       </main>
     </>
-  );
-}
-
-/* ---------- helpers ---------- */
-
-const anchorStyle: React.CSSProperties = {
-  color: "var(--terra)",
-  textDecoration: "none",
-  borderBottom: "1px dotted var(--terra)",
-};
-
-function Section({ id, num, title, children }: { id: string; num: string; title: string; children: React.ReactNode }) {
-  return (
-    <section id={id} style={{ marginBottom: 56, scrollMarginTop: 80 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 14, marginBottom: 18 }}>
-        <span
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: 12,
-            letterSpacing: "0.16em",
-            color: "var(--terra)",
-          }}
-        >
-          §{num}
-        </span>
-        <h2
-          style={{
-            fontFamily: "var(--font-display)",
-            fontSize: 26,
-            fontWeight: 400,
-            margin: 0,
-            color: "var(--ink)",
-            letterSpacing: "-0.01em",
-          }}
-        >
-          {title}
-        </h2>
-      </div>
-      <div style={{ fontSize: 14.5, lineHeight: 1.8, color: "var(--ink-2)" }}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function Subhead({ children }: { children: React.ReactNode }) {
-  return (
-    <h3
-      style={{
-        fontFamily: "var(--font-display)",
-        fontSize: 17,
-        fontWeight: 500,
-        margin: "24px 0 8px",
-        color: "var(--ink)",
-      }}
-    >
-      {children}
-    </h3>
-  );
-}
-
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", gap: 14, marginBottom: 24 }}>
-      <span
-        style={{
-          flexShrink: 0,
-          width: 28,
-          height: 28,
-          borderRadius: 14,
-          background: "var(--terra)",
-          color: "var(--paper)",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontFamily: "var(--font-mono)",
-          fontSize: 12,
-          fontWeight: 600,
-          marginTop: 2,
-        }}
-      >
-        {n}
-      </span>
-      <div style={{ flex: 1 }}>
-        <Subhead>{title}</Subhead>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Figure({ src, alt }: { src: string; alt: string }) {
-  return (
-    <figure style={{ margin: "16px 0", padding: 0 }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src}
-        alt={alt}
-        style={{
-          width: "100%",
-          borderRadius: 10,
-          border: "1px solid var(--line)",
-          display: "block",
-          background: "var(--paper-2)",
-        }}
-        loading="lazy"
-      />
-      <figcaption
-        style={{
-          fontSize: 11.5,
-          color: "var(--ink-3)",
-          textAlign: "center",
-          marginTop: 6,
-          fontFamily: "var(--font-mono)",
-        }}
-      >
-        {alt}
-      </figcaption>
-    </figure>
-  );
-}
-
-function Note({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      style={{
-        margin: "12px 0",
-        padding: "10px 14px",
-        background: "var(--paper-2)",
-        border: "1px solid var(--line)",
-        borderLeft: "3px solid var(--terra)",
-        borderRadius: 8,
-        fontSize: 13,
-        color: "var(--ink-2)",
-        lineHeight: 1.6,
-      }}
-    >
-      <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, letterSpacing: "0.14em", color: "var(--terra)", marginRight: 8 }}>
-        提示
-      </span>
-      {children}
-    </div>
-  );
-}
-
-function Q({ q, children }: { q: string; children: React.ReactNode }) {
-  return (
-    <div style={{ marginBottom: 24, paddingBottom: 18, borderBottom: "1px dashed var(--line)" }}>
-      <div style={{ fontWeight: 500, fontSize: 15, color: "var(--ink)", marginBottom: 6 }}>
-        问:{q}
-      </div>
-      <div style={{ color: "var(--ink-2)" }}>{children}</div>
-    </div>
   );
 }

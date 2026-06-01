@@ -20,84 +20,16 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BreakdownView } from "./BreakdownView";
 import { ModulePicker } from "./ModulePicker";
-import type { RequirementsBreakdown } from "@/lib/domain/requirementsBreakdown";
-
-type Outcome = "draft" | "standard" | "custom" | "failed";
-
-interface SimpleUser {
-  id: string;
-  name: string;
-  email: string | null;
-}
-
-interface CaseData {
-  id: string;
-  title: string;
-  client_name: string | null;
-  outcome: Outcome;
-  outcome_note: string | null;
-  manual_requirement: string | null;
-  source: "auto" | "manual";
-  created_at: string;
-  updated_at: string;
-  last_accessed_at: string | null;
-  archived_at: string | null;
-  owner: SimpleUser | null;
-  ownerCandidates: SimpleUser[];
-  standard_module: { id: string; name: string; version: string } | null;
-  requirement_theme: string | null;
-  requirement_run: {
-    id: string;
-    status: string;
-    completed_at: string | null;
-    high_count: number | null;
-    mid_count: number | null;
-    low_count: number | null;
-    total_issues: number | null;
-    project_name: string | null;
-    file: { id: string; filename: string; uploaded_at: string } | null;
-    user: { id: string; name: string; email: string | null } | null;
-  } | null;
-  solution: {
-    id: string;
-    title: string;
-    body: string | null;
-    source: string;
-    created_at: string;
-    file: { id: string; filename: string; uploaded_at: string } | null;
-  } | null;
-  reviewer: SimpleUser | null;
-  requirements_breakdown: RequirementsBreakdown | null;
-  breakdown_generated_at: string | null;
-  breakdown_generated_by: string | null;
-}
-
-/** 相对时间: "3 天前" / "1 小时前" 等 */
-function relativeTime(isoStr: string): string {
-  const diff = Date.now() - new Date(isoStr).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "刚刚";
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  const months = Math.floor(days / 30);
-  return `${months} 个月前`;
-}
-
-const OUTCOME_LABEL: Record<Outcome, string> = {
-  draft: "待复盘",
-  standard: "已用标准模块",
-  custom: "大量定制",
-  failed: "失败 / 被否",
-};
-const OUTCOME_COLOR: Record<Outcome, string> = {
-  draft: "var(--ink-3)",
-  standard: "var(--ok)",
-  custom: "var(--warn)",
-  failed: "var(--high)",
-};
+import type { CaseData, Outcome } from "./cases/caseDetailTypes";
+import {
+  isReviewDirty,
+  OUTCOME_COLOR,
+  OUTCOME_LABEL,
+  OUTCOMES,
+  relativeTime,
+} from "./cases/caseDetailModel";
+import { ArchivedCaseBanner, OutcomeChip, OwnerPicker, RunSummary, SolutionView } from "./cases/CaseDetailReadOnlyViews";
+import { CaseEditModal } from "./cases/CaseEditModal";
 
 export function CaseDetail({ data }: { data: CaseData }) {
   const router = useRouter();
@@ -143,10 +75,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
     router.refresh();
   }
 
-  const dirty =
-    outcome !== data.outcome ||
-    (note ?? "") !== (data.outcome_note ?? "") ||
-    moduleId !== (data.standard_module?.id ?? null);
+  const dirty = isReviewDirty(data, { outcome, note, moduleId });
 
   async function saveReview() {
     setReviewBusy(true);
@@ -209,35 +138,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
   return (
     <div className="page">
       {/* 归档 banner */}
-      {data.archived_at && (
-        <div
-          className="banner"
-          style={{
-            marginBottom: 12,
-            background: "oklch(0.75 0.12 55 / 0.15)",
-            border: "1px solid oklch(0.75 0.12 55 / 0.5)",
-            color: "oklch(0.55 0.12 55)",
-            borderRadius: "var(--r)",
-            padding: "10px 14px",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            fontSize: 13,
-          }}
-        >
-          <span style={{ flex: 1 }}>
-            此案例已归档（归档时间：{relativeTime(data.archived_at)}）— 6 个月未访问自动归档
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={restoreCase}
-            style={{ flexShrink: 0 }}
-          >
-            恢复
-          </button>
-        </div>
-      )}
+      <ArchivedCaseBanner archivedAt={data.archived_at} onRestore={restoreCase} />
 
       {/* Header */}
       <div className="page-head" style={{ alignItems: "flex-start" }}>
@@ -278,62 +179,12 @@ export function CaseDetail({ data }: { data: CaseData }) {
             <OutcomeChip outcome={data.outcome} />
           </div>
           {/* owner picker 下拉 */}
-          {ownerPickerOpen && (
-            <div
-              style={{
-                marginTop: 6,
-                background: "var(--panel)",
-                border: "1px solid var(--line)",
-                borderRadius: "var(--r)",
-                boxShadow: "var(--shadow-pop)",
-                padding: "6px 0",
-                minWidth: 200,
-                maxHeight: 220,
-                overflowY: "auto",
-                zIndex: 50,
-                position: "relative",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setOwner(null)}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  textAlign: "left",
-                  padding: "6px 14px",
-                  fontSize: 12.5,
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "var(--ink-3)",
-                }}
-              >
-                — 清除负责人
-              </button>
-              {data.ownerCandidates.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => setOwner(u.id)}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "6px 14px",
-                    fontSize: 12.5,
-                    background: data.owner?.id === u.id ? "var(--panel-2)" : "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--ink)",
-                  }}
-                >
-                  {u.name}
-                  {u.email && <span className="muted-2" style={{ marginLeft: 6, fontSize: 11 }}>{u.email}</span>}
-                </button>
-              ))}
-            </div>
-          )}
+          <OwnerPicker
+            owner={data.owner}
+            ownerCandidates={data.ownerCandidates}
+            open={ownerPickerOpen}
+            onSelect={setOwner}
+          />
         </div>
         <div className="flex gap8">
           <button type="button" className="btn" onClick={() => setEditOpen(true)}>
@@ -462,7 +313,7 @@ export function CaseDetail({ data }: { data: CaseData }) {
         <div className="field">
           <label>复盘结论</label>
           <div className="chip-row" style={{ alignSelf: "flex-start" }}>
-            {(["draft", "standard", "custom", "failed"] as Outcome[]).map((o) => (
+            {OUTCOMES.map((o) => (
               <button
                 key={o}
                 type="button"
@@ -545,206 +396,6 @@ export function CaseDetail({ data }: { data: CaseData }) {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function OutcomeChip({ outcome }: { outcome: Outcome }) {
-  return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: "2px 8px",
-        fontSize: 11,
-        fontWeight: 500,
-        borderRadius: "var(--r)",
-        color: OUTCOME_COLOR[outcome],
-        border: `1px solid ${OUTCOME_COLOR[outcome]}`,
-      }}
-    >
-      {OUTCOME_LABEL[outcome]}
-    </span>
-  );
-}
-
-function RunSummary({ run }: { run: NonNullable<CaseData["requirement_run"]> }) {
-  return (
-    <div>
-      <div className="muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
-        来自检测记录 <code className="mono" style={{ fontSize: 11 }}>{run.id.slice(0, 12)}</code> · 状态 {run.status}
-        {run.completed_at && <> · 完成时间 {run.completed_at.slice(0, 16).replace("T", " ")}</>}
-      </div>
-      {run.project_name && (
-        <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>
-          {run.project_name}
-        </div>
-      )}
-      {run.file && (
-        <div className="muted-2" style={{ fontSize: 11.5, marginBottom: 8 }}>
-          文件:{run.file.filename} · {run.file.uploaded_at.slice(0, 10)}
-        </div>
-      )}
-      <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-        <SevPill label="高" n={run.high_count ?? 0} color="var(--high)" />
-        <SevPill label="中" n={run.mid_count ?? 0} color="var(--warn)" />
-        <SevPill label="低" n={run.low_count ?? 0} color="var(--ink-3)" />
-        <SevPill label="共" n={run.total_issues ?? 0} color="var(--ink-2)" />
-      </div>
-      <Link
-        href={`/detect/${run.id}`}
-        style={{
-          fontSize: 12,
-          color: "var(--accent-strong)",
-          textDecoration: "none",
-        }}
-      >
-        → 查看完整检测报告
-      </Link>
-    </div>
-  );
-}
-
-function SevPill({ label, n, color }: { label: string; n: number; color: string }) {
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        gap: 4,
-        alignItems: "baseline",
-        padding: "3px 10px",
-        fontSize: 11,
-        borderRadius: "var(--r)",
-        background: "var(--panel-2)",
-        color: "var(--ink-3)",
-      }}
-    >
-      {label}
-      <b className="mono tnum" style={{ color, fontSize: 12 }}>{n}</b>
-    </span>
-  );
-}
-
-function SolutionView({ sol }: { sol: NonNullable<CaseData["solution"]> }) {
-  return (
-    <div>
-      <div className="muted-2" style={{ fontSize: 11.5, marginBottom: 8 }}>
-        {sol.source} · 创建时间 {sol.created_at.slice(0, 10)}
-        {sol.file && <> · 文件 {sol.file.filename}</>}
-      </div>
-      {sol.body ? (
-        <pre
-          style={{
-            margin: 0,
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-word",
-            fontFamily: "var(--font-sans)",
-            fontSize: 12.5,
-            color: "var(--ink)",
-            lineHeight: 1.6,
-            maxHeight: 400,
-            overflowY: "auto",
-          }}
-        >
-          {sol.body}
-        </pre>
-      ) : (
-        <div className="muted" style={{ fontSize: 12 }}>
-          (配对上传的方案,docx 正文尚未抽取)
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ============ 编辑 metadata 的小 modal ============ */
-
-interface EditFields {
-  title: string;
-  client_name: string;
-}
-
-function CaseEditModal({
-  data,
-  caseId,
-  onClose,
-  onSaved,
-}: {
-  data: EditFields;
-  caseId: string;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [title, setTitle] = React.useState(data.title);
-  const [client, setClient] = React.useState(data.client_name);
-  const [busy, setBusy] = React.useState(false);
-  const [err, setErr] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
-    };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [onClose, busy]);
-
-  async function save() {
-    setBusy(true);
-    setErr(null);
-    try {
-      const res = await fetch(`/api/admin/cases/${caseId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          client_name: client.trim(),
-        }),
-      });
-      const j = (await res.json()) as { error?: string; message?: string };
-      if (!res.ok) throw new Error(j.message ?? j.error ?? `HTTP ${res.status}`);
-      onSaved();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "保存失败");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div
-      onClick={() => !busy && onClose()}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "oklch(0.20 0.02 260 / 0.32)",
-        display: "grid",
-        placeItems: "center",
-        zIndex: 100,
-        padding: "40px 20px",
-      }}
-    >
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 460 }}>
-        <div className="modal-head">
-          <h3>编辑案例信息</h3>
-          <button type="button" className="x" onClick={onClose} disabled={busy}>✕</button>
-        </div>
-        <div className="modal-body">
-          {err && <div className="banner danger" style={{ marginBottom: 12 }}>{err}</div>}
-          <div className="field">
-            <label>标题 *</label>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} disabled={busy} />
-          </div>
-          <div className="field">
-            <label>客户</label>
-            <input value={client} onChange={(e) => setClient(e.target.value)} maxLength={120} disabled={busy} />
-          </div>
-        </div>
-        <div className="modal-foot">
-          <span className="spacer" />
-          <button type="button" className="btn" onClick={onClose} disabled={busy}>取消</button>
-          <button type="button" className="btn primary" onClick={save} disabled={busy}>
-            {busy ? "保存中…" : "保存"}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

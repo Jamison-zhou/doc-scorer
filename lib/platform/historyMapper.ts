@@ -5,7 +5,7 @@
  * 确保两条路径输出一致，避免 hydration 抖动。
  */
 
-import type { HistoryRun } from "@/app/HistoryList";
+import type { HistoryRun } from "@/app/historyListModel";
 
 /** Prisma select 必须包含这些字段，才能传给 mapRunToHistoryRun */
 export interface RawDetectionRun {

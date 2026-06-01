@@ -15,6 +15,13 @@ import { auth } from "@/lib/platform/auth";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
 import type { Session } from "next-auth";
+import {
+  calculateStandardsCoverageRate,
+  getStandardsCandidateReviewerLabel,
+  getStandardsReuseCountLabel,
+  shouldShowStandardsPendingOverflow,
+  sortStandardsTopModules,
+} from "./standardsPageModel";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +67,7 @@ async function fetchStandardsData() {
     }),
   ]);
 
-  const coverageRate = totalCases > 0 ? Math.round((standardCases / totalCases) * 100) : 0;
+  const coverageRate = calculateStandardsCoverageRate(totalCases, standardCases);
 
   return {
     moduleCount,
@@ -130,10 +137,7 @@ export default async function AdminStandardsPage() {
               </tr>
             </thead>
             <tbody>
-              {data.topModules
-                .slice()
-                .sort((a, b) => (b.candidate?.reuse_count ?? 0) - (a.candidate?.reuse_count ?? 0))
-                .map((m, idx) => (
+              {sortStandardsTopModules(data.topModules).map((m, idx) => (
                   <tr key={m.id} style={{ borderBottom: "1px solid var(--line)" }}>
                     <Td>
                       <span style={{ color: "var(--ink-3)", marginRight: 8 }}>{idx + 1}.</span>
@@ -142,7 +146,7 @@ export default async function AdminStandardsPage() {
                       </Link>
                     </Td>
                     <Td align="right" mono>
-                      {m.candidate?.reuse_count ?? "—"}
+                      {getStandardsReuseCountLabel(m)}
                     </Td>
                     <Td align="right" muted>
                       {m.promoted_at.toLocaleDateString("zh-CN")}
@@ -159,7 +163,7 @@ export default async function AdminStandardsPage() {
         <h3 style={{ marginBottom: 16 }}>
           待审候选模式
           <span className="right">
-            {data.pendingCandidates > 10 && (
+            {shouldShowStandardsPendingOverflow(data.pendingCandidates) && (
               <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>
                 共 {data.pendingCandidates} 条 · 显示最新 10 条
               </span>
@@ -182,7 +186,7 @@ export default async function AdminStandardsPage() {
               {data.pendingList.map((c) => (
                 <tr key={c.id} style={{ borderBottom: "1px solid var(--line)" }}>
                   <Td>{c.name}</Td>
-                  <Td muted>{c.reviewer?.name ?? c.reviewer?.email ?? "系统导入"}</Td>
+                  <Td muted>{getStandardsCandidateReviewerLabel(c)}</Td>
                   <Td align="right" muted>
                     {c.created_at.toLocaleDateString("zh-CN")}
                   </Td>

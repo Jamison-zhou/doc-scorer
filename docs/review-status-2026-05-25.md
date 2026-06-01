@@ -1,6 +1,6 @@
 ﻿# Round1 评审状态（2026-05-25）
 
-> 验证：`npx tsc --noEmit` 通过；全量测试见 Round3 commit。
+> 验证：`npx tsc --noEmit` 通过；全量测试见 Round3 commit。`codex/refactor-lightweight-superpowers` 轻量重构收尾（2026-06-01）同样以 `tsc` + `npm test` + `npm run build` 为门禁；见 `docs/superpowers/notes/2026-05-30-refactor-progress.md`。
 
 ## 本 commit 已完成的 P1
 

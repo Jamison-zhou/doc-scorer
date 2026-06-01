@@ -43,6 +43,7 @@ const TEST_DEPT_ALPHA = "__test_dept_alpha__";
 const TEST_DEPT_BETA = "__test_dept_beta__";
 const TEST_DEPT_AMBIG = "__test_dept_ambig__";
 const TEST_DEPT_TAKEN = "__test_dept_taken__";
+const describeDb = process.env.RUN_DB_TESTS === "1" ? describe : describe.skip;
 
 let _ipCounter = 0;
 
@@ -79,7 +80,7 @@ async function cleanupAll(): Promise<void> {
   });
 }
 
-describe("P4 W2 — POST /api/auth/register (真 DB)", () => {
+describeDb("P4 W2 — POST /api/auth/register (真 DB)", () => {
   beforeAll(async () => {
     await cleanupAll();
     // 给每个用例一个干净的 roster 条目

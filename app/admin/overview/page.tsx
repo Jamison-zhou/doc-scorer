@@ -9,83 +9,36 @@ import { db } from "@/lib/platform/db";
 import { Prisma } from "@/lib/generated/prisma";
 import { TimeRangePicker } from "./_stubs";
 import { TrendLineChartClient } from "./TrendLineChartClient";
+import {
+  calculateOverviewAverageSubmissionsPerUser,
+  calculateOverviewPeriodDelta,
+  calculateOverviewRecheckRate,
+  extractOverviewTopThemes,
+  formatOverviewNumber,
+  formatOverviewPercent,
+  getOverviewAdoptionColor,
+  getOverviewDateRange,
+  getOverviewMaxCount,
+  getOverviewSeverityTotal,
+  mapOverviewDailyTrend,
+  mapOverviewSeverityStats,
+  mapOverviewTopUsers,
+  parseOverviewTimeRange,
+  type OverviewDailyRow,
+  type OverviewSeverityRow,
+  type OverviewStats,
+  type OverviewTopUserRow,
+  type TimeRange,
+} from "./overviewModel";
 
 export const dynamic = "force-dynamic";
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 时间范围
-// ─────────────────────────────────────────────────────────────────────────────
-
-type TimeRange = "week" | "month" | "quarter";
-
-function getDateRange(range: TimeRange) {
-  const now = new Date();
-  let from: Date;
-  let prevFrom: Date;
-
-  if (range === "week") {
-    // 本周一 00:00
-    const day = now.getDay() === 0 ? 6 : now.getDay() - 1;
-    from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day);
-    prevFrom = new Date(from.getTime() - 7 * 86_400_000);
-  } else if (range === "quarter") {
-    // 本季度第一天
-    const q = Math.floor(now.getMonth() / 3);
-    from = new Date(now.getFullYear(), q * 3, 1);
-    prevFrom = new Date(now.getFullYear(), q * 3 - 3, 1);
-  } else {
-    // 本月 1 号 00:00
-    from = new Date(now.getFullYear(), now.getMonth(), 1);
-    prevFrom = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  }
-
-  return { from, prevFrom, now };
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 数据加载
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface DailyPoint {
-  date: string;       // "05-01"
-  passRate: number;   // 0~1
-  avgIssues: number;  // 平均问题数/需求
-  total: number;
-}
-
-interface TopUser {
-  name: string;
-  email: string;
-  count: number;
-  avgAdoptionRate: number | null;
-}
-
-interface IssueTheme {
-  title: string;
-  count: number;
-}
-
-interface OverviewStats {
-  // KPI
-  passRate: number | null;
-  avgSubmissionsPerUser: number | null;
-  recheckRate: number | null;
-  currentPeriodRuns: number;
-  prevPeriodRuns: number;
-  // 折线图
-  dailyTrend: DailyPoint[];
-  // 严重度分布
-  totalHigh: number;
-  totalMid: number;
-  totalLow: number;
-  // 用户贡献榜
-  topUsers: TopUser[];
-  // 高频问题类型 Top 10
-  topThemes: IssueTheme[];
-}
-
 async function loadStats(range: TimeRange): Promise<OverviewStats> {
-  const { from, prevFrom, now } = getDateRange(range);
+  const { from, prevFrom, now } = getOverviewDateRange(range);
 
   // ── 当期 & 上期 检测量 ──────────────────────────────────────────────────────
   const [currentPeriodRuns, prevPeriodRuns] = await Promise.all([
@@ -94,13 +47,7 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
   ]);
 
   // ── 通过率（文档维度：completed run 且 high_count === 0）& 严重度 ─────────────
-  const sevAgg = await db.$queryRaw<Array<{
-    total_runs: bigint;
-    passed_runs: bigint;
-    sum_high: bigint;
-    sum_mid: bigint;
-    sum_low: bigint;
-  }>>`
+  const sevAgg = await db.$queryRaw<OverviewSeverityRow[]>`
     SELECT
       COUNT(*)::bigint AS total_runs,
       COUNT(*) FILTER (WHERE dr.high_count = 0)::bigint AS passed_runs,
@@ -113,13 +60,7 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
       AND dr.completed_at <= ${now}
   `;
 
-  const sevRow = sevAgg[0];
-  const totalRuns = Number(sevRow?.total_runs ?? 0);
-  const passedRuns = Number(sevRow?.passed_runs ?? 0);
-  const passRate = totalRuns > 0 ? passedRuns / totalRuns : null;
-  const totalHigh = Number(sevRow?.sum_high ?? 0);
-  const totalMid = Number(sevRow?.sum_mid ?? 0);
-  const totalLow = Number(sevRow?.sum_low ?? 0);
+  const { passRate, totalHigh, totalMid, totalLow } = mapOverviewSeverityStats(sevAgg[0]);
 
   // ── 人均提交次数 ────────────────────────────────────────────────────────────
   const activeUserRows = await db.$queryRaw<Array<{ cnt: bigint }>>`
@@ -130,7 +71,7 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
       AND completed_at <= ${now}
   `;
   const activeUsers = Number(activeUserRows[0]?.cnt ?? 0);
-  const avgSubmissionsPerUser = activeUsers > 0 ? currentPeriodRuns / activeUsers : null;
+  const avgSubmissionsPerUser = calculateOverviewAverageSubmissionsPerUser(currentPeriodRuns, activeUsers);
 
   // ── 复检率 (同 user+filename 提交 >1 次) ────────────────────────────────────
   const recheckRows = await db.$queryRaw<Array<{ total_pairs: bigint; recheck_pairs: bigint }>>`
@@ -155,15 +96,10 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
   const recheckRow = recheckRows[0];
   const totalPairs = Number(recheckRow?.total_pairs ?? 0);
   const recheckPairs = Number(recheckRow?.recheck_pairs ?? 0);
-  const recheckRate = totalPairs > 0 ? recheckPairs / totalPairs : null;
+  const recheckRate = calculateOverviewRecheckRate(recheckPairs, totalPairs);
 
   // ── 每日趋势：按 completed run 计算通过率 (high_count === 0) ───────────────
-  const dailyRows = await db.$queryRaw<Array<{
-    day: Date;
-    total_runs: bigint;
-    passed_runs: bigint;
-    sum_issues: bigint;
-  }>>`
+  const dailyRows = await db.$queryRaw<OverviewDailyRow[]>`
     SELECT
       DATE_TRUNC('day', dr.completed_at) AS day,
       COUNT(*)::bigint AS total_runs,
@@ -177,28 +113,10 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     ORDER BY day ASC
   `;
 
-  const dailyTrend: DailyPoint[] = dailyRows.map((r) => {
-    const total = Number(r.total_runs);
-    const passed = Number(r.passed_runs);
-    const issues = Number(r.sum_issues);
-    const d = new Date(r.day);
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return {
-      date: `${month}-${day}`,
-      passRate: total > 0 ? passed / total : 0,
-      avgIssues: total > 0 ? issues / total : 0,
-      total: passed,
-    };
-  });
+  const dailyTrend = mapOverviewDailyTrend(dailyRows);
 
   // ── 用户贡献榜 TOP 10 (含平均采纳率) ────────────────────────────────────────
-  const topRows = await db.$queryRaw<Array<{
-    name: string | null;
-    email: string | null;
-    cnt: bigint;
-    avg_adoption: number | null;
-  }>>`
+  const topRows = await db.$queryRaw<OverviewTopUserRow[]>`
     SELECT u.name, u.email, COUNT(dr.id)::bigint AS cnt, AVG(dr.adoption_rate) AS avg_adoption
     FROM "DetectionRun" dr
     JOIN "User" u ON u.id = dr.user_id
@@ -209,12 +127,7 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     ORDER BY cnt DESC
     LIMIT 10
   `;
-  const topUsers: TopUser[] = topRows.map((r) => ({
-    name: r.name ?? r.email ?? "—",
-    email: r.email ?? "",
-    count: Number(r.cnt),
-    avgAdoptionRate: r.avg_adoption != null ? Number(r.avg_adoption) : null,
-  }));
+  const topUsers = mapOverviewTopUsers(topRows);
 
   // ── 高频问题类型 Top 10 (近 200 条 completed runs，应用层聚合) ───────────────
   const recentRuns = await db.detectionRun.findMany({
@@ -224,21 +137,7 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
     take: 200,
   });
 
-  const themeCount = new Map<string, number>();
-  for (const run of recentRuns) {
-    const report = run.holistic_report as unknown as {
-      themes?: Array<{ title?: string; items?: unknown[] }>;
-    };
-    for (const theme of report?.themes ?? []) {
-      const title = theme.title?.trim();
-      if (!title || (theme.items?.length ?? 0) === 0) continue;
-      themeCount.set(title, (themeCount.get(title) ?? 0) + 1);
-    }
-  }
-  const topThemes: IssueTheme[] = Array.from(themeCount.entries())
-    .map(([title, count]) => ({ title, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 10);
+  const topThemes = extractOverviewTopThemes(recentRuns);
 
   return {
     passRate,
@@ -256,26 +155,6 @@ async function loadStats(range: TimeRange): Promise<OverviewStats> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SVG 折线图 (服务端渲染,无依赖)
-// ─────────────────────────────────────────────────────────────────────────────
-// 工具函数
-// ─────────────────────────────────────────────────────────────────────────────
-
-function fmtPct(n: number | null, digits = 1) {
-  return n !== null ? `${(n * 100).toFixed(digits)}%` : "—";
-}
-function fmtNum(n: number) {
-  return n.toLocaleString("zh-CN");
-}
-
-function adoptionColor(rate: number | null): string {
-  if (rate === null) return "var(--ink-4)";
-  if (rate >= 0.8) return "var(--ok)";
-  if (rate >= 0.6) return "var(--ink-2)";
-  return "var(--high)";
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Page
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -287,22 +166,14 @@ export default async function AdminOverviewPage({
   const auth = await requirePermission("module:overview");
   if (!auth.ok) redirect("/");
 
-  const range: TimeRange =
-    searchParams.range === "week" ? "week"
-    : searchParams.range === "quarter" ? "quarter"
-    : "month";
+  const range = parseOverviewTimeRange(searchParams.range);
 
   const s = await loadStats(range);
 
-  const periodDelta =
-    s.prevPeriodRuns > 0
-      ? ((s.currentPeriodRuns - s.prevPeriodRuns) / s.prevPeriodRuns) * 100
-      : null;
-
-  const sevTotal = s.totalHigh + s.totalMid + s.totalLow;
-
-  const topMax = s.topUsers[0]?.count ?? 1;
-  const themeMax = s.topThemes[0]?.count ?? 1;
+  const periodDelta = calculateOverviewPeriodDelta(s.currentPeriodRuns, s.prevPeriodRuns);
+  const sevTotal = getOverviewSeverityTotal(s);
+  const topMax = getOverviewMaxCount(s.topUsers);
+  const themeMax = getOverviewMaxCount(s.topThemes);
 
   return (
     <div className="page">
@@ -329,7 +200,7 @@ export default async function AdminOverviewPage({
         <div className="at-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="at-card-eyebrow">一次通过率</div>
           <div style={{ fontFamily: "var(--font-display)", fontSize: 44, lineHeight: 1, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: "var(--terra)" }}>
-            {fmtPct(s.passRate)}
+            {formatOverviewPercent(s.passRate)}
           </div>
           <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
             无需修正问题的文档占比 (high_count = 0)
@@ -352,7 +223,7 @@ export default async function AdminOverviewPage({
         <div className="at-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div className="at-card-eyebrow">复检率</div>
           <div style={{ fontFamily: "var(--font-display)", fontSize: 44, lineHeight: 1, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: "var(--ink)" }}>
-            {fmtPct(s.recheckRate)}
+            {formatOverviewPercent(s.recheckRate)}
           </div>
           <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
             同一文件提交 &gt;1 次的比例
@@ -365,13 +236,13 @@ export default async function AdminOverviewPage({
             {range === "week" ? "本周" : range === "quarter" ? "本季度" : "本月"}检测量
           </div>
           <div style={{ fontFamily: "var(--font-display)", fontSize: 44, lineHeight: 1, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: "var(--ink)" }}>
-            {fmtNum(s.currentPeriodRuns)}
+            {formatOverviewNumber(s.currentPeriodRuns)}
             <span style={{ fontSize: 16, color: "var(--ink-3)", marginLeft: 4, fontStyle: "italic" }}>次</span>
           </div>
           {periodDelta !== null && (
             <div style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: periodDelta >= 0 ? "var(--ok)" : "var(--high)" }}>
               vs 上期 {periodDelta >= 0 ? "+" : ""}{periodDelta.toFixed(1)}%
-              <span style={{ color: "var(--ink-3)", marginLeft: 6 }}>({fmtNum(s.prevPeriodRuns)} 次)</span>
+              <span style={{ color: "var(--ink-3)", marginLeft: 6 }}>({formatOverviewNumber(s.prevPeriodRuns)} 次)</span>
             </div>
           )}
         </div>
@@ -407,7 +278,7 @@ export default async function AdminOverviewPage({
         <div className="at-card" style={{ padding: "20px 24px" }}>
           <div className="at-card-eyebrow" style={{ marginBottom: 4 }}>问题严重度分布</div>
           <div style={{ fontFamily: "var(--font-display)", fontSize: 18, marginBottom: 18 }}>
-            共 {fmtNum(sevTotal)} 条问题
+            共 {formatOverviewNumber(sevTotal)} 条问题
           </div>
           {sevTotal === 0 ? (
             <div style={{ color: "var(--ink-3)", fontSize: 13 }}>当前无数据</div>
@@ -422,7 +293,7 @@ export default async function AdminOverviewPage({
                 <div key={label} style={{ marginBottom: 14 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 5, color: "var(--ink-2)" }}>
                     <span>{label}</span>
-                    <span style={{ fontFamily: "var(--font-mono)" }}>{fmtNum(value)} 条 · {pct}%</span>
+                    <span style={{ fontFamily: "var(--font-mono)" }}>{formatOverviewNumber(value)} 条 · {pct}%</span>
                   </div>
                   <div style={{ background: "var(--paper-3)", borderRadius: 99, height: 8, overflow: "hidden" }}>
                     <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 99, transition: "width 0.4s" }} />
@@ -466,9 +337,9 @@ export default async function AdminOverviewPage({
                     <div style={{ width: `${pct}%`, height: "100%", background: i === 0 ? "var(--terra)" : "var(--ink-3)", borderRadius: 99 }} />
                   </div>
                   <div style={{ width: 52, textAlign: "right", fontSize: 13, fontFamily: "var(--font-mono)", color: "var(--ink)", flexShrink: 0 }}>
-                    {fmtNum(u.count)} 次
+                    {formatOverviewNumber(u.count)} 次
                   </div>
-                  <div style={{ width: 64, textAlign: "right", fontSize: 13, fontFamily: "var(--font-mono)", color: adoptionColor(u.avgAdoptionRate), flexShrink: 0 }}>
+                  <div style={{ width: 64, textAlign: "right", fontSize: 13, fontFamily: "var(--font-mono)", color: getOverviewAdoptionColor(u.avgAdoptionRate), flexShrink: 0 }}>
                     {u.avgAdoptionRate != null ? `${Math.round(u.avgAdoptionRate * 100)}%` : "—"}
                   </div>
                 </div>

@@ -10,20 +10,11 @@ import { auth } from "@/lib/platform/auth";
 import { db } from "@/lib/platform/db";
 import { hasPermission } from "@/lib/platform/permissions";
 import { redirect } from "next/navigation";
-import { SamplesPanel, type SampleRow } from "@/components/admin/SamplesPanel";
+import { SamplesPanel } from "@/components/admin/SamplesPanel";
 import type { Session } from "next-auth";
+import { buildSamplesPageData } from "./samplesPageModel";
 
 export const revalidate = 60;
-
-function expectedCount(v: unknown): number {
-  if (Array.isArray(v)) return v.length;
-  if (v && typeof v === "object") {
-    const obj = v as Record<string, unknown>;
-    if (Array.isArray(obj.issues)) return obj.issues.length;
-    return Object.keys(obj).length;
-  }
-  return 0;
-}
 
 export default async function SamplesPage() {
   const session = (await auth()) as Session | null;
@@ -35,20 +26,7 @@ export default async function SamplesPage() {
     take: 100,
   });
 
-  const rows: SampleRow[] = samples.map((s) => ({
-    id: s.id,
-    name: s.name,
-    category: s.category,
-    storage_path: s.storage_path,
-    expected_issues_count: expectedCount(s.expected_issues),
-    uploaded_by: s.uploaded_by,
-    uploaded_at: s.uploaded_at.toISOString(),
-  }));
-
-  // 按 category 聚合
-  const byCategory = new Map<string, number>();
-  rows.forEach((r) => byCategory.set(r.category, (byCategory.get(r.category) ?? 0) + 1));
-  const categories = Array.from(byCategory, ([name, count]) => ({ name, count }));
+  const { rows, categories } = buildSamplesPageData(samples);
 
   return <SamplesPanel rows={rows} categories={categories} />;
 }

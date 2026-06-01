@@ -17,6 +17,11 @@
 
 import type { LLMClient, LLMVisionImage } from "@/lib/platform/llm";
 import type { Issue } from "../types";
+import {
+  D0_HOLISTIC_CONTRACT_VERSION,
+  D0_HOLISTIC_JSON_SCHEMA,
+  parseD0HolisticReviewResult,
+} from "../llmContracts/d0HolisticReview";
 
 export interface ReviewItem {
   /** 问题陈述 (一句话, 关键词加 **粗体**) */
@@ -248,63 +253,18 @@ export async function runD0HolisticReview(
       ? `\n\n# 附图 (${images.length} 张)\n\n文档里嵌入了 ${images.length} 张图,按出现顺序附在 messages 末尾。文本中「[图片1]」「[图片2]」占位标记位置。请通读文+图:\n  - 流程图 / 状态图: 是否覆盖所有分支?\n  - UI 原型: 跟需求文字一致吗?有没有需求里没提到的字段/按钮?\n  - 表格截图: 字段类型/单位是否一致?\n图问题归到对应需求 theme 下, evidence 写「(图片N) 简述」。`
       : "");
 
-  const result = await llm.call<HolisticReviewReport>({
+  const result = await llm.call<unknown>({
     system: D0_SYSTEM_PROMPT,
     user: userPrompt,
-    jsonSchema: { type: "object" },
+    jsonSchema: D0_HOLISTIC_JSON_SCHEMA,
     temperature: 0,
     maxTokens: 4000,
     // timeout 不再硬编码 — 由 LLMConfig.timeout_ms 决定 (admin/llm 后台可调)。
     // 注: 多模态 (hasImages=true) 时 LLM 耗时通常 2× 起, 配 timeout_ms 时按多模态场景给足。
     retries: 1,
-    traceContext: { stage: "d0_holistic" },
+    traceContext: { stage: "d0_holistic", contractVersion: D0_HOLISTIC_CONTRACT_VERSION },
     images,
   });
 
-  if (
-    !result.json ||
-    typeof result.json !== "object" ||
-    !Array.isArray((result.json as HolisticReviewReport).themes)
-  ) {
-    throw new Error("D0_HOLISTIC_INVALID_JSON: LLM 返回非法 JSON 或缺少 themes");
-  }
-  const report = result.json;
-  // LLM 输出 score 则派生 grade
-  if (typeof report.score === "number" && !report.grade) {
-    report.grade = scoreToGrade(report.score);
-  }
-
-  // sanitize: completeness_gaps — 只保留允许的三个值
-  const ALLOWED_GAPS = ["项目背景", "干系人", "需求清单"] as const;
-  if (!Array.isArray(report.completeness_gaps)) {
-    report.completeness_gaps = undefined;
-  } else {
-    report.completeness_gaps = report.completeness_gaps.filter(
-      (g): g is (typeof ALLOWED_GAPS)[number] =>
-        ALLOWED_GAPS.includes(g as (typeof ALLOWED_GAPS)[number]),
-    );
-  }
-
-  // sanitize: adjustment — 必须 number, 超出 ±5 clamp
-  if (typeof report.adjustment !== "number") {
-    report.adjustment = undefined;
-  } else if (report.adjustment > 5 || report.adjustment < -5) {
-    console.warn(`[d0_holistic] adjustment ${report.adjustment} 超出 ±5, clamp`);
-    report.adjustment = Math.min(5, Math.max(-5, report.adjustment));
-  }
-
-  // sanitize: adjustment_reason — 必须 string
-  if (typeof report.adjustment_reason !== "string") {
-    report.adjustment_reason = undefined;
-  }
-
-  // sanitize: 去掉空主题 + 空 items
-  report.themes = report.themes
-    .filter((t) => t && typeof t.title === "string" && Array.isArray(t.items))
-    .map((t) => ({
-      ...t,
-      items: t.items.filter((i) => i && typeof i.title === "string"),
-    }))
-    .filter((t) => t.items.length > 0);
-  return report;
+  return parseD0HolisticReviewResult(result.json);
 }

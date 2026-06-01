@@ -114,6 +114,7 @@ const SAMPLE_DOCX = path.resolve(
 /** 跳过守卫:任一关键 env 缺失则整个 describe skip(避免 CI 缺凭证爆红) */
 function shouldSkip(): boolean {
   return (
+    process.env.RUN_DB_TESTS !== "1" ||
     !process.env.XIAOMI_API_KEY ||
     !process.env.DATABASE_URL ||
     !process.env.LLM_KEY_ENCRYPTION_KEY
@@ -167,7 +168,9 @@ async function waitForCompletion(
 }
 
 const skipReason = shouldSkip()
-  ? "缺少 XIAOMI_API_KEY / DATABASE_URL / LLM_KEY_ENCRYPTION_KEY 任一,跳过 e2e"
+  ? process.env.RUN_DB_TESTS !== "1"
+    ? "未设置 RUN_DB_TESTS=1,跳过真 DB/真 LLM e2e"
+    : "缺少 XIAOMI_API_KEY / DATABASE_URL / LLM_KEY_ENCRYPTION_KEY 任一,跳过 e2e"
   : null;
 
 const describeOrSkip = skipReason ? describe.skip : describe;

@@ -65,6 +65,7 @@ vi.setConfig({ testTimeout: 15_000 });
 const TEST_EMAIL_DEFAULT = "quota-default+quota-test@example.com";
 const TEST_EMAIL_OVERRIDE = "quota-override+quota-test@example.com";
 const TEST_EMAIL_INACTIVE = "quota-inactive+quota-test@example.com";
+const describeDb = process.env.RUN_DB_TESTS === "1" ? describe : describe.skip;
 
 /** cleanup helper:按 user_id 删 run/file,按 email contains 删 user(不全表删) */
 async function cleanupTestRows(userIds: string[]): Promise<void> {
@@ -119,7 +120,7 @@ async function seedRuns(
   return file.id;
 }
 
-describe("P3 Task 17 — daily quota integration (真 DB)", () => {
+describeDb("P3 Task 17 — daily quota integration (真 DB)", () => {
   let defaultUserId: string;
   let overrideUserId: string;
   let inactiveUserId: string;

@@ -24,21 +24,29 @@ import {
   runRequirementsBreakdown,
   BREAKDOWN_SYSTEM_PROMPT,
 } from "@/lib/domain/requirementsBreakdown";
+import {
+  getConversionProjectName,
+  getConversionRunBlocker,
+  getConversionSourceText,
+  parseConversionListParams,
+  readConversionRunId,
+  toConversionListItem,
+} from "./conversionsRouteModel";
 
 export async function POST(req: NextRequest): Promise<Response> {
   const a = await requirePermission("module:conversions");
   if (!a.ok) return a.response;
 
-  let body: { runId?: string };
+  let body: unknown;
   try {
-    body = (await req.json()) as { runId?: string };
+    body = await req.json();
   } catch {
     return NextResponse.json(
       { error: "BAD_REQUEST", message: "请求体不是合法 JSON" },
       { status: 400 },
     );
   }
-  const runId = body.runId?.trim();
+  const runId = readConversionRunId(body);
   if (!runId) {
     return NextResponse.json(
       { error: "MISSING_RUN_ID", message: "缺少 runId" },
@@ -64,42 +72,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       { status: 404 },
     );
   }
-  if (run.status !== "completed") {
-    return NextResponse.json(
-      { error: "RUN_NOT_COMPLETED", message: "只能转换已完成的检测记录" },
-      { status: 400 },
-    );
+  const blocker = getConversionRunBlocker(run);
+  if (blocker) {
+    return NextResponse.json(blocker.body, { status: blocker.status });
   }
-  if ((run.total_issues ?? 0) !== 0) {
-    return NextResponse.json(
-      {
-        error: "RUN_HAS_ISSUES",
-        message: `本份文档还有 ${run.total_issues} 个问题未修复, 请先让售前修完再转换`,
-      },
-      { status: 400 },
-    );
-  }
-  const fullText = run.extracted_text ?? "";
-  if (fullText.trim().length < 50) {
-    return NextResponse.json(
-      {
-        error: "NO_SOURCE_TEXT",
-        message: "本检测记录没存全文 (旧数据), 请重新检测后再转换",
-      },
-      { status: 400 },
-    );
-  }
+  const fullText = getConversionSourceText(run);
 
-  // project_name: 优先 run 列存的, 否则从 detection_report 抽
-  const reportObj =
-    run.detection_report &&
-    typeof run.detection_report === "object" &&
-    !Array.isArray(run.detection_report)
-      ? (run.detection_report as Record<string, unknown>)
-      : null;
-  const projectName =
-    run.project_name ??
-    (typeof reportObj?.project_name === "string" ? reportObj.project_name : "(未知)");
+  const projectName = getConversionProjectName(run);
 
   // 立即写一条 pending 记录 (run_id unique, upsert 覆盖旧的 — 重新转换语义)
   const userId = a.session.user.id;
@@ -199,13 +178,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const a = await requirePermission("module:conversions");
   if (!a.ok) return a.response;
 
-  const url = new URL(req.url);
-  const page = Math.max(1, parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
-  const take = Math.min(
-    50,
-    Math.max(10, parseInt(url.searchParams.get("take") ?? "20", 10) || 20),
-  );
-  const skip = (page - 1) * take;
+  const { page, take, skip } = parseConversionListParams(new URL(req.url));
 
   const [items, total] = await Promise.all([
     db.requirementConversion.findMany({
@@ -232,17 +205,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   ]);
 
   return NextResponse.json({
-    items: items.map((it) => ({
-      id: it.id,
-      run_id: it.run_id,
-      status: it.status,
-      project_name: it.run?.project_name ?? null,
-      filename: it.run?.file?.filename ?? null,
-      user: it.user,
-      created_at: it.created_at.toISOString(),
-      completed_at: it.completed_at?.toISOString() ?? null,
-      error_message: it.error_message,
-    })),
+    items: items.map(toConversionListItem),
     page,
     take,
     total,

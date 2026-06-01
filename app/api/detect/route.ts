@@ -54,21 +54,21 @@ import { ensureQueue } from "@/lib/platform/queueBootstrap";
 import { checkUserDailyQuota, assertDailyQuotaInTx } from "@/lib/platform/rateLimit";
 import { isDocxPkZip } from "@/lib/platform/docxValidation";
 import { notifyAdmin } from "@/lib/platform/notifier";
-
-/** docx-only 白名单(spec §1.1)。后续若放开 pdf/txt 在此增。 */
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-
-function readMaxUploadBytes(): number {
-  const raw = process.env.MAX_UPLOAD_BYTES;
-  if (!raw) return 10 * 1024 * 1024;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 10 * 1024 * 1024;
-}
+import {
+  buildDetectionRunData,
+  buildQuotaExceededBody,
+  DOCX_MIME,
+  formatFileId,
+  isSupportedDocxFile,
+  parseDetectHistoryLimit,
+  readMaxUploadBytes,
+  readUploadOptions,
+  toDetectHistoryItem,
+} from "./detectRouteModel";
 
 /** 生成 storage 安全的 fileId:32 位 hex(满足 SAFE_ID = /^[A-Za-z0-9_-]+$/)。 */
 function makeFileId(): string {
-  return randomUUID().replace(/-/g, "");
+  return formatFileId(randomUUID());
 }
 
 export async function POST(req: Request): Promise<Response> {
@@ -86,16 +86,7 @@ export async function POST(req: Request): Promise<Response> {
   // 2. 用户日配额
   const quota = await checkUserDailyQuota(userId);
   if (!quota.allowed) {
-    return NextResponse.json(
-      {
-        error: "QUOTA_EXCEEDED",
-        message: "今日检测次数已达上限",
-        used: quota.used,
-        limit: quota.limit,
-        resetAt: quota.resetAt.toISOString(),
-      },
-      { status: 429 },
-    );
+    return NextResponse.json(buildQuotaExceededBody(quota), { status: 429 });
   }
 
   // 3. multipart 解析
@@ -122,8 +113,7 @@ export async function POST(req: Request): Promise<Response> {
 
   // 可选: force_full_review — 来自前端"重新评审"按钮（大变更 Modal 选择后传入）
   // 写入 run.force_full_review=true，worker 读到后走 baseline 全文评审而非 verification
-  const rawForceFullReview = form.get("force_full_review");
-  const forceFullReview = rawForceFullReview === "true";
+  const { forceFullReview, requestedPrevRunId } = readUploadOptions(form);
 
   // 可选: 显式传入的 prev_run_id (来自报告页"提交新版本"链路, 不再依赖 filename 匹配)
   // 校验:
@@ -131,10 +121,9 @@ export async function POST(req: Request): Promise<Response> {
   //   - 必须 status=completed (未完成的 run 没意义做对比基准)
   //   - 不存在/不属于当前用户 → 静默丢弃 (不阻断主流程, fallback 到 worker 内 filename 匹配)
   let explicitPrevRunId: string | null = null;
-  const rawPrev = form.get("prev_run_id");
-  if (typeof rawPrev === "string" && rawPrev.length > 0) {
+  if (requestedPrevRunId) {
     const prev = await db.detectionRun.findUnique({
-      where: { id: rawPrev },
+      where: { id: requestedPrevRunId },
       select: { id: true, user_id: true, status: true },
     });
     if (prev && prev.user_id === userId && prev.status === "completed") {
@@ -143,9 +132,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // 4. 类型校验:mime 优先,fallback 看扩展名(浏览器有时候 mime 留空)
-  const isDocxByMime = file.type === DOCX_MIME;
-  const isDocxByName = /\.docx$/i.test(file.name);
-  if (!isDocxByMime && !isDocxByName) {
+  if (!isSupportedDocxFile(file)) {
     return NextResponse.json(
       {
         error: "INVALID_FILE_TYPE",
@@ -237,13 +224,12 @@ export async function POST(req: Request): Promise<Response> {
         },
       });
       const runRow = await tx.detectionRun.create({
-        data: {
-          user_id: userId,
-          file_id: fileRow.id,
-          status: "queued",
-          ...(explicitPrevRunId ? { prev_run_id: explicitPrevRunId } : {}),
-          ...(forceFullReview ? { force_full_review: true } : {}),
-        },
+        data: buildDetectionRunData({
+          userId,
+          fileId: fileRow.id,
+          explicitPrevRunId,
+          forceFullReview,
+        }),
       });
       return { fileRow, runRow };
     });
@@ -255,16 +241,7 @@ export async function POST(req: Request): Promise<Response> {
         // 配额拒绝后尽力删已写 storage
       }
       const q = created.quotaBlock;
-      return NextResponse.json(
-        {
-          error: "QUOTA_EXCEEDED",
-          message: "今日检测次数已达上限",
-          used: q.used,
-          limit: q.limit,
-          resetAt: q.resetAt.toISOString(),
-        },
-        { status: 429 },
-      );
+      return NextResponse.json(buildQuotaExceededBody(q), { status: 429 });
     }
 
     uploaded = created.fileRow!;
@@ -340,8 +317,7 @@ export async function GET(req: Request): Promise<Response> {
   const userId = session.user.id;
 
   const url = new URL(req.url);
-  const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "10", 10);
-  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 10;
+  const limit = parseDetectHistoryLimit(url.searchParams.get("limit"));
 
   const runs = await db.detectionRun.findMany({
     where: { user_id: userId, file: { deleted_at: null } },
@@ -361,23 +337,7 @@ export async function GET(req: Request): Promise<Response> {
     },
   });
 
-  const items = runs.map((r) => {
-    const reportProjectName =
-      r.detection_report && typeof r.detection_report === "object" && !Array.isArray(r.detection_report)
-        ? (r.detection_report as Record<string, unknown>).project_name
-        : null;
-    const item: Record<string, unknown> = {
-      runId: r.id,
-      projectName: typeof reportProjectName === "string" ? reportProjectName : r.file.filename,
-      status: r.status,
-      uploadedAt: r.file.uploaded_at.toISOString(),
-    };
-    if (r.status === "completed") {
-      item.severity = { high: r.high_count, mid: r.mid_count, low: r.low_count };
-      item.totalIssues = r.total_issues;
-    }
-    return item;
-  });
+  const items = runs.map(toDetectHistoryItem);
 
   return NextResponse.json(
     { runs: items },

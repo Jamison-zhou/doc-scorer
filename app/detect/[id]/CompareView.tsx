@@ -15,8 +15,21 @@
  */
 
 import * as React from "react";
-import type { DetectionReport, Issue, Severity } from "@/lib/domain/types";
-import type { HolisticReviewReport, ReviewItem } from "@/lib/domain/detectors/d0_holisticReview";
+import type { DetectionReport, Severity } from "@/lib/domain/types";
+import type { HolisticReviewReport } from "@/lib/domain/detectors/d0_holisticReview";
+import {
+  buildHolisticDiff,
+  buildTaggedIssueDiff,
+  countCompareRowsByTag,
+  formatCompareDate,
+  getVisibleCompareRows,
+  hasHolisticCompareMode,
+  orderCompareRows,
+  type CompareFilter,
+  type DiffTag,
+  type TaggedHolisticItem,
+  type TaggedIssue,
+} from "./compareViewModel";
 
 interface Props {
   /** 当前 run(新版) */
@@ -34,105 +47,6 @@ interface Props {
   onClose: () => void;
 }
 
-/** 内容哈希 key,用于跨版本 issue 匹配 */
-function issueKey(i: Issue): string {
-  return [i.detector, i.scope, i.affected_seqs.slice().sort().join(","), i.message.slice(0, 80)].join("|");
-}
-
-type DiffTag = "resolved" | "unchanged" | "new";
-
-interface TaggedIssue {
-  issue: Issue;
-  tag: DiffTag;
-}
-
-interface TaggedHolisticItem {
-  theme: string;
-  item: ReviewItem;
-  tag: DiffTag;
-}
-
-function holisticItemKey(theme: string, item: ReviewItem): string {
-  return [
-    theme,
-    item.severity ?? "low",
-    item.title.slice(0, 80),
-    (item.evidence ?? "").slice(0, 60),
-  ].join("|");
-}
-
-function buildHolisticDiff(
-  oldReport: HolisticReviewReport,
-  newReport: HolisticReviewReport,
-): TaggedHolisticItem[] {
-  const allOld = oldReport.themes.flatMap((t) =>
-    t.items.map((item) => ({ theme: t.title, item })),
-  );
-  const allNew = newReport.themes.flatMap((t) =>
-    t.items.map((item) => ({ theme: t.title, item })),
-  );
-  const oldKeys = new Set(allOld.map(({ theme, item }) => holisticItemKey(theme, item)));
-  const newKeys = new Set(allNew.map(({ theme, item }) => holisticItemKey(theme, item)));
-  const result: TaggedHolisticItem[] = [];
-  for (const row of allOld) {
-    if (!newKeys.has(holisticItemKey(row.theme, row.item))) {
-      result.push({ ...row, tag: "resolved" });
-    }
-  }
-  for (const row of allNew) {
-    if (oldKeys.has(holisticItemKey(row.theme, row.item))) {
-      result.push({ ...row, tag: "unchanged" });
-    }
-  }
-  for (const row of allNew) {
-    if (!oldKeys.has(holisticItemKey(row.theme, row.item))) {
-      result.push({ ...row, tag: "new" });
-    }
-  }
-  return result;
-}
-
-function countHolisticItems(report?: HolisticReviewReport | null): number {
-  return report?.themes.reduce((n, t) => n + t.items.length, 0) ?? 0;
-}
-
-function buildDiff(oldReport: DetectionReport, newReport: DetectionReport): TaggedIssue[] {
-  const allOld = [
-    ...oldReport.global_warnings,
-    ...oldReport.requirement_groups.flatMap((g) => g.issues),
-  ];
-  const allNew = [
-    ...newReport.global_warnings,
-    ...newReport.requirement_groups.flatMap((g) => g.issues),
-  ];
-
-  const oldKeys = new Set(allOld.map(issueKey));
-  const newKeys = new Set(allNew.map(issueKey));
-
-  const result: TaggedIssue[] = [];
-
-  // 已解决: 旧有 / 新无
-  for (const issue of allOld) {
-    if (!newKeys.has(issueKey(issue))) {
-      result.push({ issue, tag: "resolved" });
-    }
-  }
-  // 仍在: 两边都有
-  for (const issue of allNew) {
-    if (oldKeys.has(issueKey(issue))) {
-      result.push({ issue, tag: "unchanged" });
-    }
-  }
-  // 新引入: 旧无 / 新有
-  for (const issue of allNew) {
-    if (!oldKeys.has(issueKey(issue))) {
-      result.push({ issue, tag: "new" });
-    }
-  }
-
-  return result;
-}
-
 const TAG_CONFIG: Record<DiffTag, { label: string; color: string; bg: string; border: string }> = {
   resolved:  { label: "已解决",  color: "oklch(0.42 0.14 150)", bg: "oklch(0.97 0.04 150)", border: "oklch(0.84 0.08 150)" },
   unchanged: { label: "仍在",    color: "oklch(0.50 0.14 30)",  bg: "oklch(0.97 0.04 30)",  border: "oklch(0.86 0.08 30)" },
@@ -144,12 +58,6 @@ const SEV_COLOR: Record<Severity, string> = {
   mid: "oklch(0.55 0.14 80)",
   low: "var(--ink-3)",
 };
-
-function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 function SummaryCard({
   tag,
@@ -312,11 +220,10 @@ export function CompareView({
   compareHolistic,
   onClose,
 }: Props) {
-  const holisticMode =
-    countHolisticItems(currentHolistic) > 0 || countHolisticItems(compareHolistic) > 0;
+  const holisticMode = hasHolisticCompareMode(currentHolistic, compareHolistic);
 
   const diff = React.useMemo(
-    () => buildDiff(compareReport, currentReport),
+    () => buildTaggedIssueDiff(compareReport, currentReport),
     [compareReport, currentReport],
   );
   const holisticDiff = React.useMemo(
@@ -327,20 +234,13 @@ export function CompareView({
     [holisticMode, compareHolistic, currentHolistic],
   );
 
-  const activeDiff = holisticMode ? holisticDiff : diff;
-  const resolved  = activeDiff.filter((d) => d.tag === "resolved");
-  const unchanged = activeDiff.filter((d) => d.tag === "unchanged");
-  const introduced = activeDiff.filter((d) => d.tag === "new");
+  const activeDiff: Array<TaggedIssue | TaggedHolisticItem> = holisticMode ? holisticDiff : diff;
+  const counts = countCompareRowsByTag(activeDiff);
 
-  const [filter, setFilter] = React.useState<DiffTag | "all">("all");
+  const [filter, setFilter] = React.useState<CompareFilter>("all");
 
-  const visible = filter === "all" ? activeDiff : activeDiff.filter((d) => d.tag === filter);
-
-  // order: 新引入 → 仍在 → 已解决
-  const ordered = [...visible].sort((a, b) => {
-    const order: Record<DiffTag, number> = { new: 0, unchanged: 1, resolved: 2 };
-    return order[a.tag] - order[b.tag];
-  });
+  const visible = getVisibleCompareRows(activeDiff, filter);
+  const ordered = orderCompareRows(visible);
 
   return (
     <div style={{ padding: "24px 0 60px" }}>
@@ -359,13 +259,13 @@ export function CompareView({
             <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
               <span style={{ color: "var(--ink-2)" }}>旧版:</span>{" "}
               <span className="mono" style={{ fontSize: 11 }}>{compareRunId.slice(0, 8)}…</span>
-              {" "}· {compareFilename} · {fmtDate(compareCompletedAt)}
+              {" "}· {compareFilename} · {formatCompareDate(compareCompletedAt)}
             </div>
             <span style={{ color: "var(--ink-4)", fontSize: 12 }}>→</span>
             <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
               <span style={{ color: "var(--ink-2)" }}>新版:</span>{" "}
               <span className="mono" style={{ fontSize: 11 }}>{currentRunId.slice(0, 8)}…</span>
-              {" "}· {currentFilename} · {fmtDate(currentCompletedAt)}
+              {" "}· {currentFilename} · {formatCompareDate(currentCompletedAt)}
             </div>
           </div>
         </div>
@@ -381,9 +281,9 @@ export function CompareView({
 
       {/* Summary cards */}
       <div style={{ display: "flex", gap: 10, marginBottom: 20 }}>
-        <SummaryCard tag="new"       count={introduced.length} active={filter === "new"}       onClick={() => setFilter(filter === "new" ? "all" : "new")} />
-        <SummaryCard tag="unchanged" count={unchanged.length}  active={filter === "unchanged"} onClick={() => setFilter(filter === "unchanged" ? "all" : "unchanged")} />
-        <SummaryCard tag="resolved"  count={resolved.length}   active={filter === "resolved"}  onClick={() => setFilter(filter === "resolved" ? "all" : "resolved")} />
+        <SummaryCard tag="new"       count={counts.new}       active={filter === "new"}       onClick={() => setFilter(filter === "new" ? "all" : "new")} />
+        <SummaryCard tag="unchanged" count={counts.unchanged} active={filter === "unchanged"} onClick={() => setFilter(filter === "unchanged" ? "all" : "unchanged")} />
+        <SummaryCard tag="resolved"  count={counts.resolved}  active={filter === "resolved"}  onClick={() => setFilter(filter === "resolved" ? "all" : "resolved")} />
       </div>
 
       {/* Filter chips */}
@@ -397,9 +297,9 @@ export function CompareView({
             onClick={() => setFilter(f)}
           >
             {f === "all" ? `全部 ${activeDiff.length}` :
-             f === "new" ? `新引入 ${introduced.length}` :
-             f === "unchanged" ? `仍在 ${unchanged.length}` :
-             `已解决 ${resolved.length}`}
+             f === "new" ? `新引入 ${counts.new}` :
+             f === "unchanged" ? `仍在 ${counts.unchanged}` :
+             `已解决 ${counts.resolved}`}
           </button>
         ))}
       </div>

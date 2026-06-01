@@ -17,7 +17,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requirePermission } from "@/lib/platform/permissions";
 import { db } from "@/lib/platform/db";
-import { attachSolutionAdminSchema } from "@/lib/domain/cases/schemas";
+import * as model from "./adminCaseAttachSolutionRouteModel";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
@@ -30,45 +30,47 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "INVALID_INPUT", message: "body must be JSON" }, { status: 400 });
+    return NextResponse.json(model.buildAdminCaseAttachSolutionInvalidJsonBody(), {
+      status: 400,
+    });
   }
-  const parsed = attachSolutionAdminSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_INPUT", message: parsed.error.issues[0]?.message ?? "validation failed" },
-      { status: 400 },
-    );
+  const parsed = model.parseAdminCaseAttachSolutionBody(body);
+  if (!parsed.ok) {
+    return NextResponse.json(parsed.body, { status: parsed.status });
   }
   const { text, title } = parsed.data;
 
-  const c = await db.projectCase.findUnique({
-    where: { id },
-    select: { id: true, title: true, solution_id: true },
-  });
-  if (!c) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  const c = await db.projectCase.findUnique(model.buildAdminCaseAttachSolutionCaseQuery(id));
+  if (!c) {
+    return NextResponse.json(model.buildAdminCaseAttachSolutionNotFoundBody(), {
+      status: 404,
+    });
+  }
   if (c.solution_id) {
-    return NextResponse.json(
-      { error: "SOLUTION_ALREADY_ATTACHED", message: "该 case 已有方案,先解绑再换" },
-      { status: 409 },
-    );
+    return NextResponse.json(model.buildAdminCaseAttachSolutionAlreadyAttachedBody(), {
+      status: 409,
+    });
   }
 
   const result = await db.$transaction(async (tx) => {
     const s = await tx.solution.create({
-      data: {
-        user_id: a.session.user.id,
-        title: title ?? `${c.title} · 方案`,
-        body: text,
-        source: "manual",
-      },
+      data: model.buildAdminCaseSolutionCreateData({
+        userId: a.session.user.id,
+        caseTitle: c.title,
+        text,
+        title,
+      }),
       select: { id: true },
     });
     await tx.projectCase.update({
       where: { id: c.id },
-      data: { solution_id: s.id },
+      data: model.buildAdminCaseAttachSolutionUpdateData(s.id),
     });
     return { solutionId: s.id };
   });
 
-  return NextResponse.json({ ok: true, solutionId: result.solutionId }, { status: 201 });
+  return NextResponse.json(
+    model.buildAdminCaseAttachSolutionSuccessBody(result.solutionId),
+    { status: 201 },
+  );
 }
